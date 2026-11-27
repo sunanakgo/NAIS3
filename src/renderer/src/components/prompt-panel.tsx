@@ -5,6 +5,8 @@ import {
   Info,
   Layers,
   Minus,
+  Pause,
+  Play,
   Plus,
   Puzzle,
   SlidersHorizontal,
@@ -66,10 +68,18 @@ export function PromptPanel(): React.JSX.Element {
     (s) =>
       s.queue?.items.filter((i) => i.state === 'pending' || i.state === 'generating').length ?? 0
   )
+  const queuePaused = useGenerationStore((s) => s.queue?.paused ?? false)
+  const pauseFinishing = useGenerationStore(
+    (s) => s.queue?.items.some((i) => i.state === 'generating') ?? false
+  )
+  const pausedWaiting = useGenerationStore(
+    (s) => s.queue?.items.filter((i) => i.state === 'pending').length ?? 0
+  )
   const batchCount = useGenerationStore((s) => s.batchCount)
   const setBatchCount = useGenerationStore((s) => s.setBatchCount)
   const generate = useGenerationStore((s) => s.generate)
   const cancelAll = useGenerationStore((s) => s.cancelAll)
+  const setQueuePaused = useGenerationStore((s) => s.setQueuePaused)
   const charOverlayOpen = useCharactersStore((s) => s.overlayOpen)
   const toggleCharOverlay = useCharactersStore((s) => s.toggleOverlay)
   const enabledCharPromptsJoined = useCharactersStore((s) =>
@@ -435,6 +445,14 @@ export function PromptPanel(): React.JSX.Element {
         </p>
       )}
 
+      {generating && queuePaused && (
+        <p className="px-1 text-[11.5px] text-accent-ink" role="status">
+          {pauseFinishing
+            ? t('ui.queuePausingAfterCurrentImage')
+            : t('ui.queuePausedValueWaiting', pausedWaiting)}
+        </p>
+      )}
+
       {/* 생성 행: 파라미터 / 배치 / 생성 */}
       <div className="flex items-center gap-2">
         <Button
@@ -478,6 +496,20 @@ export function PromptPanel(): React.JSX.Element {
             <Plus size={13} />
           </Button>
         </div>
+        {generating && (
+          // 일시정지해도 지금 생성 중인 장은 끝까지 간다 (이미 보낸 요청은 Anlas가 든다)
+          <Button
+            size="icon"
+            variant={queuePaused ? 'accent' : 'default'}
+            className="h-10 w-10 shrink-0"
+            aria-label={queuePaused ? t('ui.resumeQueue') : t('ui.pauseQueueAfterCurrentImage')}
+            title={queuePaused ? t('ui.resumeQueue') : t('ui.pauseQueueAfterCurrentImage')}
+            aria-pressed={queuePaused}
+            onClick={() => void setQueuePaused(!queuePaused)}
+          >
+            {queuePaused ? <Play size={15} /> : <Pause size={15} />}
+          </Button>
+        )}
         {generating ? (
           <Button variant="danger" size="lg" className="flex-1" onClick={() => void cancelAll()}>
             <Square size={14} /> {t('ui.cancel')} ({queueCount})

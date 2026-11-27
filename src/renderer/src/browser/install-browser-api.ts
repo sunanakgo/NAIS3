@@ -33,6 +33,7 @@ import type {
   IpcInvokeMap,
   ListFolder,
   MetadataVibe,
+  QueueItem,
   QueueStatus
 } from '@shared/types'
 import {
@@ -46,7 +47,7 @@ import {
 import { browserSearchFacets, filterBrowserImages, filterBrowserLibrary } from './browser-search'
 
 const listeners = new Map<keyof IpcEventMap, Set<(payload: unknown) => void>>()
-const queue: QueueStatus = { items: [], running: false, delayMs: 600 }
+const queue: QueueStatus = { items: [], running: false, paused: false, delayMs: 600 }
 let delayRandomization: GenerationDelayRandomization = {
   enabled: false,
   minusMs: 0,
@@ -58,7 +59,18 @@ let queueRunning = false
 
 /** Copy for broadcasts/queries — like the desktop queue, the source image is left out */
 function queueSnapshot(): QueueStatus {
+  // Like the desktop queue, a pause ends once nothing is pending or generating
+  if (queue.paused && !queue.items.some(isActiveQueueItem)) queue.paused = false
   return structuredClone({ ...queue, items: queue.items.map(queueItemSnapshot) })
+}
+
+function isActiveQueueItem(item: QueueItem): boolean {
+  return item.state === 'pending' || item.state === 'generating'
+}
+
+/** The next item to start; none while paused (the generating item still finishes) */
+function nextQueueItem(): QueueItem | undefined {
+  return queue.paused ? undefined : queue.items.find((candidate) => candidate.state === 'pending')
 }
 
 /** Records a finished item and drops old finished items past the limit */
@@ -254,7 +266,7 @@ async function runQueue(): Promise<void> {
   queue.running = true
   emit('queue:changed', queueSnapshot())
   try {
-    let item = queue.items.find((candidate) => candidate.state === 'pending')
+    let item = nextQueueItem()
     while (item) {
       item.state = 'generating'
       emit('queue:changed', queueSnapshot())
@@ -387,7 +399,7 @@ async function runQueue(): Promise<void> {
       await new Promise((resolve) =>
         setTimeout(resolve, randomizedGenerationDelayMs(queue.delayMs, delayRandomization))
       )
-      item = queue.items.find((candidate) => candidate.state === 'pending')
+      item = nextQueueItem()
     }
   } finally {
     queue.running = false
@@ -589,6 +601,14 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
     emit('queue:changed', queueSnapshot())
     void runQueue()
     return { ids }
+  }
+  if (channel === 'queue:setPaused') {
+    const paused = request.paused === true
+    if (paused && !queue.items.some(isActiveQueueItem)) return undefined
+    queue.paused = paused
+    emit('queue:changed', queueSnapshot())
+    if (!paused) void runQueue()
+    return undefined
   }
   if (channel === 'queue:cancel') {
     const ids = new Set(request.ids as string[])

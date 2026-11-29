@@ -539,3 +539,216 @@ describe('GenerationQueue 종료 (before-quit)', () => {
     expect(states(q)).toEqual(['done', 'cancelled'])
   })
 })
+
+describe('GenerationQueue 일시정지 기능 시나리오', () => {
+  const reservation = (sceneId: number, castId = ''): SceneReservation => ({ sceneId, castId })
+
+  it('생성 중에 멈추면 그 장만 끝나고, 끝난 뒤에는 running false·paused true로 남은 장이 대기한다', async () => {
+    const { generate, calls } = controlledGenerate()
+    const q = new GenerationQueue(generate)
+    q.setDelayMs(0)
+    const generatingSeen: string[] = []
+    q.on('changed', (status: ReturnType<GenerationQueue['status']>) => {
+      for (const item of status.items) {
+        if (item.state === 'generating' && !generatingSeen.includes(item.id)) {
+          generatingSeen.push(item.id)
+        }
+      }
+    })
+    const ids = q.enqueue({ ...REQ, seed: 1 }, 3)
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+
+    q.setPaused(true)
+    expect(q.status()).toMatchObject({ running: true, paused: true })
+    expect(states(q)).toEqual(['generating', 'pending', 'pending'])
+
+    calls[0].resolve('/1.png')
+    await vi.waitFor(() => expect(q.status().running).toBe(false))
+    const status = q.status()
+    expect(status.running).toBe(false)
+    expect(status.paused).toBe(true)
+    expect(status.items.map((item) => [item.id, item.state])).toEqual([
+      [ids[0], 'done'],
+      [ids[1], 'pending'],
+      [ids[2], 'pending']
+    ])
+    expect(status.items[0].filePath).toBe('/1.png')
+
+    // 시간이 흘러도 다음 장을 시작하지 않는다
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(calls).toHaveLength(1)
+    expect(generatingSeen).toEqual([ids[0]])
+    expect(q.status()).toMatchObject({ running: false, paused: true })
+  })
+
+  it('생성 중에 멈춘 뒤 재개하면 마지막 장이 끝난 시각 기준으로 남은 간격만 기다린다', async () => {
+    vi.useFakeTimers()
+    try {
+      const startedAt: number[] = []
+      const q = new GenerationQueue(async () => {
+        startedAt.push(Date.now())
+        await new Promise((resolve) => setTimeout(resolve, 100))
+        return '/img.png'
+      })
+      q.setDelayMs(1000)
+      const t0 = Date.now()
+      q.enqueue({ ...REQ, seed: 1 }, 3)
+      await vi.advanceTimersByTimeAsync(50)
+      expect(startedAt).toEqual([t0])
+
+      q.setPaused(true)
+      // t0+100에 첫 장이 끝나고 readyAt = t0+1100. 루프는 기다리지 않고 바로 끝난다
+      await vi.advanceTimersByTimeAsync(50)
+      expect(q.status()).toMatchObject({ running: false, paused: true })
+
+      // 간격의 일부(300ms)가 지난 시점에 재개 → 남은 700ms만 기다린다
+      await vi.advanceTimersByTimeAsync(300)
+      q.setPaused(false)
+      expect(q.status().paused).toBe(false)
+      await vi.advanceTimersByTimeAsync(699)
+      expect(startedAt).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(startedAt).toHaveLength(2)
+      expect(startedAt[1] - t0).toBe(1100)
+
+      // 두 번째 장 생성 중에 다시 멈추고, 간격이 다 지난 뒤 재개하면 곧바로 시작한다
+      q.setPaused(true)
+      await vi.advanceTimersByTimeAsync(100)
+      expect(q.status()).toMatchObject({ running: false, paused: true })
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(startedAt).toHaveLength(2)
+      const resumedAt = Date.now()
+      q.setPaused(false)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(startedAt).toHaveLength(3)
+      expect(startedAt[2]).toBe(resumedAt)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('일시정지 중에 남은 장을 모두 취소하면 paused가 풀리고, 일부만 취소하면 유지된다', async () => {
+    const { generate, calls } = controlledGenerate()
+    const q = new GenerationQueue(generate)
+    q.setDelayMs(0)
+    const pausedHistory: boolean[] = []
+    q.on('changed', (status: ReturnType<GenerationQueue['status']>) =>
+      pausedHistory.push(status.paused)
+    )
+    const [, second, third] = q.enqueue({ ...REQ, seed: 1 }, 3)
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+    q.setPaused(true)
+    calls[0].resolve('/1.png')
+    await vi.waitFor(() => expect(q.status().running).toBe(false))
+    expect(q.status().paused).toBe(true)
+
+    q.cancel([second])
+    expect(q.status().paused).toBe(true)
+    expect(states(q)).toEqual(['done', 'cancelled', 'pending'])
+
+    q.cancel([third])
+    expect(q.status().paused).toBe(false)
+    expect(pausedHistory.at(-1)).toBe(false)
+    expect(states(q)).toEqual(['done', 'cancelled', 'cancelled'])
+
+    // 풀린 뒤 새 예약은 바로 시작한다
+    q.enqueue({ ...REQ, seed: 9 }, 1)
+    await vi.waitFor(() => expect(calls).toHaveLength(2))
+    expect(q.status().paused).toBe(false)
+  })
+
+  it('대기·생성 중인 항목이 없으면 setPaused(true)는 상태도 이벤트도 바꾸지 않는다', async () => {
+    const q = new GenerationQueue(async (_request, id) => {
+      if (id === failId) throw new Error('boom')
+      return '/img.png'
+    })
+    let failId = ''
+    q.setDelayMs(0)
+    // 끝난 항목(done·failed·cancelled)만 남긴다
+    const ids = q.enqueue({ ...REQ, seed: 1 }, 3)
+    failId = ids[1]
+    q.cancel([ids[2]])
+    await vi.waitFor(() => expect(q.status().running).toBe(false))
+    expect(states(q)).toEqual(['done', 'failed', 'cancelled'])
+
+    const changed = vi.fn()
+    q.on('changed', changed)
+    q.setPaused(true)
+    expect(q.status().paused).toBe(false)
+    expect(changed).not.toHaveBeenCalled()
+
+    // 이미 풀린 상태에서 재개도 아무 일 없다
+    q.setPaused(false)
+    expect(changed).not.toHaveBeenCalled()
+    expect(q.status().running).toBe(false)
+  })
+
+  it('일시정지 중 shutdown은 대기 항목을 예약과 함께 cancelled로 한 번에 내보내고 이후 예약을 거절한다', async () => {
+    const { generate, calls } = controlledGenerate()
+    const q = new GenerationQueue(generate)
+    q.setDelayMs(0)
+    const batches: QueueItem[][] = []
+    q.on('cancelled', (items: QueueItem[]) => batches.push(items))
+    const ids = q.enqueueRequests(
+      [REQ, REQ, REQ].map((request, seed) => ({ ...request, seed })),
+      () => {},
+      [reservation(1), reservation(2, 'cast-a'), reservation(3, 'cast-b')]
+    )
+    const [plain] = q.enqueue({ ...REQ, seed: 9 }, 1)
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+    q.setPaused(true)
+    calls[0].resolve('/1.png')
+    await vi.waitFor(() => expect(q.status().running).toBe(false))
+    expect(q.status().paused).toBe(true)
+
+    q.shutdown()
+    expect(batches).toHaveLength(1)
+    expect(batches[0].map((item) => item.id)).toEqual([ids[1], ids[2], plain])
+    expect(batches[0].map((item) => item.state)).toEqual(['cancelled', 'cancelled', 'cancelled'])
+    expect(batches[0].map((item) => item.reservation)).toEqual([
+      reservation(2, 'cast-a'),
+      reservation(3, 'cast-b'),
+      undefined
+    ])
+    expect(states(q)).toEqual(['done', 'cancelled', 'cancelled', 'cancelled'])
+    // 남은 일이 없으니 일시정지도 풀리고, 재개해도 다시 시작하지 않는다
+    expect(q.status()).toMatchObject({ running: false, paused: false })
+    q.setPaused(false)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(calls).toHaveLength(1)
+
+    expect(() => q.enqueue(REQ, 1)).toThrow('Generation queue is shutting down')
+    const commit = vi.fn()
+    expect(() => q.enqueueRequests([REQ], commit, [reservation(4)])).toThrow(
+      'Generation queue is shutting down'
+    )
+    expect(commit).not.toHaveBeenCalled()
+    expect(q.status().items).toHaveLength(4)
+    expect(batches).toHaveLength(1)
+  })
+
+  it('생성 중에 멈춘 채 shutdown하면 생성 중인 장의 예약도 돌려주고 요청을 끊는다', async () => {
+    const { generate, calls } = controlledGenerate()
+    const q = new GenerationQueue(generate)
+    q.setDelayMs(0)
+    const returned: SceneReservation[] = []
+    q.on('cancelled', (items: QueueItem[]) => {
+      for (const item of items) if (item.reservation) returned.push(item.reservation)
+    })
+    q.enqueueRequests(
+      [REQ, REQ].map((request, seed) => ({ ...request, seed })),
+      () => {},
+      [reservation(1), reservation(2)]
+    )
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+    q.setPaused(true)
+
+    q.shutdown()
+    expect(calls[0].signal.aborted).toBe(true)
+    await vi.waitFor(() => expect(q.status().running).toBe(false))
+    expect(returned).toEqual([reservation(1), reservation(2)])
+    expect(states(q)).toEqual(['cancelled', 'cancelled'])
+    expect(q.status().paused).toBe(false)
+    expect(() => q.enqueue(REQ, 1)).toThrow()
+  })
+})

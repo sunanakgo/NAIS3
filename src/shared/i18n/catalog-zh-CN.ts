@@ -63,7 +63,7 @@ export const ZH_CN = {
   'ui.recoveryBackupMissing': '找不到此备份。请刷新列表后重试。',
   'ui.recoveryBackupUnsupported': '此版本的 NAIS3 无法打开此备份。',
   'ui.recoveryDatabaseBusy': '当前数据库仍在使用中，因此未做任何更改。请重新启动应用后重试。',
-  'ui.recoveryQueueRunning': '正在生成。请在完成或停止后再恢复。',
+  'ui.recoveryQueueRunning': '正在生成或已暂停。请在完成或取消后再恢复。',
   'ui.onboardingRecoveryFound': '找到了之前的数据',
   'ui.recoverableBackups': '可恢复的备份',
   'ui.recoverableBackupsHint': '应用在更新、导入或恢复之前保存在数据文件夹中的数据库。',

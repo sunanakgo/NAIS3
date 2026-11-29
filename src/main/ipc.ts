@@ -560,8 +560,13 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
     dismissRecoveryNotice(id)
   })
   handle('backup:restore', ({ id }) => {
-    // 생성 결과를 쓰는 도중에 DB를 닫지 않는다
-    if (ctx.queue.status().running) return { error: t('ui.recoveryQueueRunning') }
+    // 생성 결과를 쓰는 도중에 DB를 닫지 않는다. 일시정지 중엔 running이 false여도 대기 항목이
+    // 씬 예약을 들고 있다 — 복원 재시작(app.exit)은 before-quit를 건너뛰어 그 예약이 사라진다
+    const queue = ctx.queue.status()
+    const queueBusy =
+      queue.running ||
+      queue.items.some((item) => item.state === 'pending' || item.state === 'generating')
+    if (queueBusy) return { error: t('ui.recoveryQueueRunning') }
     try {
       restoreRecoverableBackup(id)
     } catch (e) {

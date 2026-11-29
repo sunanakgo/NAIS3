@@ -504,7 +504,6 @@ export function PromptPanel(): React.JSX.Element {
             className="h-10 w-10 shrink-0"
             aria-label={queuePaused ? t('ui.resumeQueue') : t('ui.pauseQueueAfterCurrentImage')}
             title={queuePaused ? t('ui.resumeQueue') : t('ui.pauseQueueAfterCurrentImage')}
-            aria-pressed={queuePaused}
             onClick={() => void setQueuePaused(!queuePaused)}
           >
             {queuePaused ? <Play size={15} /> : <Pause size={15} />}

@@ -95,8 +95,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     if (seq !== loadSeq) return // 더 최신 로드가 있으면 폐기
     set({
       images: reset ? res.items : [...get().images, ...res.items],
-      // 필터 중엔 스택 카드를 받지 않는다 — 필터를 풀면 다시 받는다
-      stacks: currentStack || filtered ? get().stacks : res.stacks,
+      // 루트나 전체 스택 검색 중엔 최신 스택 목록을 반영한다 (필터 중 새 스택을 만들어도 메뉴에 바로 뜨게)
+      stacks: !currentStack || (filtered && searchAllStacks) ? res.stacks : get().stacks,
       total: res.total,
       unfilteredTotal: res.unfilteredTotal,
       loading: false,

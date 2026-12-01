@@ -1505,7 +1505,7 @@ async function libraryDispatch(
             ? { stackName: item.stackId != null ? (stackNames.get(item.stackId) ?? null) : null }
             : {})
         })),
-        stacks: !search && (stackId === undefined || stackId === null) ? stacks : [],
+        stacks: stackId === undefined || stackId === null || allStacks ? stacks : [],
         total: all.length,
         unfilteredTotal: allStacks ? state.libraryImages.length : scoped.length
       }

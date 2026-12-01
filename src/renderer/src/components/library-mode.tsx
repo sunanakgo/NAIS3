@@ -436,67 +436,76 @@ export function LibraryMode(): React.JSX.Element {
                         }}
                       />
                     ))}
-                  {images.map((img, i) => (
-                    <ImageCard
-                      key={img.id}
-                      img={img}
-                      orientation={cardOrientation}
-                      checked={selection.has(img.id)}
-                      editMode={editMode}
-                      sortDisabled={filtered}
-                      stackBadge={showStackBadge ? img.stackName : undefined}
-                      onClick={(e) =>
-                        editMode
-                          ? e.shiftKey
-                            ? rangeSelect(img.id)
-                            : toggleSelected(img.id)
-                          : setLightboxIdx(i)
-                      }
-                      onDelete={() => void confirmDelete([img.id])}
-                      menuExtra={
-                        <>
-                          <ContextMenuSeparator />
-                          {currentStack ? (
-                            <ContextMenuItem
-                              onSelect={() => void moveToStack(idsWith(img.id), null)}
-                            >
-                              <Ungroup size={13} className="text-hue-orange" />{' '}
-                              {t('ui.removeFromStack')}
-                            </ContextMenuItem>
-                          ) : (
-                            <ContextMenuSub>
-                              <ContextMenuSubTrigger>
-                                <Layers size={13} className="text-hue-cyan" /> {t('ui.addToStack')}
-                              </ContextMenuSubTrigger>
-                              <ContextMenuSubContent>
-                                {stacks.map((s) => (
+                  {images.map((img, i) => {
+                    const targetIds = idsWith(img.id)
+                    const targetImages =
+                      editMode && selection.has(img.id)
+                        ? images.filter((item) => selection.has(item.id))
+                        : [img]
+                    const anyInStack = targetImages.some((item) => item.stackId != null)
+                    const anyUnstacked = targetImages.some((item) => item.stackId == null)
+                    return (
+                      <ImageCard
+                        key={img.id}
+                        img={img}
+                        orientation={cardOrientation}
+                        checked={selection.has(img.id)}
+                        editMode={editMode}
+                        sortDisabled={filtered}
+                        stackBadge={showStackBadge ? img.stackName : undefined}
+                        onClick={(e) =>
+                          editMode
+                            ? e.shiftKey
+                              ? rangeSelect(img.id)
+                              : toggleSelected(img.id)
+                            : setLightboxIdx(i)
+                        }
+                        onDelete={() => void confirmDelete([img.id])}
+                        menuExtra={
+                          <>
+                            <ContextMenuSeparator />
+                            {anyInStack && (
+                              <ContextMenuItem onSelect={() => void moveToStack(targetIds, null)}>
+                                <Ungroup size={13} className="text-hue-orange" />{' '}
+                                {t('ui.removeFromStack')}
+                              </ContextMenuItem>
+                            )}
+                            {anyUnstacked && (
+                              <ContextMenuSub>
+                                <ContextMenuSubTrigger>
+                                  <Layers size={13} className="text-hue-cyan" />{' '}
+                                  {t('ui.addToStack')}
+                                </ContextMenuSubTrigger>
+                                <ContextMenuSubContent>
+                                  {stacks.map((s) => (
+                                    <ContextMenuItem
+                                      key={s.id}
+                                      onSelect={() => void moveToStack(targetIds, s.id)}
+                                    >
+                                      <Layers size={13} className="text-faint" /> {s.name}
+                                    </ContextMenuItem>
+                                  ))}
+                                  {stacks.length > 0 && <ContextMenuSeparator />}
                                   <ContextMenuItem
-                                    key={s.id}
-                                    onSelect={() => void moveToStack(idsWith(img.id), s.id)}
+                                    onSelect={async () => {
+                                      const name = await askText(
+                                        t('ui.stackName'),
+                                        '',
+                                        t('ui.eGCoverCandidates')
+                                      )
+                                      if (name) void createStackWith(name, targetIds)
+                                    }}
                                   >
-                                    <Layers size={13} className="text-faint" /> {s.name}
+                                    <Plus size={13} /> {t('ui.newStack')}
                                   </ContextMenuItem>
-                                ))}
-                                {stacks.length > 0 && <ContextMenuSeparator />}
-                                <ContextMenuItem
-                                  onSelect={async () => {
-                                    const name = await askText(
-                                      t('ui.stackName'),
-                                      '',
-                                      t('ui.eGCoverCandidates')
-                                    )
-                                    if (name) void createStackWith(name, idsWith(img.id))
-                                  }}
-                                >
-                                  <Plus size={13} /> {t('ui.newStack')}
-                                </ContextMenuItem>
-                              </ContextMenuSubContent>
-                            </ContextMenuSub>
-                          )}
-                        </>
-                      }
-                    />
-                  ))}
+                                </ContextMenuSubContent>
+                              </ContextMenuSub>
+                            )}
+                          </>
+                        }
+                      />
+                    )
+                  })}
                 </div>
               </SortableContext>
               {/* 드래그 중 커서를 따라가는 가벼운 클론 */}

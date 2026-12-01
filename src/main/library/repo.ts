@@ -1,3 +1,4 @@
+import type Database from 'better-sqlite3'
 import { randomUUID } from 'crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs'
 import { basename, extname, join } from 'path'
@@ -52,10 +53,41 @@ function toImage(r: ImageRow): LibraryImage {
 const LIBRARY_COLUMNS =
   'l.id, l.name, l.file_path, length(l.thumbnail) AS thumb_size, l.width, l.height, l.stack_id, l.created_at'
 
+function listStacks(db: Database.Database): LibraryStack[] {
+  return (
+    db
+      .prepare(
+        `SELECT s.id, s.name,
+           (SELECT COUNT(*) FROM library_images i WHERE i.stack_id = s.id) AS count,
+           cover.id AS cover_id, cover.created_at AS cover_created_at,
+           length(cover.thumbnail) AS cover_size
+         FROM library_stacks s
+         LEFT JOIN library_images cover ON cover.id = (
+           SELECT id FROM library_images i WHERE i.stack_id = s.id ORDER BY i.id DESC LIMIT 1
+         )
+         ORDER BY s.id DESC`
+      )
+      .all() as {
+      id: number
+      name: string
+      count: number
+      cover_id: number | null
+      cover_created_at: string | null
+      cover_size: number | null
+    }[]
+  ).map((s) => ({
+    id: s.id,
+    name: s.name,
+    count: s.count,
+    coverUrl: storedThumbnailUrl('library', s.cover_id, s.cover_created_at, s.cover_size)
+  }))
+}
+
 /**
  * stackId 미지정/null = 루트(스택 목록 + 미분류 이미지), 지정 = 해당 스택 내부.
  * 필터가 있으면 검색 색인으로 고른다 — searchAllStacks면 스택 구분 없이 전체에서 찾고 각 이미지에
- * 스택 이름을 붙이며, 스택 카드는 돌려주지 않는다. 정렬은 언제나 배치 순서(sort_order) 그대로.
+ * 스택 이름을 붙인다. 필터 중에도 루트·전체 검색에서는 컨텍스트 메뉴("스택에 추가")가 최신 스택을
+ * 볼 수 있게 스택 목록을 돌려준다. 정렬은 언제나 배치 순서(sort_order) 그대로.
  */
 export function listLibrary(
   stackId: number | null | undefined,
@@ -69,16 +101,17 @@ export function listLibrary(
   const scopeWhere = inStack ? 'l.stack_id = ?' : 'l.stack_id IS NULL'
   const scopeParams = inStack ? [stackId] : []
   const search = isSearchAvailable() ? compileSearchFilter(filter) : null
-  const allStacks = search !== null && searchAllStacks
+  const allStacks = search !== null && searchAllStacks === true
   const unfilteredTotal = db
     .prepare(`SELECT COUNT(*) FROM library_images l WHERE ${allStacks ? '1' : scopeWhere}`)
     .pluck()
     .get(...(allStacks ? [] : scopeParams)) as number
+  const stacks = !inStack || allStacks ? listStacks(db) : []
 
   if (search) {
     const where = buildSearchWhere(db, LIBRARY_SCOPE, search)
-    const scope = searchAllStacks ? '1' : scopeWhere
-    const params = [...(searchAllStacks ? [] : scopeParams), ...where.params]
+    const scope = allStacks ? '1' : scopeWhere
+    const params = [...(allStacks ? [] : scopeParams), ...where.params]
     const matched = `l.id IN (SELECT m.library_image_id FROM library_search_meta m WHERE ${where.sql})`
     const total = db
       .prepare(`SELECT COUNT(*) FROM library_images l WHERE ${scope} AND ${matched}`)
@@ -86,14 +119,14 @@ export function listLibrary(
       .get(...params) as number
     const rows = db
       .prepare(
-        `SELECT ${LIBRARY_COLUMNS}${searchAllStacks ? ', s.name AS stack_name' : ''}
+        `SELECT ${LIBRARY_COLUMNS}${allStacks ? ', s.name AS stack_name' : ''}
          FROM library_images l
-         ${searchAllStacks ? 'LEFT JOIN library_stacks s ON s.id = l.stack_id' : ''}
+         ${allStacks ? 'LEFT JOIN library_stacks s ON s.id = l.stack_id' : ''}
          WHERE ${scope} AND ${matched}
          ORDER BY l.sort_order DESC, l.id DESC LIMIT ? OFFSET ?`
       )
       .all(...params, limit, offset) as ImageRow[]
-    return { items: rows.map(toImage), stacks: [], total, unfilteredTotal }
+    return { items: rows.map(toImage), stacks, total, unfilteredTotal }
   }
 
   const rows = db
@@ -103,36 +136,6 @@ export function listLibrary(
     )
     .all(...scopeParams, limit, offset) as ImageRow[]
   const total = unfilteredTotal
-
-  const stacks = inStack
-    ? []
-    : (
-        db
-          .prepare(
-            `SELECT s.id, s.name,
-               (SELECT COUNT(*) FROM library_images i WHERE i.stack_id = s.id) AS count,
-               cover.id AS cover_id, cover.created_at AS cover_created_at,
-               length(cover.thumbnail) AS cover_size
-             FROM library_stacks s
-             LEFT JOIN library_images cover ON cover.id = (
-               SELECT id FROM library_images i WHERE i.stack_id = s.id ORDER BY i.id DESC LIMIT 1
-             )
-             ORDER BY s.id DESC`
-          )
-          .all() as {
-          id: number
-          name: string
-          count: number
-          cover_id: number | null
-          cover_created_at: string | null
-          cover_size: number | null
-        }[]
-      ).map((s) => ({
-        id: s.id,
-        name: s.name,
-        count: s.count,
-        coverUrl: storedThumbnailUrl('library', s.cover_id, s.cover_created_at, s.cover_size)
-      }))
 
   return { items: rows.map(toImage), stacks, total, unfilteredTotal }
 }

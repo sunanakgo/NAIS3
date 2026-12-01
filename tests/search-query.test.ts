@@ -112,6 +112,37 @@ describe('compileSearchFilter', () => {
       })
     ).toBe(6)
   })
+
+  it('ignores malformed runtime shapes without throwing', () => {
+    expect(compileSearchFilter('wlop' as unknown as ImageSearchFilter)).toBeNull()
+    expect(compileSearchFilter(42 as unknown as ImageSearchFilter)).toBeNull()
+    expect(compileSearchFilter([] as unknown as ImageSearchFilter)).toBeNull()
+    expect(
+      compileSearchFilter({
+        query: 123 as unknown as string,
+        artists: 'wlop' as unknown as string[],
+        characters: { name: 'arisu' } as unknown as string[],
+        models: 'nai-diffusion-5-full' as unknown as string[],
+        kinds: 't2i' as unknown as ImageSearchFilter['kinds'],
+        seed: '42' as unknown as number,
+        dateFromUtc: 12345 as unknown as string,
+        dateToUtc: {} as unknown as string,
+        favoritesOnly: 'yes' as unknown as boolean
+      })
+    ).toBeNull()
+
+    const partial = compiled({
+      query: 999 as unknown as string,
+      artists: ['wlop', 123 as unknown as string, null as unknown as string],
+      models: ['nai-diffusion-5-full', false as unknown as string],
+      kinds: ['t2i', 'unknown' as unknown as 't2i', 1 as unknown as 't2i'],
+      dateFromUtc: '   '
+    })
+    expect(partial.terms).toEqual([{ field: 'artist', text: 'wlop', negate: false }])
+    expect(partial.models).toEqual(['nai-diffusion-5-full'])
+    expect(partial.kinds).toEqual(['t2i'])
+    expect(partial.dateFromUtc).toBeNull()
+  })
 })
 
 describe('kinds and models', () => {

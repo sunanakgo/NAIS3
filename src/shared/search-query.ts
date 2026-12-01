@@ -183,11 +183,21 @@ function addTerm(terms: SearchTerm[], field: SearchTermField, raw: string, negat
   }
 }
 
+function stringArray(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === 'string')
+    : []
+}
+
+function nonEmptyString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() !== '' ? value : null
+}
+
 /** 필터를 해석한다. 조건이 하나도 없으면 null — 호출자는 기존 목록 쿼리를 쓴다 */
 export function compileSearchFilter(
   filter: ImageSearchFilter | null | undefined
 ): CompiledSearch | null {
-  if (!filter) return null
+  if (!filter || typeof filter !== 'object' || Array.isArray(filter)) return null
   const terms: SearchTerm[] = []
   const models = new Set<string>()
   const excludedModels = new Set<string>()
@@ -196,7 +206,7 @@ export function compileSearchFilter(
   let seed: number | null = null
   let seedOrText: number | null = null
 
-  const query = (filter.query ?? '').trim()
+  const query = typeof filter.query === 'string' ? filter.query.trim() : ''
   const wholeNumber = /^\d{5,10}$/.test(query) ? parseSeed(query) : null
   if (wholeNumber !== null) {
     seedOrText = wholeNumber
@@ -225,10 +235,12 @@ export function compileSearchFilter(
     }
   }
 
-  for (const artist of filter.artists ?? []) addTerm(terms, 'artist', artist, false)
-  for (const character of filter.characters ?? []) addTerm(terms, 'character', character, false)
-  for (const model of filter.models ?? []) if (model) models.add(model)
-  for (const kind of filter.kinds ?? []) if (isSearchKindGroup(kind)) kindGroups.add(kind)
+  for (const artist of stringArray(filter.artists)) addTerm(terms, 'artist', artist, false)
+  for (const character of stringArray(filter.characters)) {
+    addTerm(terms, 'character', character, false)
+  }
+  for (const model of stringArray(filter.models)) if (model) models.add(model)
+  for (const kind of stringArray(filter.kinds)) if (isSearchKindGroup(kind)) kindGroups.add(kind)
   if (typeof filter.seed === 'number' && Number.isInteger(filter.seed)) seed = filter.seed
 
   const compiled: CompiledSearch = {
@@ -239,8 +251,8 @@ export function compileSearchFilter(
     excludedKinds: expandKindGroups([...excludedKindGroups]),
     seed,
     seedOrText,
-    dateFromUtc: filter.dateFromUtc || null,
-    dateToUtc: filter.dateToUtc || null,
+    dateFromUtc: nonEmptyString(filter.dateFromUtc),
+    dateToUtc: nonEmptyString(filter.dateToUtc),
     favoritesOnly: filter.favoritesOnly === true
   }
   const empty =

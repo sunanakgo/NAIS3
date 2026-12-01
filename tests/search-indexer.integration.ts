@@ -228,3 +228,89 @@ describe('library backfill', () => {
     ).toBe(2222222)
   })
 })
+
+describe('history backfill', () => {
+  it('extracts fields from large base64 payloads across byte-budgeted chunks and tolerates invalid JSON', async () => {
+    // 2.5 MB짜리 인페인트 페이로드 3건 → 4 MB 바이트 예산으로 여러 청크에 나뉘어 처리된다
+    const hugeBlob = 'A'.repeat(2_500_000)
+    const insert = db.prepare(
+      'INSERT INTO images (file_path, kind, seed, payload_json, created_at) VALUES (?, ?, ?, ?, ?)'
+    )
+    for (let i = 1; i <= 3; i++) {
+      insert.run(
+        `/out/inpaint-${i}.png`,
+        'inpaint',
+        1000 + i,
+        JSON.stringify({
+          input: `1girl, artist:wlop, sample_${i}`,
+          model: 'nai-diffusion-5-full-inpainting',
+          parameters: {
+            seed: 1000 + i,
+            image: hugeBlob,
+            v4_prompt: {
+              caption: {
+                base_caption: `1girl, artist:wlop, sample_${i}`,
+                char_captions: [{ char_caption: 'girl, blue eyes' }]
+              }
+            }
+          },
+          nais3: { characterNames: ['아리스'] }
+        }),
+        `2026-03-05 12:00:0${i}`
+      )
+    }
+    // 깨진 JSON과 빈 페이로드도 json_extract 오류 없이 색인되어야 한다
+    insert.run('/out/broken.png', 'mosaic', 4001, '{broken json', '2026-03-05 12:00:04')
+    insert.run('/out/empty.png', 'upscale', 4002, '', '2026-03-05 12:00:05')
+
+    const progressUpdates: number[] = []
+    await new Promise<void>((resolve) => {
+      setSearchProgressListener((status) => {
+        if (status.indexing) progressUpdates.push(status.indexed)
+        else resolve()
+      })
+      startSearchBackfill()
+    })
+
+    // 바이트 예산 덕분에 5행이 한 청크로 뭉치지 않고 2회 이상 진행 알림을 낸다
+    expect(progressUpdates.filter((n) => n > 0).length).toBeGreaterThanOrEqual(2)
+
+    const rows = db
+      .prepare(
+        'SELECT kind, model_id, seed, prompt_text, artist_text, character_text FROM image_search_meta ORDER BY image_id'
+      )
+      .all() as {
+      kind: string | null
+      model_id: string | null
+      seed: number | null
+      prompt_text: string
+      artist_text: string
+      character_text: string
+    }[]
+    expect(rows).toHaveLength(5)
+    expect(rows[0]).toEqual({
+      kind: 'inpaint',
+      model_id: 'nai-diffusion-5-full',
+      seed: 1001,
+      prompt_text: '1girl, artist:wlop, sample 1',
+      artist_text: 'wlop',
+      character_text: '아리스, girl, blue eyes'
+    })
+    expect(rows[3]).toEqual({
+      kind: 'mosaic',
+      model_id: null,
+      seed: 4001,
+      prompt_text: '',
+      artist_text: '',
+      character_text: ''
+    })
+    expect(rows[4]).toEqual({
+      kind: 'upscale',
+      model_id: null,
+      seed: 4002,
+      prompt_text: '',
+      artist_text: '',
+      character_text: ''
+    })
+  })
+})

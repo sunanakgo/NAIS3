@@ -145,12 +145,18 @@ interface PayloadFields {
   characterNames: string[]
 }
 
-function payloadFields(payloadJson: string | null | undefined): PayloadFields {
+export type SearchPayloadInput = string | Record<string, unknown> | null | undefined
+
+function payloadFields(payloadInput: SearchPayloadInput): PayloadFields {
   let payload: Record<string, unknown> = {}
-  try {
-    payload = record(payloadJson ? JSON.parse(payloadJson) : null)
-  } catch {
-    payload = {}
+  if (typeof payloadInput === 'string') {
+    try {
+      payload = record(JSON.parse(payloadInput))
+    } catch {
+      payload = {}
+    }
+  } else {
+    payload = record(payloadInput)
   }
   const params = record(payload.parameters)
   const caption = record(record(params.v4_prompt).caption)
@@ -179,7 +185,7 @@ function payloadFields(payloadJson: string | null | undefined): PayloadFields {
  * 디렉터·업스케일 요청처럼 프롬프트·모델이 없는 payload도 kind·시드만으로 문서가 된다.
  */
 export function searchDocumentFromPayload(
-  payloadJson: string | null | undefined,
+  payloadJson: SearchPayloadInput,
   base: { kind: string | null; seed: number | null; name?: string }
 ): SearchDocument {
   const fields = payloadFields(payloadJson)
@@ -197,7 +203,7 @@ export function searchDocumentFromPayload(
 /** 히스토리 기록 — 라이브러리 PNG 문서에 모자란 kind·캐릭터 이름을 빌려 올 곳 */
 export interface SearchHistorySource {
   kind: string | null
-  payloadJson: string | null | undefined
+  payloadJson: SearchPayloadInput
 }
 
 /**

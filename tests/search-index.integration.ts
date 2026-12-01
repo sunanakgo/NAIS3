@@ -161,6 +161,39 @@ describe('search index schema', () => {
     // 원본 행은 그대로 — 백필이 다시 색인한다
     expect(db.prepare('SELECT COUNT(*) FROM images WHERE id = ?').pluck().get(id)).toBe(1)
   })
+
+  it('recreates trigger DDL when the extraction revision changes', () => {
+    // 기존 트리거를 낡은 본문(아무 일도 안 함)으로 바꿔 두고 리비전을 낮춘다
+    db.exec(`
+      DROP TRIGGER trg_images_ad_search;
+      CREATE TRIGGER trg_images_ad_search AFTER DELETE ON images BEGIN
+        SELECT 1;
+      END;
+    `)
+    db.prepare("UPDATE search_index_state SET value = '1' WHERE key = 'revision'").run()
+
+    ensureSearchSchema(db)
+
+    const sql = db
+      .prepare(
+        "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'trg_images_ad_search'"
+      )
+      .pluck()
+      .get() as string
+    expect(sql).toContain('DELETE FROM image_search_meta')
+
+    // 새 트리거가 실제로 동작하는지 확인
+    const id = addImage({
+      kind: 't2i',
+      seed: 99,
+      prompt: 'trigger check',
+      model: 'nai-diffusion-5-full'
+    })
+    db.prepare('DELETE FROM images WHERE id = ?').run(id)
+    expect(
+      db.prepare('SELECT COUNT(*) FROM image_search_meta WHERE image_id = ?').pluck().get(id)
+    ).toBe(0)
+  })
 })
 
 describe('history search', () => {

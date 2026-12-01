@@ -11,7 +11,7 @@ import type Database from 'better-sqlite3'
  * - 원본 행이 지워지면 트리거가 meta를 지운다. 원본에 FK를 걸지 않는 이유: 백업 복원이
  *   원본을 통째로 DELETE·INSERT하는데, 그 사이 FK 동작에 끼어들지 않게.
  */
-const SEARCH_SCHEMA = `
+const SEARCH_TABLES = `
 CREATE TABLE IF NOT EXISTS image_search_meta (
   image_id INTEGER PRIMARY KEY,
   kind TEXT,
@@ -36,23 +36,6 @@ CREATE VIRTUAL TABLE IF NOT EXISTS image_search_fts USING fts5(
   prompt_text, artist_text, character_text,
   content='image_search_meta', content_rowid='image_id'
 );
-CREATE TRIGGER IF NOT EXISTS trg_image_search_meta_ai AFTER INSERT ON image_search_meta BEGIN
-  INSERT INTO image_search_fts(rowid, prompt_text, artist_text, character_text)
-  VALUES (new.image_id, new.prompt_text, new.artist_text, new.character_text);
-END;
-CREATE TRIGGER IF NOT EXISTS trg_image_search_meta_ad AFTER DELETE ON image_search_meta BEGIN
-  INSERT INTO image_search_fts(image_search_fts, rowid, prompt_text, artist_text, character_text)
-  VALUES ('delete', old.image_id, old.prompt_text, old.artist_text, old.character_text);
-END;
-CREATE TRIGGER IF NOT EXISTS trg_image_search_meta_au AFTER UPDATE ON image_search_meta BEGIN
-  INSERT INTO image_search_fts(image_search_fts, rowid, prompt_text, artist_text, character_text)
-  VALUES ('delete', old.image_id, old.prompt_text, old.artist_text, old.character_text);
-  INSERT INTO image_search_fts(rowid, prompt_text, artist_text, character_text)
-  VALUES (new.image_id, new.prompt_text, new.artist_text, new.character_text);
-END;
-CREATE TRIGGER IF NOT EXISTS trg_images_ad_search AFTER DELETE ON images BEGIN
-  DELETE FROM image_search_meta WHERE image_id = old.id;
-END;
 
 CREATE TABLE IF NOT EXISTS library_search_meta (
   library_image_id INTEGER PRIMARY KEY,
@@ -72,6 +55,43 @@ CREATE VIRTUAL TABLE IF NOT EXISTS library_search_fts USING fts5(
   name_text, prompt_text, artist_text, character_text,
   content='library_search_meta', content_rowid='library_image_id'
 );
+
+CREATE TABLE IF NOT EXISTS search_index_state (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+`
+
+const DROP_SEARCH_TRIGGERS = `
+DROP TRIGGER IF EXISTS trg_image_search_meta_ai;
+DROP TRIGGER IF EXISTS trg_image_search_meta_ad;
+DROP TRIGGER IF EXISTS trg_image_search_meta_au;
+DROP TRIGGER IF EXISTS trg_images_ad_search;
+DROP TRIGGER IF EXISTS trg_library_search_meta_ai;
+DROP TRIGGER IF EXISTS trg_library_search_meta_ad;
+DROP TRIGGER IF EXISTS trg_library_search_meta_au;
+DROP TRIGGER IF EXISTS trg_library_images_ad_search;
+`
+
+const SEARCH_TRIGGERS = `
+CREATE TRIGGER IF NOT EXISTS trg_image_search_meta_ai AFTER INSERT ON image_search_meta BEGIN
+  INSERT INTO image_search_fts(rowid, prompt_text, artist_text, character_text)
+  VALUES (new.image_id, new.prompt_text, new.artist_text, new.character_text);
+END;
+CREATE TRIGGER IF NOT EXISTS trg_image_search_meta_ad AFTER DELETE ON image_search_meta BEGIN
+  INSERT INTO image_search_fts(image_search_fts, rowid, prompt_text, artist_text, character_text)
+  VALUES ('delete', old.image_id, old.prompt_text, old.artist_text, old.character_text);
+END;
+CREATE TRIGGER IF NOT EXISTS trg_image_search_meta_au AFTER UPDATE ON image_search_meta BEGIN
+  INSERT INTO image_search_fts(image_search_fts, rowid, prompt_text, artist_text, character_text)
+  VALUES ('delete', old.image_id, old.prompt_text, old.artist_text, old.character_text);
+  INSERT INTO image_search_fts(rowid, prompt_text, artist_text, character_text)
+  VALUES (new.image_id, new.prompt_text, new.artist_text, new.character_text);
+END;
+CREATE TRIGGER IF NOT EXISTS trg_images_ad_search AFTER DELETE ON images BEGIN
+  DELETE FROM image_search_meta WHERE image_id = old.id;
+END;
+
 CREATE TRIGGER IF NOT EXISTS trg_library_search_meta_ai AFTER INSERT ON library_search_meta BEGIN
   INSERT INTO library_search_fts(rowid, name_text, prompt_text, artist_text, character_text)
   VALUES (new.library_image_id, new.name_text, new.prompt_text, new.artist_text, new.character_text);
@@ -89,29 +109,29 @@ END;
 CREATE TRIGGER IF NOT EXISTS trg_library_images_ad_search AFTER DELETE ON library_images BEGIN
   DELETE FROM library_search_meta WHERE library_image_id = old.id;
 END;
-
-CREATE TABLE IF NOT EXISTS search_index_state (
-  key TEXT PRIMARY KEY,
-  value TEXT NOT NULL
-);
 `
 
 /**
- * 색인 내용을 만드는 규칙(search-extract — 모델 Source 표, 라이브러리 PNG의 히스토리 짝짓기 등)이
- * 바뀌면 올린다. 저장된 값과 다르면 색인을 비우고 백필이 새 규칙으로 다시 만든다. 이미 색인된
- * 행은 백필이 다시 보지 않기 때문이다.
+ * 색인 내용을 만드는 규칙(search-extract — 모델 Source 표, 라이브러리 PNG의 히스토리 짝짓기 등)이나
+ * 트리거 본문이 바뀌면 올린다. 저장된 값과 다르면 트리거를 다시 만들고 색인을 비워 백필이 새 규칙으로
+ * 채우게 한다. 이미 색인된 행은 백필이 다시 보지 않기 때문이다.
  */
 export const SEARCH_INDEX_REVISION = 3
 
 /** 검색 색인 테이블·트리거 보장 (멱등). 마이그레이션이 끝난 연결에서 부른다 */
 export function ensureSearchSchema(db: Database.Database): void {
-  db.exec(SEARCH_SCHEMA)
+  db.exec(SEARCH_TABLES)
   const revision = db
     .prepare("SELECT value FROM search_index_state WHERE key = 'revision'")
     .pluck()
     .get() as string | undefined
-  if (revision === String(SEARCH_INDEX_REVISION)) return
+  if (revision === String(SEARCH_INDEX_REVISION)) {
+    db.exec(SEARCH_TRIGGERS)
+    return
+  }
   db.transaction(() => {
+    db.exec(DROP_SEARCH_TRIGGERS)
+    db.exec(SEARCH_TRIGGERS)
     resetSearchIndex(db)
     db.prepare(
       `INSERT INTO search_index_state (key, value) VALUES ('revision', ?)

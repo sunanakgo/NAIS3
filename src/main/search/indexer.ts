@@ -22,7 +22,24 @@ import { ensureSearchSchema } from './schema'
  */
 
 const IMAGE_CHUNK = 200
+/** raw payload_json 바이트 예산 — 인페인트·바이브 base64가 큰 행이 몰려도 한 틱에 수백 MB를 훑지 않게 */
+const IMAGE_CHUNK_BYTES = 4 * 1024 * 1024
 const LIBRARY_CHUNK = 20
+
+/**
+ * payload_json 전체를 JS로 끌고 오면 i2i/인페인트·바이브·레퍼런스 base64까지 복사·파싱하게 된다.
+ * SQLite JSON1의 다중 경로 json_extract 한 번으로 색인에 필요한 필드만 꺼낸다.
+ */
+const EXTRACTED_PAYLOAD_SQL = `CASE WHEN json_valid(i.payload_json) THEN json_extract(
+  i.payload_json,
+  '$.input',
+  '$.model',
+  '$.parameters.seed',
+  '$.parameters.v4_prompt.caption.base_caption',
+  '$.parameters.v4_prompt.caption.char_captions',
+  '$.parameters.characterPrompts',
+  '$.nais3.characterNames'
+) END`
 
 let available = false
 let running = false
@@ -112,12 +129,37 @@ interface ImageSourceRow {
   id: number
   kind: string | null
   seed: number | null
-  payload_json: string | null
+  extracted_json: string | null
+  payload_bytes?: number
   created_at: string
 }
 
+function payloadFromExtracted(extractedJson: string | null): Record<string, unknown> | null {
+  if (!extractedJson) return null
+  try {
+    const parsed = JSON.parse(extractedJson)
+    if (!Array.isArray(parsed)) return null
+    const [input, model, seed, baseCaption, charCaptions, characterPrompts, characterNames] = parsed
+    return {
+      input,
+      model,
+      parameters: {
+        seed,
+        v4_prompt: { caption: { base_caption: baseCaption, char_captions: charCaptions } },
+        characterPrompts
+      },
+      nais3: { characterNames }
+    }
+  } catch {
+    return null
+  }
+}
+
 function imageDoc(row: ImageSourceRow): SearchDocument {
-  return searchDocumentFromPayload(row.payload_json, { kind: row.kind, seed: row.seed })
+  return searchDocumentFromPayload(payloadFromExtracted(row.extracted_json), {
+    kind: row.kind,
+    seed: row.seed
+  })
 }
 
 /** 히스토리 행 하나를 색인한다 (저장 직후). 실패는 기록만 하고 넘긴다 */
@@ -126,7 +168,10 @@ export function indexImage(id: number): void {
   try {
     const db = getDb()
     const row = db
-      .prepare('SELECT id, kind, seed, payload_json, created_at FROM images WHERE id = ?')
+      .prepare(
+        `SELECT i.id, i.kind, i.seed, ${EXTRACTED_PAYLOAD_SQL} AS extracted_json, i.created_at
+         FROM images i WHERE i.id = ?`
+      )
       .get(id) as ImageSourceRow | undefined
     if (row) upsertImageDoc(db, row.id, imageDoc(row), row.created_at)
   } catch (error) {
@@ -151,12 +196,13 @@ export function indexLibraryImage(
     const history = source.sourcePath
       ? (db
           .prepare(
-            'SELECT id, kind, seed, payload_json, created_at FROM images WHERE file_path = ? ORDER BY id DESC LIMIT 1'
+            `SELECT i.id, i.kind, i.seed, ${EXTRACTED_PAYLOAD_SQL} AS extracted_json, i.created_at
+             FROM images i WHERE i.file_path = ? ORDER BY i.id DESC LIMIT 1`
           )
           .get(source.sourcePath) as ImageSourceRow | undefined)
       : undefined
     const doc = history
-      ? searchDocumentFromPayload(history.payload_json, {
+      ? searchDocumentFromPayload(payloadFromExtracted(history.extracted_json), {
           kind: history.kind,
           seed: history.seed,
           name: source.name
@@ -186,7 +232,8 @@ function libraryPngDoc(
   const definite = isDefiniteSearchModel(doc.modelId)
   const candidates = db
     .prepare(
-      `SELECT i.kind, i.payload_json FROM image_search_meta m JOIN images i ON i.id = m.image_id
+      `SELECT i.kind, ${EXTRACTED_PAYLOAD_SQL} AS extracted_json
+       FROM image_search_meta m JOIN images i ON i.id = m.image_id
        WHERE m.seed = ? AND m.prompt_text = ? AND m.created_at <= ?
          ${definite ? 'AND m.model_id = ?' : ''}
        ORDER BY m.created_at DESC, m.image_id DESC LIMIT ?`
@@ -197,12 +244,12 @@ function libraryPngDoc(
       normalizeStoredTimestamp(createdAt),
       ...(definite ? [doc.modelId] : []),
       HISTORY_CANDIDATES
-    ) as { kind: string | null; payload_json: string | null }[]
+    ) as { kind: string | null; extracted_json: string | null }[]
   for (const candidate of candidates) {
     const enriched = searchDocumentWithHistory(
       meta,
       { name },
-      { kind: candidate.kind, payloadJson: candidate.payload_json }
+      { kind: candidate.kind, payloadJson: payloadFromExtracted(candidate.extracted_json) }
     )
     if (enriched) return enriched
   }
@@ -245,13 +292,22 @@ const yieldToEventLoop = (): Promise<void> => new Promise((resolve) => setImmedi
 async function backfillImages(): Promise<void> {
   const db = getDb()
   const select = db.prepare(
-    `SELECT i.id, i.kind, i.seed, i.payload_json, i.created_at FROM images i
+    `SELECT i.id, i.kind, i.seed, i.created_at,
+       COALESCE(LENGTH(i.payload_json), 0) AS payload_bytes,
+       ${EXTRACTED_PAYLOAD_SQL} AS extracted_json
+     FROM images i
      WHERE i.id < ? AND NOT EXISTS (SELECT 1 FROM image_search_meta m WHERE m.image_id = i.id)
      ORDER BY i.id DESC LIMIT ?`
   )
   let cursor = Number.MAX_SAFE_INTEGER
   for (;;) {
-    const rows = select.all(cursor, IMAGE_CHUNK) as ImageSourceRow[]
+    const rows: ImageSourceRow[] = []
+    let bytes = 0
+    for (const row of select.iterate(cursor, IMAGE_CHUNK) as IterableIterator<ImageSourceRow>) {
+      rows.push(row)
+      bytes += row.payload_bytes ?? 0
+      if (bytes >= IMAGE_CHUNK_BYTES) break
+    }
     if (rows.length === 0) return
     db.transaction(() => {
       for (const row of rows) upsertImageDoc(db, row.id, imageDoc(row), row.created_at)

@@ -2,7 +2,7 @@ import { ArrowLeft, Loader2, Minus, Play, Plus, Star, Trash2 } from 'lucide-reac
 import { useEffect, useRef, useState } from 'react'
 import type { Scene } from '@shared/types'
 import { isMediumEffortModel, promptTokenLimit } from '@shared/nai-models'
-import { imageUrl } from '../lib/constants'
+import { imageUrl, thumbnailFallback } from '../lib/constants'
 import { ResolutionPicker } from './resolution-picker'
 import { useGenerationStore } from '../stores/generation-store'
 import { useScenesStore, appendPrompt } from '../stores/scenes-store'
@@ -327,9 +327,10 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
                 {/* 완성본이 도착하면 숨겨서 미리 디코드 → 로드되는 순간 프레임 해제(끊김 없음) */}
                 {newTop && (
                   <img
-                    src={imageUrl(newTop.filePath)}
+                    src={newTop.thumbnailUrl || imageUrl(newTop.filePath)}
                     className="hidden"
                     onLoad={() => setHolding(false)}
+                    onError={() => setHolding(false)}
                     alt=""
                   />
                 )}
@@ -347,9 +348,11 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
                   style={{ aspectRatio: `${scene.width} / ${scene.height}` }}
                 >
                   <img
-                    src={imageUrl(img.filePath)}
+                    src={img.thumbnailUrl || imageUrl(img.filePath)}
                     className="h-full w-full cursor-pointer object-cover"
                     loading="lazy"
+                    decoding="async"
+                    {...thumbnailFallback(img.filePath)}
                     // 라이브러리/프리뷰로 드래그해서 추가 (히스토리 썸네일과 동일)
                     draggable
                     onDragStart={(e) => {

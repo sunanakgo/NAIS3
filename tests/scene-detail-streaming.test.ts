@@ -31,16 +31,16 @@ const SCENE: Scene = {
   height: 1216,
   reserveCount: 0,
   reserves: {},
-  thumbnail: '',
+  thumbnailUrl: '',
   thumbnailPath: '',
   imageCount: 1,
   hasFavorite: false
 }
 
-const image = (id: number): SceneImage => ({
+const image = (id: number, thumbnailUrl = ''): SceneImage => ({
   id,
   filePath: `/scene/${id}.png`,
-  thumbnail: '',
+  thumbnailUrl,
   seed: null,
   favorite: false
 })
@@ -133,5 +133,24 @@ describe('SceneDetail streaming tile', () => {
     await act(async () => useGenerationStore.setState({ queue: queue(false) }))
     expect(streamSrcs(container)).toEqual([])
     expect(container.querySelector('.ring-accent\\/50')).toBeNull()
+  })
+
+  it('renders stored thumbnailUrl with lazy/async attributes and falls back to filePath', async () => {
+    const thumb = 'nais-image://local/?thumb=image&id=1&v=2026-01-02%2003%3A04%3A05~10'
+    useGenerationStore.setState({ queue: queue(false), previewPng: null })
+    useScenesStore.setState({
+      images: [image(1, thumb), image(2, '')],
+      imagesTotal: 2,
+      imagesLoading: false
+    })
+    await act(async () => root.render(h(SceneDetail, { scene: SCENE })))
+    const imgs = [...container.querySelectorAll('img')]
+    expect(imgs).toHaveLength(2)
+    expect(imgs[0].getAttribute('src')).toBe(thumb)
+    expect(imgs[0].getAttribute('loading')).toBe('lazy')
+    expect(imgs[0].getAttribute('decoding')).toBe('async')
+    expect(imgs[1].getAttribute('src')).toBe('nais-image://local/?path=%2Fscene%2F2.png')
+    expect(imgs[1].getAttribute('loading')).toBe('lazy')
+    expect(imgs[1].getAttribute('decoding')).toBe('async')
   })
 })

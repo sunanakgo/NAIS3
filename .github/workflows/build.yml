@@ -1,9 +1,14 @@
 name: Build
 
 # Builds, tests and validates every platform, then uploads the release files as
-# workflow artifacts. Called by the Release workflow.
+# workflow artifacts. Called by the Release and Beta workflows.
 on:
   workflow_call:
+    inputs:
+      version:
+        description: Overrides the package.json version for a prerelease build
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -41,10 +46,27 @@ jobs:
           cache: pnpm
       - run: |
           node -e "if (process.arch !== '${{ matrix.arch }}') throw new Error('Unexpected runner architecture: ' + process.arch)"
+      # The prerelease version exists only in this build; the tagged commit keeps its stable version.
+      - if: inputs.version != ''
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: npm pkg set "version=$VERSION"
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
       # All package scripts include typecheck. pnpm forwards these flags without an extra --.
-      - run: pnpm run ${{ matrix.script }} --publish never
+      # A prerelease build reads its beta updates from the repository that built it, so a fork
+      # can test its own betas (src/main/updater.ts). Bash keeps the quoting identical on every runner.
+      - shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          args=(--publish never)
+          if [ -n "$VERSION" ]; then
+            args+=("-c.publish.owner=$OWNER")
+          fi
+          pnpm run ${{ matrix.script }} "${args[@]}"
       - if: runner.os == 'macOS'
         run: node scripts/verify-macos-native-deps.mjs
       - run: node scripts/verify-packaged-app.mjs ${{ matrix.platform }} ${{ matrix.arch }}

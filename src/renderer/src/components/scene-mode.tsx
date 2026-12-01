@@ -811,7 +811,7 @@ const SceneCard = memo(function SceneCard({
   const live = useGenerationStore((s) => (generating ? s.previewPng : null))
   const editMode = useScenesStore((s) => s.editMode)
   const cardOrientation = useScenesStore((s) => s.cardOrientation)
-  const selection = useScenesStore((s) => s.selection)
+  const checked = useScenesStore((s) => s.selection.has(scene.id))
   const toggleSelected = useScenesStore((s) => s.toggleSelected)
   const rangeSelect = useScenesStore((s) => s.rangeSelect)
   const select = useScenesStore((s) => s.select)
@@ -828,8 +828,6 @@ const SceneCard = memo(function SceneCard({
   // +/- 는 현재 선택된 출연의 예약을 조작하므로 그 출연의 수만 표시 (배지가 전체 내역 담당)
   const activeCast = casts.find((c) => c.id === activeCastId) ?? null
   const ctxCount = scene.reserves[activeCastId] ?? 0
-
-  const checked = selection.has(scene.id)
   // 이미지 우선순위: 생성 중 스트리밍 > 저장 썸네일(가벼움, 드래그 렉 방지) > 원본 > 없음.
   // 카드는 작게 표시되므로 640 webp 썸네일이면 충분히 선명하고, 풀해상도 대신 써서 드래그가 부드럽다.
   const src = live

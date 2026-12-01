@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp, Search, X } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { cn } from '../lib/utils'
 import { useT } from '../lib/i18n'
@@ -66,7 +66,7 @@ const FIND_HIT_CURRENT_STYLE: React.CSSProperties = {
   boxShadow: '0 0 0 1.5px var(--ink)'
 }
 
-export function PromptEditor({
+export const PromptEditor = memo(function PromptEditor({
   value,
   onValueChange,
   placeholder,
@@ -542,4 +542,4 @@ export function PromptEditor({
         )}
     </div>
   )
-}
+})

@@ -12,7 +12,7 @@ import {
   UsersRound
 } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   effectiveGenerationStrength,
   estimateAnlas,
@@ -51,34 +51,49 @@ import { Popover, PopoverContent, PopoverTrigger } from './ui/popover'
 
 export function PromptPanel(): React.JSX.Element {
   const t = useT()
-  const request = useGenerationStore((s) => s.request)
+  const model = useGenerationStore((s) => s.request.model)
+  const prompt = useGenerationStore((s) => s.request.prompt)
+  const negativePrompt = useGenerationStore((s) => s.request.negativePrompt)
+  const promptParts = useGenerationStore((s) => s.request.promptParts)
+  const width = useGenerationStore((s) => s.request.width)
+  const height = useGenerationStore((s) => s.request.height)
+  const steps = useGenerationStore((s) => s.request.steps)
+  const i2iStrength = useGenerationStore((s) => s.request.i2iStrength)
   const patch = useGenerationStore((s) => s.patchRequest)
   const patchPromptParts = useGenerationStore((s) => s.patchPromptParts)
   const promptSplitEnabled = useGenerationStore((s) => s.promptSplitEnabled)
-  const queue = useGenerationStore((s) => s.queue)
+  const queueCount = useGenerationStore(
+    (s) =>
+      s.queue?.items.filter((i) => i.state === 'pending' || i.state === 'generating').length ?? 0
+  )
   const batchCount = useGenerationStore((s) => s.batchCount)
   const setBatchCount = useGenerationStore((s) => s.setBatchCount)
   const generate = useGenerationStore((s) => s.generate)
   const cancelAll = useGenerationStore((s) => s.cancelAll)
   const charOverlayOpen = useCharactersStore((s) => s.overlayOpen)
   const toggleCharOverlay = useCharactersStore((s) => s.toggleOverlay)
-  const charItems = useCharactersStore((s) => s.items)
+  const enabledCharPromptsJoined = useCharactersStore((s) =>
+    s.items
+      .filter((c) => c.enabled && c.prompt.trim())
+      .map((c) => c.prompt)
+      .join('\0')
+  )
   const fragOverlayOpen = useFragmentsStore((s) => s.overlayOpen)
   const setFragOverlayOpen = useFragmentsStore((s) => s.setOverlayOpen)
   const vibeOverlayOpen = useVibesStore((s) => s.overlayOpen)
   const setVibeOverlayOpen = useVibesStore((s) => s.setOverlayOpen)
   const enabledVibes = useVibesStore((s) => s.items.filter((v) => v.enabled).length)
   const unencodedVibes = useVibesStore(
-    (s) => s.items.filter((v) => v.enabled && !v.encodedModels?.includes(request.model)).length
+    (s) => s.items.filter((v) => v.enabled && !v.encodedModels?.includes(model)).length
   )
   const crefOverlayOpen = useCharRefsStore((s) => s.overlayOpen)
   const setCrefOpen = useCharRefsStore((s) => s.setOverlayOpen)
   const enabledCrefs = useCharRefsStore((s) => s.items.filter((c) => c.enabled).length)
   const source = useGenerationStore((s) => s.source)
   const opusUsage = useGenerationStore((s) => s.opusUsage)
-  const capabilities = modelCapabilities(request.model)
-  const tokenLimit = promptTokenLimit(request.model)
-  const estimateModel = source?.maskBase64 ? inpaintingModelFor(request.model) : request.model
+  const capabilities = modelCapabilities(model)
+  const tokenLimit = promptTokenLimit(model)
+  const estimateModel = source?.maskBase64 ? inpaintingModelFor(model) : model
   // 실제로 보낼 레퍼런스만 (Outfit 미지원 모델의 Outfit, V5 인페인트는 제외 — 각 5 Anlas)
   const sentCrefs = useCharRefsStore((s) =>
     sentReferenceCount(
@@ -87,11 +102,12 @@ export function PromptPanel(): React.JSX.Element {
       Boolean(source?.maskBase64)
     )
   )
-  const estimateSize = source
-    ? snapNaiResolution(source.width, source.height)
-    : { width: request.width, height: request.height }
+  const estimateSize = source ? snapNaiResolution(source.width, source.height) : { width, height }
   const [paramsOpen, setParamsOpen] = useState(false)
   const quickGenerationControlsEnabled = useLayoutStore((s) => s.quickGenerationControlsEnabled)
+
+  const handlePositiveChange = useCallback((v: string) => patch({ prompt: v }), [patch])
+  const handleNegativeChange = useCallback((v: string) => patch({ negativePrompt: v }), [patch])
 
   useEffect(() => {
     const openParams = (): void => setParamsOpen((v) => !v)
@@ -138,10 +154,12 @@ export function PromptPanel(): React.JSX.Element {
   }, [posRatio])
 
   const subscriptionTier = useGenerationStore((s) => s.subscriptionTier)
-  const queueCount =
-    queue?.items.filter((i) => i.state === 'pending' || i.state === 'generating').length ?? 0
   const generating = queueCount > 0
-  const activeChars = charItems.filter((c) => c.enabled && c.prompt.trim()).length
+  const enabledCharPrompts = useMemo(
+    () => (enabledCharPromptsJoined ? enabledCharPromptsJoined.split('\0') : []),
+    [enabledCharPromptsJoined]
+  )
+  const activeChars = enabledCharPrompts.length
 
   // 토큰 표시: 포지티브는 기본+캐릭터 합산(공홈과 동일), 네거티브는 메인 것만 —
   // 공홈이 메인 네거와 캐릭터 네거를 별개로 세므로 합산하지 않는다 (캐릭 네거는 카드에서 자체 표시)
@@ -149,13 +167,9 @@ export function PromptPanel(): React.JSX.Element {
     pos: null,
     neg: null
   })
-  const enabledChars = useMemo(
-    () => charItems.filter((c) => c.enabled && c.prompt.trim()),
-    [charItems]
-  )
   useEffect(() => {
-    const posTexts = [request.prompt, ...enabledChars.map((c) => c.prompt)].filter((t) => t.trim())
-    const negTexts = [request.negativePrompt].filter((t) => t.trim())
+    const posTexts = [prompt, ...enabledCharPrompts].filter((t) => t.trim())
+    const negTexts = [negativePrompt].filter((t) => t.trim())
     if (posTexts.length === 0 && negTexts.length === 0) {
       const timer = setTimeout(() => setTokenTotals({ pos: null, neg: null }))
       return () => clearTimeout(timer)
@@ -163,7 +177,7 @@ export function PromptPanel(): React.JSX.Element {
     let cancelled = false
     const timer = setTimeout(() => {
       void window.nais
-        .invoke('tokens:count', { texts: [...posTexts, ...negTexts], model: request.model })
+        .invoke('tokens:count', { texts: [...posTexts, ...negTexts], model })
         .then(({ counts }) => {
           if (cancelled) return
           // 캡션별로 센 결과를 그대로 합산한다 (T5만 각 캡션에 EOS 포함).
@@ -182,18 +196,18 @@ export function PromptPanel(): React.JSX.Element {
       cancelled = true
       clearTimeout(timer)
     }
-  }, [request.model, request.prompt, request.negativePrompt, enabledChars])
+  }, [model, prompt, negativePrompt, enabledCharPrompts])
 
   const estimateInput = useMemo(
     (): AnlasEstimateInput => ({
       model: estimateModel,
       width: estimateSize.width,
       height: estimateSize.height,
-      steps: request.steps,
+      steps,
       strength: effectiveGenerationStrength(
         Boolean(source),
         Boolean(source?.maskBase64),
-        request.i2iStrength
+        i2iStrength
       ),
       charRefCount: sentCrefs,
       isOpus: subscriptionTier === 'opus',
@@ -207,8 +221,8 @@ export function PromptPanel(): React.JSX.Element {
       estimateModel,
       estimateSize.width,
       estimateSize.height,
-      request.steps,
-      request.i2iStrength,
+      steps,
+      i2iStrength,
       source,
       subscriptionTier,
       opusUsage,
@@ -320,17 +334,17 @@ export function PromptPanel(): React.JSX.Element {
           {!posCollapsed &&
             (promptSplitEnabled ? (
               <SplitPromptFields
-                parts={request.promptParts ?? { base: request.prompt, additional: '', detail: '' }}
+                parts={promptParts ?? { base: prompt, additional: '', detail: '' }}
                 onChange={patchPromptParts}
               />
             ) : (
               <PromptEditor
                 className="min-h-0 flex-1"
-                value={request.prompt}
+                value={prompt}
                 tokensOverride={tokenTotals.pos}
                 tokenLimit={tokenLimit}
                 placeholder={t('ui.value1girlTagAutocompleteFragment')}
-                onValueChange={(v) => patch({ prompt: v })}
+                onValueChange={handlePositiveChange}
               />
             ))}
         </div>
@@ -358,7 +372,7 @@ export function PromptPanel(): React.JSX.Element {
             collapsed={negCollapsed}
             onToggle={() => setNegCollapsed((v) => !v)}
           />
-          {!negCollapsed && isMediumEffortModel(request.model) && (
+          {!negCollapsed && isMediumEffortModel(model) && (
             // Medium effort는 사용자 UC를 보내지 않는다 (공지 권장: 프롬프트에 -3::hat:: 같은 음수 강조)
             <p className="shrink-0 text-[11.5px] leading-snug text-faint">
               {t('ui.negativeUnusedAtMediumEffort')}
@@ -368,12 +382,12 @@ export function PromptPanel(): React.JSX.Element {
             <PromptEditor
               negative
               className="min-h-0 flex-1"
-              value={request.negativePrompt}
+              value={negativePrompt}
               // Medium effort는 사용자 UC를 보내지 않으므로 토큰 수·한도 경고도 숨김
-              tokensOverride={isMediumEffortModel(request.model) ? null : tokenTotals.neg}
+              tokensOverride={isMediumEffortModel(model) ? null : tokenTotals.neg}
               tokenLimit={tokenLimit}
               placeholder={t('ui.appendedAfterTheUcPreset')}
-              onValueChange={(v) => patch({ negativePrompt: v })}
+              onValueChange={handleNegativeChange}
             />
           )}
         </div>
@@ -505,20 +519,23 @@ export function PromptPanel(): React.JSX.Element {
   )
 }
 
-function QuickGenerationControls(): React.JSX.Element {
+const QuickGenerationControls = memo(function QuickGenerationControls(): React.JSX.Element {
   const t = useT()
-  const request = useGenerationStore((s) => s.request)
+  const model = useGenerationStore((s) => s.request.model)
+  const width = useGenerationStore((s) => s.request.width)
+  const height = useGenerationStore((s) => s.request.height)
+  const steps = useGenerationStore((s) => s.request.steps)
   const patch = useGenerationStore((s) => s.patchRequest)
-  const medium = isMediumEffortModel(request.model)
+  const medium = isMediumEffortModel(model)
 
   return (
     <div className="grid grid-cols-2 gap-2">
       <ResolutionPicker
         className="h-9 w-full"
-        width={request.width}
-        height={request.height}
+        width={width}
+        height={height}
         ariaLabel={t('ui.resolution')}
-        onPick={(width, height) => patch({ width, height })}
+        onPick={(nextWidth, nextHeight) => patch({ width: nextWidth, height: nextHeight })}
       />
       <label
         className={
@@ -537,7 +554,7 @@ function QuickGenerationControls(): React.JSX.Element {
           step={1}
           inputMode="numeric"
           disabled={medium}
-          value={medium ? MEDIUM_EFFORT_FIXED.steps : request.steps}
+          value={medium ? MEDIUM_EFFORT_FIXED.steps : steps}
           onChange={(event) => {
             const parsed = Number.parseInt(event.target.value, 10)
             if (!Number.isNaN(parsed)) patch({ steps: Math.max(1, Math.min(50, parsed)) })
@@ -547,7 +564,7 @@ function QuickGenerationControls(): React.JSX.Element {
       </label>
     </div>
   )
-}
+})
 
 /** 프롬프트/네거티브 라벨 + 개별 접기 토글(^) */
 function CollapseHeader({

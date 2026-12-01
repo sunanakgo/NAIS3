@@ -40,6 +40,15 @@ export function ParamsDialog({
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
+}): React.JSX.Element | null {
+  if (!open) return null
+  return <ParamsDialogBody onOpenChange={onOpenChange} />
+}
+
+function ParamsDialogBody({
+  onOpenChange
+}: {
+  onOpenChange: (open: boolean) => void
 }): React.JSX.Element {
   const t = useT()
   const request = useGenerationStore((s) => s.request)
@@ -59,7 +68,7 @@ export function ParamsDialog({
   const shownUcPreset = medium ? MEDIUM_EFFORT_FIXED.ucPreset : request.ucPreset
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open onOpenChange={onOpenChange}>
       <DialogContent className="max-w-[420px] p-5">
         <DialogTitle className="mb-4">{t('ui.generationParameters')}</DialogTitle>
         <div className="grid gap-4">

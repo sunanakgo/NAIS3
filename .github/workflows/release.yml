@@ -37,66 +37,7 @@ jobs:
     needs: validate
     # validate is skipped only on a manual dry run; a failed or cancelled check still blocks.
     if: ${{ !cancelled() && (needs.validate.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.validate.result == 'skipped')) }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            script: build:win
-            platform: win32
-            arch: x64
-          - os: macos-latest
-            script: build:mac
-            platform: darwin
-            arch: arm64
-          - os: macos-26-intel
-            script: build:mac
-            platform: darwin
-            arch: x64
-          - os: ubuntu-latest
-            script: build:linux
-            platform: linux
-            arch: x64
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: |
-          node -e "if (process.arch !== '${{ matrix.arch }}') throw new Error('Unexpected runner architecture: ' + process.arch)"
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm test
-      # All package scripts include typecheck. pnpm forwards these flags without an extra --.
-      - run: pnpm run ${{ matrix.script }} --publish never
-      - if: runner.os == 'macOS'
-        run: node scripts/verify-macos-native-deps.mjs
-      - run: node scripts/verify-packaged-app.mjs ${{ matrix.platform }} ${{ matrix.arch }}
-      - run: node scripts/verify-release.mjs assets ${{ matrix.platform }}-${{ matrix.arch }}
-      # Repeat the smoke test inside the AppImage itself. Extraction needs no FUSE.
-      - if: runner.os == 'Linux'
-        run: |
-          version="$(node -p "require('./package.json').version")"
-          appimage="$PWD/dist/nais3-$version-x86_64.AppImage"
-          extracted="$(mktemp -d)"
-          chmod +x "$appimage"
-          (cd "$extracted" && "$appimage" --appimage-extract > /dev/null)
-          node scripts/verify-packaged-app.mjs linux x64 "$extracted/squashfs-root"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: dist-${{ matrix.os }}
-          path: |
-            dist/*.exe
-            dist/*.exe.blockmap
-            dist/latest.yml
-            dist/*.dmg
-            dist/*-mac.zip
-            dist/*.AppImage
-            dist/latest-linux.yml
-          if-no-files-found: error
+    uses: ./.github/workflows/build.yml
 
   release:
     needs: build

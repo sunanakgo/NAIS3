@@ -341,6 +341,14 @@ export const EN = {
   'ui.downloadingUpdateValue': 'Downloading update {0}%…',
   'ui.installingUpdateRestartingSoon': 'Installing update — restarting soon',
   'ui.youReOnTheLatestVersion': "You're on the latest version",
+  'ui.updateChannel': 'Update channel',
+  'ui.updateChannelHint':
+    'Nightly builds are published daily. Your data is backed up before each nightly update, and you can restore that backup if the stable version cannot open your data afterwards.',
+  'ui.updateChannelStable': 'Stable',
+  'ui.updateChannelNightly': 'Nightly',
+  'ui.updateChannelNightlyConfirmTitle': 'Receive nightly updates?',
+  'ui.updateChannelNightlyConfirmMessage':
+    'Nightly builds contain changes that are still being tested and may be unstable. The database is backed up before every nightly update. If the stable version cannot open data the nightly changed, NAIS3 offers to restore that backup; settings and history changed since the backup are left out, and the state just before restoring is kept separately.',
   'ui.generateGenerateScenes': 'Generate / Generate scenes',
   'ui.togglePromptPanel': 'Toggle prompt panel',
   'ui.toggleHistoryPanel': 'Toggle history panel',

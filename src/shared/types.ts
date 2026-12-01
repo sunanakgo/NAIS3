@@ -1,6 +1,8 @@
 // 메인 프로세스와 렌더러가 공유하는 타입.
 // 규칙: 렌더러는 이 타입들로만 메인과 대화한다 (IPC 계약).
 
+import type { UpdateChannel } from './app-version'
+
 export interface CharacterPromptInput {
   prompt: string
   negativePrompt: string
@@ -756,6 +758,10 @@ export interface IpcInvokeMap {
   'promptPresets:duplicate': { req: { id: number }; res: { id: number } }
   /** 업데이트 다운로드 시작 (완료 시 자동 설치/재시작) */
   'update:start': { req: void; res: void }
+  /** 업데이트 채널 — 저장값이 없으면 실행 중인 빌드가 정식인지 나이틀리인지로 정한다 */
+  'update:getChannel': { req: void; res: { channel: UpdateChannel } }
+  /** 채널을 저장하고 그 채널로 바로 다시 확인한다 */
+  'update:setChannel': { req: { channel: UpdateChannel }; res: void }
   /** 전체 데이터 .nais 내보내기 (저장 다이얼로그) */
   'backup:export': {
     req: void

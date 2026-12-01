@@ -335,6 +335,14 @@ export const KO = {
   'ui.downloadingUpdateValue': '업데이트 다운로드 중 {0}%…',
   'ui.installingUpdateRestartingSoon': '업데이트 설치 — 곧 재시작됩니다',
   'ui.youReOnTheLatestVersion': '최신 버전입니다',
+  'ui.updateChannel': '업데이트 채널',
+  'ui.updateChannelHint':
+    '베타는 매일 새로 빌드됩니다. 베타를 받기 전에는 데이터를 백업하고, 정식으로 돌아왔을 때 데이터를 열 수 없으면 그 백업으로 되돌릴 수 있습니다.',
+  'ui.updateChannelStable': '정식',
+  'ui.updateChannelBeta': '베타',
+  'ui.updateChannelBetaConfirmTitle': '베타 업데이트를 받을까요?',
+  'ui.updateChannelBetaConfirmMessage':
+    '베타에는 아직 시험 중인 변경이 들어 있어 불안정할 수 있습니다. 베타를 받을 때마다 먼저 데이터베이스를 백업합니다. 정식으로 돌아왔을 때 베타가 바꾼 데이터를 열 수 없으면 그 백업으로 되돌릴지 묻습니다. 되돌리면 백업 이후 바뀐 설정과 기록은 빠지고, 되돌리기 직전 상태는 따로 보관됩니다.',
   'ui.generateGenerateScenes': '생성 / 씬 생성',
   'ui.togglePromptPanel': '프롬프트 패널 토글',
   'ui.toggleHistoryPanel': '히스토리 패널 토글',

@@ -1,20 +1,74 @@
 import electronUpdater from 'electron-updater'
 import { app, shell } from 'electron'
 import { execFile } from 'child_process'
-import { createWriteStream } from 'fs'
+import { createWriteStream, readFileSync } from 'fs'
 import { access, mkdtemp, rm } from 'fs/promises'
 import { tmpdir } from 'os'
 import { basename, join, resolve } from 'path'
 import { promisify } from 'util'
 import { broadcast } from './ipc'
 import { t } from './i18n'
+import { getSetting, setSetting } from './db/settings'
+import {
+  BETA_TAG,
+  UPDATE_CHANNEL_KEY,
+  channelOffers,
+  isPrereleaseVersion,
+  pickMacUpdate,
+  repoFromUpdateConfig,
+  resolveUpdateChannel,
+  type GithubRelease,
+  type ReleaseAsset,
+  type UpdateChannel
+} from '../shared/app-version'
 
 // electron-updater는 CJS — ESM에서 named import가 깨질 수 있어 default에서 구조분해
 const { autoUpdater } = electronUpdater
 const execFileP = promisify(execFile)
 
-const REPO = 'sunanakgo/NAIS3'
-const RELEASE_PAGE = `https://github.com/${REPO}/releases/latest`
+const UPSTREAM_OWNER = 'sunanakgo'
+const UPSTREAM_NAME = 'NAIS3'
+const UPSTREAM_REPO = `${UPSTREAM_OWNER}/${UPSTREAM_NAME}`
+const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
+
+let channel: UpdateChannel = 'stable'
+let started = false
+
+/**
+ * 베타는 그 빌드를 만든 저장소의 베타 릴리스를 읽는다 (build.yml이 app-update.yml을 그쪽으로
+ * 맞춘다) — 포크도 자기 베타를 시험할 수 있다. 정식 채널은 언제나 업스트림을 읽는다.
+ */
+function betaRepo(): string {
+  try {
+    return (
+      repoFromUpdateConfig(readFileSync(join(process.resourcesPath, 'app-update.yml'), 'utf8')) ??
+      UPSTREAM_REPO
+    )
+  } catch {
+    return UPSTREAM_REPO
+  }
+}
+
+function releasePage(): string {
+  return channel === 'beta'
+    ? `https://github.com/${betaRepo()}/releases/tag/${BETA_TAG}`
+    : `https://github.com/${UPSTREAM_REPO}/releases/latest`
+}
+
+export function getUpdateChannel(): UpdateChannel {
+  return resolveUpdateChannel(getSetting(UPDATE_CHANNEL_KEY), app.getVersion())
+}
+
+/** 설정에서 채널을 바꾸면 저장하고 바로 그 채널로 다시 확인한다 */
+export function setUpdateChannel(next: UpdateChannel): void {
+  setSetting(UPDATE_CHANNEL_KEY, next)
+  channel = next
+  if (!started) return
+  macAsset = null
+  broadcast('update:status', { state: 'none' })
+  if (process.platform !== 'darwin') configureFeed()
+  void checkForUpdates()
+}
 
 /**
  * 자동 업데이트.
@@ -22,46 +76,73 @@ const RELEASE_PAGE = `https://github.com/${REPO}/releases/latest`
  * - macOS: 커스텀 — Squirrel.Mac이 Apple 서명을 요구하므로, 앱이 직접 zip을 받아
  *   .app을 교체하고 재시작한다 (Tauri 방식). 최초 설치 때만 Gatekeeper를 넘기면
  *   이후 업데이트 파일은 앱이 받은 것이라 quarantine이 없어 재실행에 문제 없음.
+ *
+ * 정식과 베타는 같은 앱·같은 작업 공간이다. 설정에서 고른 채널이 어느 릴리스를 받을지 정한다.
  */
 export function setupUpdater(): void {
   if (!app.isPackaged) return // dev에선 확인 안 함
+  channel = getUpdateChannel()
+  started = true
 
-  if (process.platform === 'darwin') {
-    void checkMacUpdate()
-    setInterval(() => void checkMacUpdate(), 6 * 60 * 60 * 1000)
-    return
+  if (process.platform !== 'darwin') {
+    autoUpdater.autoDownload = false
+    autoUpdater.autoInstallOnAppQuit = true
+    configureFeed()
+
+    autoUpdater.on('update-available', (info) => {
+      if (!channelOffers(channel, info.version, app.getVersion())) {
+        broadcast('update:status', { state: 'none' })
+        return
+      }
+      broadcast('update:status', { state: 'available', version: info.version })
+    })
+    autoUpdater.on('update-not-available', () => {
+      broadcast('update:status', { state: 'none' })
+    })
+    autoUpdater.on('download-progress', (p) => {
+      broadcast('update:status', { state: 'downloading', percent: Math.round(p.percent) })
+    })
+    autoUpdater.on('update-downloaded', () => {
+      broadcast('update:status', { state: 'downloaded' })
+      // 자동 진행 — 잠깐 상태를 보여준 뒤 재시작 설치
+      setTimeout(() => autoUpdater.quitAndInstall(), 1200)
+    })
+    autoUpdater.on('error', (err) => {
+      broadcast('update:status', { state: 'error', message: err?.message ?? String(err) })
+    })
   }
 
-  autoUpdater.autoDownload = false
-  autoUpdater.autoInstallOnAppQuit = true
+  void checkForUpdates()
+  setInterval(() => void checkForUpdates(), CHECK_INTERVAL_MS)
+}
 
-  autoUpdater.on('update-available', (info) => {
-    broadcast('update:status', { state: 'available', version: info.version })
-  })
-  autoUpdater.on('update-not-available', () => {
-    broadcast('update:status', { state: 'none' })
-  })
-  autoUpdater.on('download-progress', (p) => {
-    broadcast('update:status', { state: 'downloading', percent: Math.round(p.percent) })
-  })
-  autoUpdater.on('update-downloaded', () => {
-    broadcast('update:status', { state: 'downloaded' })
-    // 자동 진행 — 잠깐 상태를 보여준 뒤 재시작 설치
-    setTimeout(() => autoUpdater.quitAndInstall(), 1200)
-  })
-  autoUpdater.on('error', (err) => {
-    broadcast('update:status', { state: 'error', message: err?.message ?? String(err) })
-  })
+function checkForUpdates(): Promise<void> {
+  if (process.platform === 'darwin') return checkMacUpdate()
+  return autoUpdater
+    .checkForUpdates()
+    .then(() => undefined)
+    .catch(() => {
+      /* 네트워크 오류 등은 조용히 무시 (버튼은 안 뜸) */
+    })
+}
 
-  void autoUpdater.checkForUpdates().catch(() => {
-    /* 네트워크 오류 등은 조용히 무시 (버튼은 안 뜸) */
-  })
-  setInterval(
-    () => {
-      void autoUpdater.checkForUpdates().catch(() => {})
-    },
-    6 * 60 * 60 * 1000
-  )
+/**
+ * electron-updater는 앱 버전에 프리릴리스가 붙으면 프리릴리스도 받으려 한다 — 채널이 정하도록
+ * 끈다. 베타 릴리스는 태그 하나에 파일만 바꿔 다는 방식이라 (beta.yml) GitHub 제공자 대신
+ * 그 릴리스의 latest.yml을 바로 읽는다. 베타에서 정식으로 돌아올 때는 더 낮은 정식 버전도 설치한다.
+ */
+function configureFeed(): void {
+  autoUpdater.allowPrerelease = false
+  if (channel === 'beta') {
+    autoUpdater.setFeedURL({
+      provider: 'generic',
+      url: `https://github.com/${betaRepo()}/releases/download/${BETA_TAG}`
+    })
+    autoUpdater.allowDowngrade = false
+  } else {
+    autoUpdater.setFeedURL({ provider: 'github', owner: UPSTREAM_OWNER, repo: UPSTREAM_NAME })
+    autoUpdater.allowDowngrade = isPrereleaseVersion(app.getVersion())
+  }
 }
 
 /** 다운로드 시작 (타이틀바/설정 버튼 클릭) */
@@ -77,49 +158,42 @@ export function startUpdateDownload(): void {
 
 // ─── macOS 커스텀 업데이터 ───────────────────────────────────────────
 
-interface GhAsset {
-  name: string
-  browser_download_url: string
-  size: number
-}
-
-let macAsset: GhAsset | null = null
-
-function isNewer(a: string, b: string): boolean {
-  const pa = a.split('.').map(Number)
-  const pb = b.split('.').map(Number)
-  for (let i = 0; i < 3; i++) {
-    if ((pa[i] ?? 0) > (pb[i] ?? 0)) return true
-    if ((pa[i] ?? 0) < (pb[i] ?? 0)) return false
-  }
-  return false
-}
+let macAsset: { version: string; asset: ReleaseAsset } | null = null
 
 async function checkMacUpdate(): Promise<void> {
+  const checkedChannel = channel
   try {
-    const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
-      headers: { Accept: 'application/vnd.github+json' }
-    })
+    // /releases/latest never returns a prerelease; the beta channel reads the beta release.
+    const url =
+      checkedChannel === 'beta'
+        ? `https://api.github.com/repos/${betaRepo()}/releases/tags/${BETA_TAG}`
+        : `https://api.github.com/repos/${UPSTREAM_REPO}/releases/latest`
+    const res = await fetch(url, { headers: { Accept: 'application/vnd.github+json' } })
     if (!res.ok) return
-    const rel = (await res.json()) as { tag_name?: string; assets?: GhAsset[] }
-    const version = String(rel.tag_name ?? '').replace(/^v/, '')
-    if (!version || !isNewer(version, app.getVersion())) {
+    const body = (await res.json()) as GithubRelease | GithubRelease[]
+    // 확인하는 사이 채널이 바뀌었으면 새 채널의 확인 결과를 덮지 않는다
+    if (checkedChannel !== channel) return
+    const update = pickMacUpdate(
+      Array.isArray(body) ? body : [body],
+      app.getVersion(),
+      process.arch,
+      checkedChannel
+    )
+    macAsset = update
+    if (!update) {
       broadcast('update:status', { state: 'none' })
       return
     }
-    // 아키텍처에 맞는 mac zip (예: nais3-1.0.1-arm64-mac.zip)
-    const asset = (rel.assets ?? []).find((a) => a.name.endsWith(`${process.arch}-mac.zip`))
-    if (!asset) return
-    macAsset = asset
-    broadcast('update:status', { state: 'available', version })
+    broadcast('update:status', { state: 'available', version: update.version })
   } catch {
     /* 조용히 무시 */
   }
 }
 
 async function downloadAndInstallMac(): Promise<void> {
-  const asset = macAsset
-  if (!asset) return
+  const update = macAsset
+  if (!update) return
+  const { asset } = update
   try {
     broadcast('update:status', { state: 'downloading', percent: 0 })
 
@@ -179,6 +253,6 @@ async function downloadAndInstallMac(): Promise<void> {
         e instanceof Error ? e.message : String(e)
       )
     })
-    void shell.openExternal(RELEASE_PAGE)
+    void shell.openExternal(releasePage())
   }
 }

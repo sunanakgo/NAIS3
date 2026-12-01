@@ -24,6 +24,7 @@ import {
   opusUsagePurchasedPercent
 } from '@shared/anlas'
 import { normalizeDailyAnlasCap } from '@shared/anlas-guard'
+import type { UpdateChannel } from '@shared/app-version'
 import { isLang, LANGUAGES, SUPPORTED_LANGUAGES, type MessageId } from '@shared/i18n'
 import type { NaiAccountInfo, NaiTokenStoreLockReason } from '@shared/types'
 import discordSvg from '../assets/discord.svg'
@@ -1192,6 +1193,8 @@ function AboutSection(): React.JSX.Element {
         )}
       </div>
 
+      {window.nais.runtime !== 'browser' && <UpdateChannelRow />}
+
       <div className="mt-3 flex gap-2">
         <button
           onClick={() => window.open('https://discord.gg/bFxP5Qvaz', '_blank')}
@@ -1206,6 +1209,49 @@ function AboutSection(): React.JSX.Element {
           <PatreonIcon /> Patreon
         </button>
       </div>
+    </div>
+  )
+}
+
+/**
+ * 정식·베타 업데이트 채널. 베타로 바꿀 때만 확인한다 — 베타는 받기 전에 DB를 백업하고,
+ * 정식으로 돌아와 DB를 열 수 없으면 그 백업으로 되돌리기를 권한다 (main/updater.ts, main/index.ts)
+ */
+function UpdateChannelRow(): React.JSX.Element {
+  const t = useT()
+  const [channel, setChannel] = useState<UpdateChannel | null>(null)
+
+  useEffect(() => {
+    void window.nais.invoke('update:getChannel', undefined).then((r) => setChannel(r.channel))
+  }, [])
+
+  const change = async (value: string): Promise<void> => {
+    const next: UpdateChannel = value === 'beta' ? 'beta' : 'stable'
+    if (next === channel) return
+    if (next === 'beta') {
+      const ok = await askConfirm(t('ui.updateChannelBetaConfirmTitle'), {
+        message: t('ui.updateChannelBetaConfirmMessage'),
+        confirmLabel: t('ui.updateChannelBeta')
+      })
+      if (!ok) return
+    }
+    await window.nais.invoke('update:setChannel', { channel: next })
+    setChannel(next)
+  }
+
+  return (
+    <div className="mt-2">
+      <Row label={t('ui.updateChannel')} hint={t('ui.updateChannelHint')}>
+        <Select value={channel ?? undefined} onValueChange={(v) => void change(v)}>
+          <SelectTrigger className="w-28" aria-label={t('ui.updateChannel')} disabled={!channel}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="stable">{t('ui.updateChannelStable')}</SelectItem>
+            <SelectItem value="beta">{t('ui.updateChannelBeta')}</SelectItem>
+          </SelectContent>
+        </Select>
+      </Row>
     </div>
   )
 }

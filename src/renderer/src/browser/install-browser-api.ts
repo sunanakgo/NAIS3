@@ -955,9 +955,12 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
     channel === 'window:control' ||
     channel === 'window:setBackground' ||
     channel === 'notify:done' ||
-    channel === 'update:start'
+    channel === 'update:start' ||
+    channel === 'update:setChannel'
   )
     return undefined
+  // 브라우저 모드에는 앱 업데이트가 없다 — 설정의 채널 항목도 숨긴다
+  if (channel === 'update:getChannel') return { channel: 'stable' }
   if (channel === 'backup:export') {
     const state = await readBrowserState()
     download(

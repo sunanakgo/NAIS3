@@ -15,8 +15,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   countWorkspace,
   dismissRecoveryNotice,
+  findDowngradeBackup,
   findRecoveryNotice,
   listRecoverableBackups,
+  restoreBackupBeforeOpening,
   restoreRecoverableBackup
 } from '../src/main/backup/recovery'
 import {
@@ -27,6 +29,7 @@ import {
   pruneBetaSnapshots,
   snapshotBeforeBeta
 } from '../src/main/db'
+import { isNewerDatabaseError } from '../src/main/db/migrate'
 import { migrations } from '../src/main/db/migrations'
 import { DEFAULT_DANBOORU_FRAGMENTS } from '../src/main/fragments/defaults'
 import { totalWorkspaceCount } from '../src/shared/workspace-counts'
@@ -257,6 +260,21 @@ describe('restore', () => {
   })
 })
 
+/** 베타 앱이 마이그레이션해 이 앱보다 새 스키마가 된 DB를 흉내 낸다 */
+function becomeNewerDatabase(): void {
+  getDb().pragma(`user_version = ${migrations.length + 1}`)
+  closeDb()
+}
+
+function schemaVersion(path: string): number {
+  const database = new Database(path, { readonly: true })
+  try {
+    return database.pragma('user_version', { simple: true }) as number
+  } finally {
+    database.close()
+  }
+}
+
 describe('beta update backups', () => {
   it('lists the snapshot taken before a beta update', () => {
     addCharacter('stable')
@@ -297,5 +315,68 @@ describe('beta update backups', () => {
         'notes.db'
       ].sort()
     )
+  })
+})
+
+describe('return from a beta', () => {
+  it('restores the newest backup this version can open and keeps the newer database', () => {
+    addCharacter('stable')
+    writeBackup('backups/auto-2026-01-01.db', '2026-01-01T00:00:00Z')
+    writeBackup(
+      'backups/pre-beta/pre-beta-2026-01-02T00-00-00-000Z-v1.0.29.db',
+      '2026-01-02T00:00:00Z'
+    )
+    // 베타가 남긴 자동 백업은 더 새 스키마라 이 앱이 열 수 없다
+    writeBackup('backups/auto-2026-01-03.db', '2026-01-03T00:00:00Z', (database) =>
+      database.pragma(`user_version = ${migrations.length + 1}`)
+    )
+    addCharacter('beta')
+    becomeNewerDatabase()
+
+    let error: unknown
+    try {
+      initDb()
+    } catch (e) {
+      error = e
+    }
+    expect(isNewerDatabaseError(error)).toBe(true)
+
+    const backup = findDowngradeBackup()
+    expect(backup?.id).toBe('backups/pre-beta/pre-beta-2026-01-02T00-00-00-000Z-v1.0.29.db')
+    expect(backup?.kind).toBe('beta')
+
+    restoreBackupBeforeOpening(backup!.id)
+
+    expect(() => getDb()).toThrow()
+    expect(restoreTemps()).toEqual([])
+    const [snapshot, ...rest] = readdirSync(at('backups/pre-restore'))
+    expect(rest).toEqual([])
+    const kept = at(`backups/pre-restore/${snapshot}`)
+    expect(schemaVersion(kept)).toBe(migrations.length + 1)
+    const keptDatabase = new Database(kept, { readonly: true })
+    try {
+      expect(characterNames(keptDatabase)).toEqual(['stable', 'beta'])
+    } finally {
+      keptDatabase.close()
+    }
+
+    initDb()
+    expect(characterNames()).toEqual(['stable'])
+  })
+
+  it('changes nothing when no backup can be opened', () => {
+    addCharacter('beta')
+    writeBackup('backups/auto-2026-01-03.db', '2026-01-03T00:00:00Z', (database) =>
+      database.pragma(`user_version = ${migrations.length + 1}`)
+    )
+    becomeNewerDatabase()
+
+    expect(findDowngradeBackup()).toBeNull()
+    expect(() => restoreBackupBeforeOpening('backups/missing.db')).toThrow()
+    expect(() => restoreBackupBeforeOpening('backups/auto-2026-01-03.db')).toThrow()
+
+    expect(schemaVersion(getDbPath())).toBe(migrations.length + 1)
+    expect(existsSync(at('backups/pre-restore'))).toBe(false)
+    expect(restoreTemps()).toEqual([])
   })
 })

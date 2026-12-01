@@ -865,6 +865,13 @@ export const ZH_CN = {
   'ui.emotion': '表情',
   'ui.declutter.85446fc': '清理+',
   'ui.nais3DatabaseError': 'NAIS3 数据库错误',
+  'ui.downgradeRestoreMessage':
+    '此版本无法打开数据库，因为更新的版本（如 Beta 版）已更改了它。要恢复此版本能打开的最近一次备份吗？',
+  'ui.downgradeRestoreDetailValue':
+    '备份时间：{0}（DB v{1}）\n当前数据库不会被删除，会保存在 backups/pre-restore 中。',
+  'ui.downgradeRestoreButton': '恢复备份',
+  'ui.downgradeRestoreQuit': '不恢复',
+  'ui.downgradeRestoreFailedValue': '无法恢复备份：{0}',
   'ui.updatingTheDatabase': '正在更新数据库…',
   'ui.thisCanTakeAFewMinutesWithManyImagesNais3OpensWhenItIsDone':
     '图片较多时可能需要几分钟。完成后将打开 NAIS3。',

@@ -81,8 +81,8 @@ export function setUpdateChannel(next: UpdateChannel): void {
  *   .app을 교체하고 재시작한다 (Tauri 방식). 최초 설치 때만 Gatekeeper를 넘기면
  *   이후 업데이트 파일은 앱이 받은 것이라 quarantine이 없어 재실행에 문제 없음.
  *
- * 정식과 베타는 같은 앱·같은 작업 공간이다. 베타로 업데이트하기 전에는 반드시 DB를 백업한다
- * (startUpdateDownload).
+ * 정식과 베타는 같은 앱·같은 작업 공간이다. 베타로 업데이트하기 전에는 반드시 DB를 백업하고
+ * (startUpdateDownload), 정식으로 돌아와 DB를 열 수 없으면 그 백업으로 되돌리기를 권한다 (index.ts).
  */
 export function setupUpdater(): void {
   if (!app.isPackaged) return // dev에선 확인 안 함

@@ -475,7 +475,8 @@ export interface LibraryStack {
  * upgrade-original = 업데이트 직전 원본 복사본(upgrade-backups/), upgrade = 업데이트 직전 스냅샷,
  * import = 백업 가져오기 직전, restore = 백업으로 되돌리기 직전, auto = 주기 스냅샷
  */
-export type RecoverableBackupKind = 'upgrade-original' | 'upgrade' | 'import' | 'restore' | 'auto'
+export type RecoverableBackupKind =
+  'upgrade-original' | 'upgrade' | 'import' | 'restore' | 'auto' | 'nightly'
 
 /** 사용자가 만든 데이터 수. 새 DB가 미리 넣는 폴더·씬 프리셋·손대지 않은 기본 조각은 세지 않는다 */
 export interface WorkspaceCounts {
@@ -756,7 +757,7 @@ export interface IpcInvokeMap {
   'promptPresets:delete': { req: { id: number }; res: void }
   /** 프리셋 복제 — 내용 전체 복사, 이름에 복제 표시, 목록 끝에 추가. 원본이 없으면 id 0 */
   'promptPresets:duplicate': { req: { id: number }; res: { id: number } }
-  /** 업데이트 다운로드 시작 (완료 시 자동 설치/재시작) */
+  /** 업데이트 다운로드 시작 (완료 시 자동 설치/재시작). 나이틀리면 먼저 DB를 백업한다 */
   'update:start': { req: void; res: void }
   /** 업데이트 채널 — 저장값이 없으면 실행 중인 빌드가 정식인지 나이틀리인지로 정한다 */
   'update:getChannel': { req: void; res: { channel: UpdateChannel } }

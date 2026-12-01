@@ -1,8 +1,9 @@
 import Database from 'better-sqlite3'
 import { app } from 'electron'
-import { existsSync, mkdirSync } from 'fs'
+import { existsSync, mkdirSync, readdirSync, rmSync } from 'fs'
 import { join } from 'path'
 import { Worker } from 'worker_threads'
+import { isPrereleaseVersion } from '../../shared/app-version'
 import { isLang, type Lang } from '../../shared/i18n'
 import {
   migrate,
@@ -149,6 +150,46 @@ function writeTimestampedSnapshot(dir: string, prefix: string, keep: number): st
   writeSnapshot(getDb(), dest)
   pruneBackups(dir, keep)
   return dest
+}
+
+/** pre-nightly-<ISO 시각, : . 대신 ->-v<버전>.db — 시각에는 v가 없다 */
+const NIGHTLY_SNAPSHOT_NAME = /^pre-nightly-[0-9TZ-]+-v(.+)\.db$/
+
+/** 나이틀리 업데이트 직전 스냅샷 보관 수 — 정식판에서 넘어간 마지막 것은 따로 늘 남긴다 */
+const NIGHTLY_SNAPSHOTS_KEPT = 3
+
+/**
+ * 나이틀리로 업데이트하기 직전 상태를 backups/pre-nightly/에 남긴다. 정식과 나이틀리는 같은 작업 공간을 쓴다 —
+ * 나이틀리가 스키마를 올리면 정식판으로 돌아왔을 때 이 백업으로 되돌린다 (backup/recovery.ts).
+ * 이름은 pre-nightly-<시각>-v<지금 버전>.db라 이름순이 시간순이다
+ */
+export function snapshotBeforeNightly(fromVersion: string): string {
+  const dir = join(getBackupDir(), 'pre-nightly')
+  mkdirSync(dir, { recursive: true })
+  removeSnapshotTemps(dir)
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+  const dest = join(dir, `pre-nightly-${stamp}-v${fromVersion}.db`)
+  writeSnapshot(getDb(), dest)
+  pruneNightlySnapshots(dir)
+  return dest
+}
+
+/**
+ * 최근 NIGHTLY_SNAPSHOTS_KEPT개와, 정식 버전에서 나이틀리로 넘어갈 때 남긴 것 중 가장 최근 하나를 남긴다.
+ * 나이틀리끼리 여러 번 업데이트해도 정식판 데이터로 돌아갈 백업은 밀려나지 않는다
+ */
+export function pruneNightlySnapshots(dir: string): void {
+  const files = readdirSync(dir)
+    .filter((f) => NIGHTLY_SNAPSHOT_NAME.test(f))
+    .sort()
+  const keep = new Set(files.slice(-NIGHTLY_SNAPSHOTS_KEPT))
+  const fromStable = files
+    .filter((f) => !isPrereleaseVersion(NIGHTLY_SNAPSHOT_NAME.exec(f)?.[1] ?? ''))
+    .at(-1)
+  if (fromStable) keep.add(fromStable)
+  for (const f of files) {
+    if (!keep.has(f)) rmSync(join(dir, f), { force: true })
+  }
 }
 
 export function closeDb(): void {

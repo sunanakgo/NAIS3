@@ -19,7 +19,14 @@ import {
   listRecoverableBackups,
   restoreRecoverableBackup
 } from '../src/main/backup/recovery'
-import { closeDb, getDb, getDbPath, initDb } from '../src/main/db'
+import {
+  closeDb,
+  getDb,
+  getDbPath,
+  initDb,
+  pruneNightlySnapshots,
+  snapshotBeforeNightly
+} from '../src/main/db'
 import { migrations } from '../src/main/db/migrations'
 import { DEFAULT_DANBOORU_FRAGMENTS } from '../src/main/fragments/defaults'
 import { totalWorkspaceCount } from '../src/shared/workspace-counts'
@@ -247,5 +254,48 @@ describe('restore', () => {
     expect(characterNames()).toEqual(['current'])
     expect(existsSync(at('backups/pre-restore'))).toBe(false)
     expect(restoreTemps()).toEqual([])
+  })
+})
+
+describe('nightly update backups', () => {
+  it('lists the snapshot taken before a nightly update', () => {
+    addCharacter('stable')
+
+    const path = snapshotBeforeNightly('1.0.29')
+
+    expect(path.endsWith('-v1.0.29.db')).toBe(true)
+    const [newest] = listRecoverableBackups().items
+    expect(newest.kind).toBe('nightly')
+    expect(newest.id).toMatch(/^backups\/pre-nightly\/pre-nightly-.+-v1\.0\.29\.db$/)
+    expect(newest.counts.characters).toBe(1)
+  })
+
+  it('keeps the latest snapshots and the newest one taken from a stable version', () => {
+    const dir = at('backups/pre-nightly')
+    mkdirSync(dir, { recursive: true })
+    const name = (day: number, version: string): string =>
+      `pre-nightly-2026-01-0${day}T00-00-00-000Z-v${version}.db`
+    const files = [
+      name(1, '1.0.28'),
+      name(2, '1.0.29'),
+      name(3, '1.0.30-nightly.20260103.1'),
+      name(4, '1.0.30-nightly.20260104.1'),
+      name(5, '1.0.30-nightly.20260105.1'),
+      name(6, '1.0.30-nightly.20260106.1'),
+      'notes.db'
+    ]
+    for (const file of files) writeFileSync(join(dir, file), '')
+
+    pruneNightlySnapshots(dir)
+
+    expect(readdirSync(dir).sort()).toEqual(
+      [
+        name(2, '1.0.29'),
+        name(4, '1.0.30-nightly.20260104.1'),
+        name(5, '1.0.30-nightly.20260105.1'),
+        name(6, '1.0.30-nightly.20260106.1'),
+        'notes.db'
+      ].sort()
+    )
   })
 })

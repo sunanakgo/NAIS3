@@ -21,7 +21,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent
 } from 'react'
-import { rasterizeBrushOutline, type BrushShape, type Point } from '../lib/mask-geometry'
+import { createBrushOutlineStamp, type BrushShape, type Point } from '../lib/mask-geometry'
 import { cn } from '../lib/utils'
 import { useT } from '../lib/i18n'
 import { Button } from './ui/button'
@@ -93,6 +93,17 @@ export function MaskWorkspace({
   const dataCanvas = useRef<HTMLCanvasElement | null>(null)
   const maskCanvasRef = useRef<HTMLCanvasElement>(null)
   const cursorCanvasRef = useRef<HTMLCanvasElement>(null)
+  const displayImageDataRef = useRef<{ width: number; height: number; image: ImageData } | null>(
+    null
+  )
+  const brushStampRef = useRef<{
+    size: number
+    shape: BrushShape
+    origin: number
+    canvas: HTMLCanvasElement
+  } | null>(null)
+  const cursorRafRef = useRef<number | null>(null)
+  const pendingCursorRef = useRef<Point | null>(null)
   const initialMask = useRef<ImageData | null>(null)
   const actions = useRef<MaskAction[]>([])
   const historyIndex = useRef(0)
@@ -112,9 +123,18 @@ export function MaskWorkspace({
     const source = dataCanvas.current
     const visible = maskCanvasRef.current
     if (!source || !visible) return
-    const sourceData = source.getContext('2d')!.getImageData(0, 0, width, height)
+    const sourceData = source
+      .getContext('2d', { willReadFrequently: true })!
+      .getImageData(0, 0, width, height)
     const ctx = visible.getContext('2d')!
-    const output = ctx.createImageData(width, height)
+    let cached = displayImageDataRef.current
+    if (!cached || cached.width !== width || cached.height !== height) {
+      cached = { width, height, image: ctx.createImageData(width, height) }
+      displayImageDataRef.current = cached
+    } else {
+      cached.image.data.fill(0)
+    }
+    const output = cached.image
     const [red, green, blue] = hexToRgb(maskColor)
     const src = sourceData.data
     const dst = output.data
@@ -137,7 +157,7 @@ export function MaskWorkspace({
   const replayHistory = useCallback((): void => {
     const canvas = dataCanvas.current
     if (!canvas) return
-    const ctx = canvas.getContext('2d')!
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })!
     ctx.clearRect(0, 0, width, height)
     if (initialMask.current) ctx.putImageData(initialMask.current, 0, 0)
     for (let i = 0; i < historyIndex.current; i++)
@@ -165,7 +185,7 @@ export function MaskWorkspace({
       const offscreen = document.createElement('canvas')
       offscreen.width = width
       offscreen.height = height
-      const offscreenContext = offscreen.getContext('2d')!
+      const offscreenContext = offscreen.getContext('2d', { willReadFrequently: true })!
       offscreenContext.drawImage(image, 0, 0, width, height)
       const source = offscreenContext.getImageData(0, 0, width, height)
       const restored = offscreenContext.createImageData(width, height)
@@ -177,7 +197,7 @@ export function MaskWorkspace({
         restored.data[i + 3] = 255
       }
       initialMask.current = restored
-      canvas.getContext('2d')!.putImageData(restored, 0, 0)
+      canvas.getContext('2d', { willReadFrequently: true })!.putImageData(restored, 0, 0)
       setHistoryVersion((version) => version + 1)
     }
     image.src = `data:image/png;base64,${initialMaskBase64}`
@@ -187,6 +207,13 @@ export function MaskWorkspace({
   }, [height, imageBase64, initialMaskBase64, width])
 
   useEffect(() => renderDisplay(), [historyVersion, renderDisplay])
+
+  useEffect(
+    () => () => {
+      if (cursorRafRef.current !== null) cancelAnimationFrame(cursorRafRef.current)
+    },
+    []
+  )
 
   useEffect(() => {
     void Promise.all([
@@ -207,8 +234,9 @@ export function MaskWorkspace({
     })
   }, [])
 
+  const onKeyDownRef = useRef<(event: KeyboardEvent) => void>(() => {})
   useEffect(() => {
-    function onKeyDown(event: KeyboardEvent): void {
+    onKeyDownRef.current = (event: KeyboardEvent): void => {
       if (event.defaultPrevented) return
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)
         return
@@ -223,9 +251,13 @@ export function MaskWorkspace({
       else if (event.key === ']') setAndPersistBrush(Math.min(512, brushSize + 2))
       else if (event.key === 'Escape') onCancel()
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
   })
+
+  useEffect(() => {
+    const listener = (event: KeyboardEvent): void => onKeyDownRef.current(event)
+    window.addEventListener('keydown', listener)
+    return () => window.removeEventListener('keydown', listener)
+  }, [])
 
   function persist(key: string, value: string | number | boolean): void {
     void window.nais.invoke('settings:set', { key, value: String(value) })
@@ -238,7 +270,11 @@ export function MaskWorkspace({
     actions.current = actions.current.slice(0, historyIndex.current)
     actions.current.push(action)
     historyIndex.current = actions.current.length
-    replayHistory()
+    const canvas = dataCanvas.current
+    if (canvas) {
+      applyAction(canvas.getContext('2d', { willReadFrequently: true })!, action, width, height)
+      setHistoryVersion((version) => version + 1)
+    }
   }
   function undo(): void {
     if (historyIndex.current <= 0) return
@@ -257,7 +293,14 @@ export function MaskWorkspace({
       y: clamp(Math.floor(((event.clientY - rect.top) / rect.height) * height), 0, height - 1)
     }
   }
-  function drawCursor(point: Point): void {
+  function cancelPendingCursor(): void {
+    if (cursorRafRef.current !== null) {
+      cancelAnimationFrame(cursorRafRef.current)
+      cursorRafRef.current = null
+    }
+    pendingCursorRef.current = null
+  }
+  function drawCursorNow(point: Point): void {
     const canvas = cursorCanvasRef.current
     if (!canvas) return
     const ctx = canvas.getContext('2d')!
@@ -279,11 +322,34 @@ export function MaskWorkspace({
       ctx.setLineDash([])
       return
     }
-    const raster = rasterizeBrushOutline(width, height, point, brushSize, brushShape)
-    if (!raster) return
-    const imageData = ctx.createImageData(raster.width, raster.height)
-    imageData.data.set(raster.data)
-    ctx.putImageData(imageData, raster.left, raster.top)
+    let stamp = brushStampRef.current
+    if (!stamp || stamp.size !== brushSize || stamp.shape !== brushShape) {
+      const created = createBrushOutlineStamp(brushSize, brushShape)
+      const stampCanvas = document.createElement('canvas')
+      stampCanvas.width = created.raster.width
+      stampCanvas.height = created.raster.height
+      const stampCtx = stampCanvas.getContext('2d')!
+      const imageData = stampCtx.createImageData(created.raster.width, created.raster.height)
+      imageData.data.set(created.raster.data)
+      stampCtx.putImageData(imageData, 0, 0)
+      stamp = { size: brushSize, shape: brushShape, origin: created.origin, canvas: stampCanvas }
+      brushStampRef.current = stamp
+    }
+    ctx.drawImage(stamp.canvas, point.x - stamp.origin, point.y - stamp.origin)
+  }
+  const drawCursorRef = useRef<(point: Point) => void>(() => {})
+  useEffect(() => {
+    drawCursorRef.current = drawCursorNow
+  })
+  function scheduleCursor(point: Point): void {
+    pendingCursorRef.current = point
+    if (cursorRafRef.current !== null) return
+    cursorRafRef.current = requestAnimationFrame(() => {
+      cursorRafRef.current = null
+      const next = pendingCursorRef.current
+      pendingCursorRef.current = null
+      if (next) drawCursorRef.current(next)
+    })
   }
   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>): void {
     if (beginPan(event) || event.button !== 0) return
@@ -293,7 +359,8 @@ export function MaskWorkspace({
     const point = sourcePoint(event)
     if (tool === 'rectangle') {
       activeRectangle.current = { start: point, end: point }
-      drawCursor(point)
+      cancelPendingCursor()
+      drawCursorNow(point)
       return
     }
     const action: StrokeAction = {
@@ -304,11 +371,12 @@ export function MaskWorkspace({
       points: [point]
     }
     activeStroke.current = action
-    const ctx = dataCanvas.current?.getContext('2d')
+    const ctx = dataCanvas.current?.getContext('2d', { willReadFrequently: true })
     if (ctx) applyStrokeSegment(ctx, action, point, point)
     const display = maskCanvasRef.current?.getContext('2d')
     if (display) applyStrokeSegment(display, action, point, point, maskColor)
-    drawCursor(point)
+    cancelPendingCursor()
+    drawCursorNow(point)
   }
   function onPointerMove(event: ReactPointerEvent<HTMLCanvasElement>): void {
     if (movePan(event)) return
@@ -319,13 +387,13 @@ export function MaskWorkspace({
         const action = activeStroke.current
         const previous = action.points[action.points.length - 1]
         action.points.push(point)
-        const ctx = dataCanvas.current?.getContext('2d')
+        const ctx = dataCanvas.current?.getContext('2d', { willReadFrequently: true })
         if (ctx) applyStrokeSegment(ctx, action, previous, point)
         const display = maskCanvasRef.current?.getContext('2d')
         if (display) applyStrokeSegment(display, action, previous, point, maskColor)
       }
     }
-    drawCursor(point)
+    scheduleCursor(point)
   }
   function onPointerEnd(event: ReactPointerEvent<HTMLCanvasElement>): void {
     endPan(event)
@@ -341,12 +409,13 @@ export function MaskWorkspace({
       actions.current = actions.current.slice(0, historyIndex.current)
       actions.current.push(action)
       historyIndex.current = actions.current.length
-      renderDisplay()
       setHistoryVersion((version) => version + 1)
     }
   }
   function exportMask(): string {
-    const data = dataCanvas.current!.getContext('2d')!.getImageData(0, 0, width, height).data
+    const data = dataCanvas
+      .current!.getContext('2d', { willReadFrequently: true })!
+      .getImageData(0, 0, width, height).data
     const output = document.createElement('canvas')
     output.width = width
     output.height = height
@@ -403,8 +472,10 @@ export function MaskWorkspace({
             onPointerUp={onPointerEnd}
             onPointerCancel={onPointerEnd}
             onPointerLeave={(event) => {
-              if (drawingPointer.current !== event.pointerId)
+              if (drawingPointer.current !== event.pointerId) {
+                cancelPendingCursor()
                 cursorCanvasRef.current?.getContext('2d')?.clearRect(0, 0, width, height)
+              }
             }}
           />
         </div>

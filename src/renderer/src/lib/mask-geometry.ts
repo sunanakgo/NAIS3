@@ -79,3 +79,22 @@ export function rasterizeBrushOutline(
 
   return { data, width, height, left, top }
 }
+
+export interface BrushOutlineStamp {
+  raster: BrushOutlineRaster
+  /** Offset from stamp top-left to the brush center in source pixels. */
+  origin: number
+}
+
+/**
+ * Pre-rasterize a translation-invariant brush outline stamp centered at `(origin, origin)`.
+ * Drawing this stamp at `(point.x - origin, point.y - origin)` for any integer source `point`
+ * matches `rasterizeBrushOutline` pixel-for-pixel once clipped to canvas bounds.
+ */
+export function createBrushOutlineStamp(size: number, shape: BrushShape): BrushOutlineStamp {
+  const radius = Math.max(1, size / 2)
+  const origin = Math.ceil(radius + 2)
+  const span = origin * 2
+  const raster = rasterizeBrushOutline(span, span, { x: origin, y: origin }, size, shape)!
+  return { raster, origin }
+}

@@ -877,6 +877,13 @@ export const KO = {
   'ui.emotion': '표정',
   'ui.declutter.85446fc': '정리+',
   'ui.nais3DatabaseError': 'NAIS3 데이터베이스 오류',
+  'ui.downgradeRestoreMessage':
+    '이 버전으로는 데이터베이스를 열 수 없습니다. 더 새로운 버전(나이틀리 등)이 바꾼 데이터입니다. 이 버전으로 열 수 있는 가장 최근 백업으로 되돌릴까요?',
+  'ui.downgradeRestoreDetailValue':
+    '백업 시각: {0} (DB v{1})\n지금 데이터베이스는 지우지 않고 backups/pre-restore에 보관합니다.',
+  'ui.downgradeRestoreButton': '백업으로 되돌리기',
+  'ui.downgradeRestoreQuit': '되돌리지 않기',
+  'ui.downgradeRestoreFailedValue': '백업으로 되돌리지 못했습니다: {0}',
   'ui.updatingTheDatabase': '데이터베이스 업데이트 중…',
   'ui.thisCanTakeAFewMinutesWithManyImagesNais3OpensWhenItIsDone':
     '이미지가 많으면 몇 분 걸릴 수 있습니다. 끝나면 NAIS3가 열립니다.',

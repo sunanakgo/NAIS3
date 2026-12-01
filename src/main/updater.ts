@@ -8,6 +8,7 @@ import { basename, join, resolve } from 'path'
 import { promisify } from 'util'
 import { broadcast } from './ipc'
 import { t } from './i18n'
+import { snapshotBeforeBeta } from './db'
 import { getSetting, setSetting } from './db/settings'
 import {
   BETA_TAG,
@@ -32,6 +33,8 @@ const UPSTREAM_REPO = `${UPSTREAM_OWNER}/${UPSTREAM_NAME}`
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
 
 let channel: UpdateChannel = 'stable'
+/** 지금 버튼에 띄운 업데이트 버전 — 받기 전에 베타인지 보고 백업한다 */
+let offeredVersion: string | null = null
 let started = false
 
 /**
@@ -64,6 +67,7 @@ export function setUpdateChannel(next: UpdateChannel): void {
   setSetting(UPDATE_CHANNEL_KEY, next)
   channel = next
   if (!started) return
+  offeredVersion = null
   macAsset = null
   broadcast('update:status', { state: 'none' })
   if (process.platform !== 'darwin') configureFeed()
@@ -77,7 +81,8 @@ export function setUpdateChannel(next: UpdateChannel): void {
  *   .app을 교체하고 재시작한다 (Tauri 방식). 최초 설치 때만 Gatekeeper를 넘기면
  *   이후 업데이트 파일은 앱이 받은 것이라 quarantine이 없어 재실행에 문제 없음.
  *
- * 정식과 베타는 같은 앱·같은 작업 공간이다. 설정에서 고른 채널이 어느 릴리스를 받을지 정한다.
+ * 정식과 베타는 같은 앱·같은 작업 공간이다. 베타로 업데이트하기 전에는 반드시 DB를 백업한다
+ * (startUpdateDownload).
  */
 export function setupUpdater(): void {
   if (!app.isPackaged) return // dev에선 확인 안 함
@@ -91,12 +96,15 @@ export function setupUpdater(): void {
 
     autoUpdater.on('update-available', (info) => {
       if (!channelOffers(channel, info.version, app.getVersion())) {
+        offeredVersion = null
         broadcast('update:status', { state: 'none' })
         return
       }
+      offeredVersion = info.version
       broadcast('update:status', { state: 'available', version: info.version })
     })
     autoUpdater.on('update-not-available', () => {
+      offeredVersion = null
       broadcast('update:status', { state: 'none' })
     })
     autoUpdater.on('download-progress', (p) => {
@@ -145,12 +153,31 @@ function configureFeed(): void {
   }
 }
 
+/**
+ * 베타를 받기 전에 지금 작업 공간을 백업한다. 실패하면 받지 않는다 — Windows는 받아 둔 업데이트를
+ * 앱을 끌 때 저절로 설치할 수 있어, 받기 전에 남겨야 한다.
+ */
+function backupBeforeBeta(version: string | null): boolean {
+  if (!version || !isPrereleaseVersion(version)) return true
+  try {
+    snapshotBeforeBeta(app.getVersion())
+    return true
+  } catch (e) {
+    broadcast('update:status', {
+      state: 'error',
+      message: t('ui.betaUpdateBackupFailedValue', e instanceof Error ? e.message : String(e))
+    })
+    return false
+  }
+}
+
 /** 다운로드 시작 (타이틀바/설정 버튼 클릭) */
 export function startUpdateDownload(): void {
   if (process.platform === 'darwin') {
     void downloadAndInstallMac()
     return
   }
+  if (!backupBeforeBeta(offeredVersion)) return
   void autoUpdater.downloadUpdate().catch((err) => {
     broadcast('update:status', { state: 'error', message: err?.message ?? String(err) })
   })
@@ -180,6 +207,7 @@ async function checkMacUpdate(): Promise<void> {
       checkedChannel
     )
     macAsset = update
+    offeredVersion = update?.version ?? null
     if (!update) {
       broadcast('update:status', { state: 'none' })
       return
@@ -193,6 +221,7 @@ async function checkMacUpdate(): Promise<void> {
 async function downloadAndInstallMac(): Promise<void> {
   const update = macAsset
   if (!update) return
+  if (!backupBeforeBeta(update.version)) return
   const { asset } = update
   try {
     broadcast('update:status', { state: 'downloading', percent: 0 })

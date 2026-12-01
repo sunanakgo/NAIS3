@@ -116,7 +116,8 @@ function backupFiles(): BackupFile[] {
   }
   for (const [folder, kind] of [
     ['pre-import', 'import'],
-    ['pre-restore', 'restore']
+    ['pre-restore', 'restore'],
+    ['pre-beta', 'beta']
   ] as const) {
     const dir = join(backupDir, folder)
     for (const name of listNames(dir)) {

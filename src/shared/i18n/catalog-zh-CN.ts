@@ -46,6 +46,7 @@ export const ZH_CN = {
   'ui.recoveryKindImport': '导入前',
   'ui.recoveryKindRestore': '恢复前',
   'ui.recoveryKindAuto': '自动备份',
+  'ui.recoveryKindBeta': 'Beta 更新前',
   'ui.recoveryNoticeTitle': '找到包含之前数据的备份',
   'ui.recoveryNoticeBody':
     '当前工作区为空，但应用于 {0} 留下的备份（{1}）中仍有数据。可以恢复此备份。',
@@ -340,6 +341,7 @@ export const ZH_CN = {
   'ui.updateChannelBetaConfirmTitle': '要接收 Beta 更新吗？',
   'ui.updateChannelBetaConfirmMessage':
     'Beta 版包含仍在测试的改动，可能不稳定。每次更新到 Beta 前都会先备份数据库。回到正式版后若无法打开 Beta 改动过的数据，会询问是否恢复该备份；恢复后，备份之后改动的设置和记录不会保留，恢复前的状态会另外保存。',
+  'ui.betaUpdateBackupFailedValue': '更新前未能备份数据，因此未下载更新（{0}）',
   'ui.generateGenerateScenes': '生成 / 生成场景',
   'ui.togglePromptPanel': '切换提示词面板',
   'ui.toggleHistoryPanel': '切换历史面板',

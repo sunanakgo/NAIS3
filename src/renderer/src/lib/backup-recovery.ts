@@ -39,6 +39,8 @@ export function backupKindLabel(
       return tr('ui.recoveryKindImport')
     case 'restore':
       return tr('ui.recoveryKindRestore')
+    case 'beta':
+      return tr('ui.recoveryKindBeta')
     case 'auto':
       return tr('ui.recoveryKindAuto')
   }

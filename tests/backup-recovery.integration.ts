@@ -19,7 +19,14 @@ import {
   listRecoverableBackups,
   restoreRecoverableBackup
 } from '../src/main/backup/recovery'
-import { closeDb, getDb, getDbPath, initDb } from '../src/main/db'
+import {
+  closeDb,
+  getDb,
+  getDbPath,
+  initDb,
+  pruneBetaSnapshots,
+  snapshotBeforeBeta
+} from '../src/main/db'
 import { migrations } from '../src/main/db/migrations'
 import { DEFAULT_DANBOORU_FRAGMENTS } from '../src/main/fragments/defaults'
 import { totalWorkspaceCount } from '../src/shared/workspace-counts'
@@ -247,5 +254,48 @@ describe('restore', () => {
     expect(characterNames()).toEqual(['current'])
     expect(existsSync(at('backups/pre-restore'))).toBe(false)
     expect(restoreTemps()).toEqual([])
+  })
+})
+
+describe('beta update backups', () => {
+  it('lists the snapshot taken before a beta update', () => {
+    addCharacter('stable')
+
+    const path = snapshotBeforeBeta('1.0.29')
+
+    expect(path.endsWith('-v1.0.29.db')).toBe(true)
+    const [newest] = listRecoverableBackups().items
+    expect(newest.kind).toBe('beta')
+    expect(newest.id).toMatch(/^backups\/pre-beta\/pre-beta-.+-v1\.0\.29\.db$/)
+    expect(newest.counts.characters).toBe(1)
+  })
+
+  it('keeps the latest snapshots and the newest one taken from a stable version', () => {
+    const dir = at('backups/pre-beta')
+    mkdirSync(dir, { recursive: true })
+    const name = (day: number, version: string): string =>
+      `pre-beta-2026-01-0${day}T00-00-00-000Z-v${version}.db`
+    const files = [
+      name(1, '1.0.28'),
+      name(2, '1.0.29'),
+      name(3, '1.0.30-beta.20260103.1'),
+      name(4, '1.0.30-beta.20260104.1'),
+      name(5, '1.0.30-beta.20260105.1'),
+      name(6, '1.0.30-beta.20260106.1'),
+      'notes.db'
+    ]
+    for (const file of files) writeFileSync(join(dir, file), '')
+
+    pruneBetaSnapshots(dir)
+
+    expect(readdirSync(dir).sort()).toEqual(
+      [
+        name(2, '1.0.29'),
+        name(4, '1.0.30-beta.20260104.1'),
+        name(5, '1.0.30-beta.20260105.1'),
+        name(6, '1.0.30-beta.20260106.1'),
+        'notes.db'
+      ].sort()
+    )
   })
 })

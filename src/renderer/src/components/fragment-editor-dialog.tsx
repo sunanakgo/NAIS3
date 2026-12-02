@@ -45,7 +45,7 @@ export function FragmentEditorDialog(): React.JSX.Element {
         }}
         onEscapeKeyDown={(e) => {
           if (
-            document.querySelector('[data-prompt-suggestions]') ||
+            document.querySelector('[data-prompt-suggestions="active"]') ||
             contentRef.current?.querySelector('[data-prompt-find]')
           )
             e.preventDefault()

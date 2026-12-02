@@ -1,4 +1,5 @@
 import { Minus, Pencil, Plus, X } from 'lucide-react'
+import { memo } from 'react'
 import { effectiveGenerationStrength } from '@shared/anlas'
 import { MASK_PAINT_RGB } from '../lib/color'
 import { kindMeta } from '../lib/kind-icon'
@@ -12,19 +13,20 @@ export const SOURCE_BANNER_HEIGHT = 340
 /**
  * i2i/인페인트 소스 배너 — NAIS2 스타일: 제목바 + 큰 이미지(꽉 차게) + 파라미터.
  */
-export function SourceBanner(): React.JSX.Element | null {
+export const SourceBanner = memo(function SourceBanner(): React.JSX.Element | null {
   const t = useT()
   const source = useGenerationStore((s) => s.source)
   const setSource = useGenerationStore((s) => s.setSource)
   const editSourceMask = useGenerationStore((s) => s.editSourceMask)
-  const request = useGenerationStore((s) => s.request)
+  const i2iStrength = useGenerationStore((s) => s.request.i2iStrength)
+  const i2iNoise = useGenerationStore((s) => s.request.i2iNoise)
   const patch = useGenerationStore((s) => s.patchRequest)
   if (!source) return null
 
   const isInpaint = Boolean(source.maskBase64)
   const { Icon, className } = kindMeta(isInpaint ? 'inpaint' : 'i2i')
-  const strength = effectiveGenerationStrength(true, isInpaint, request.i2iStrength)
-  const noise = request.i2iNoise ?? 0
+  const strength = effectiveGenerationStrength(true, isInpaint, i2iStrength)
+  const noise = i2iNoise ?? 0
 
   return (
     <div
@@ -91,7 +93,7 @@ export function SourceBanner(): React.JSX.Element | null {
       </div>
     </div>
   )
-}
+})
 
 function ParamRow({
   label,

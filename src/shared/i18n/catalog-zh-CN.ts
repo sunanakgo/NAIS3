@@ -335,12 +335,15 @@ export const ZH_CN = {
   'ui.youReOnTheLatestVersion': '已是最新版本',
   'ui.updateChannel': '更新渠道',
   'ui.updateChannelHint':
-    'Nightly 版每天构建。每次更新到 Nightly 前都会备份数据；回到正式版后若无法打开数据，可以恢复该备份。',
+    'Nightly 版每天构建。每次更新到 Nightly 前都会备份数据。切回正式版后，会继续使用当前版本，直到发布比它更新的正式版。',
   'ui.updateChannelStable': '正式版',
   'ui.updateChannelNightly': 'Nightly',
   'ui.updateChannelNightlyConfirmTitle': '要接收 Nightly 更新吗？',
   'ui.updateChannelNightlyConfirmMessage':
-    'Nightly 版包含仍在测试的改动，可能不稳定。每次更新到 Nightly 前都会先备份数据库。回到正式版后若无法打开 Nightly 改动过的数据，会询问是否恢复该备份；恢复后，备份之后改动的设置和记录不会保留，恢复前的状态会另外保存。',
+    'Nightly 版包含仍在测试的改动，可能不稳定。每次更新到 Nightly 前都会先备份数据库。NAIS3 不会安装更低的版本，因此切回正式版后会继续使用 Nightly 版，直到发布比它更新的正式版。该正式版可以打开 Nightly 版改动过的数据。',
+  'ui.updateChannelStableConfirmTitle': '要切换到正式版更新吗？',
+  'ui.updateChannelStableConfirmMessage':
+    '将不再下载 Nightly 版。NAIS3 不会安装更低的版本，因此会继续使用当前版本（{0}），并在比它更新的正式版发布后立即提供更新。',
   'ui.nightlyUpdateBackupFailedValue': '更新前未能备份数据，因此未下载更新（{0}）',
   'ui.generateGenerateScenes': '生成 / 生成场景',
   'ui.togglePromptPanel': '切换提示词面板',

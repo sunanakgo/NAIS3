@@ -43,17 +43,18 @@ export function resolveUpdateChannel(stored: string | null, version: string): Up
  * channel offers any newer version: newer nightly builds, and a stable release that has
  * overtaken the installed nightly, so a release published after the morning build reaches
  * nightly users that day (electron-builder's beta channel also takes "latest" releases). The
- * stable channel offers newer stable releases, and to an app still running a nightly build it
- * offers any stable release, older ones included: that is how someone who switched back to
- * stable leaves the nightly channel.
+ * stable channel offers newer stable releases only.
+ *
+ * Neither channel ever offers an older version. A nightly build of 1.0.31 sorts below 1.0.31, so
+ * someone who switches back to stable keeps their nightly build until 1.0.31 is released. That
+ * release is cut from a main branch that already holds every migration the nightly build ran, so
+ * it opens the database as the nightly build left it. Going back to an older stable release
+ * instead could land on an app that predates the downgrade restore (findDowngradeBackup) and
+ * cannot open the database at all.
  */
 export function channelOffers(channel: UpdateChannel, candidate: string, current: string): boolean {
-  if (parseVersion(candidate) === null) return false
-  if (channel === 'nightly') return isNewerVersion(candidate, current)
-  if (isPrereleaseVersion(candidate)) return false
-  return isPrereleaseVersion(current)
-    ? compareVersions(candidate, current) !== 0
-    : isNewerVersion(candidate, current)
+  if (channel === 'stable' && isPrereleaseVersion(candidate)) return false
+  return isNewerVersion(candidate, current)
 }
 
 /** Semver precedence: negative when a < b. Unparsable versions sort below every valid one. */

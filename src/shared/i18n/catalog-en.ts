@@ -344,12 +344,15 @@ export const EN = {
   'ui.youReOnTheLatestVersion': "You're on the latest version",
   'ui.updateChannel': 'Update channel',
   'ui.updateChannelHint':
-    'Nightly builds are published daily. Your data is backed up before each nightly update, and you can restore that backup if the stable version cannot open your data afterwards.',
+    'Nightly builds are published daily. Your data is backed up before each nightly update. If you switch back to stable, NAIS3 keeps the installed build until a newer stable version is released.',
   'ui.updateChannelStable': 'Stable',
   'ui.updateChannelNightly': 'Nightly',
   'ui.updateChannelNightlyConfirmTitle': 'Receive nightly updates?',
   'ui.updateChannelNightlyConfirmMessage':
-    'Nightly builds contain changes that are still being tested and may be unstable. The database is backed up before every nightly update. If the stable version cannot open data the nightly build changed, NAIS3 offers to restore that backup; settings and history changed since the backup are left out, and the state just before restoring is kept separately.',
+    'Nightly builds contain changes that are still being tested and may be unstable. The database is backed up before every nightly update. NAIS3 never installs an older version, so if you switch back to stable, it keeps the nightly build until a stable version newer than it is released. That release can open the data the nightly build changed.',
+  'ui.updateChannelStableConfirmTitle': 'Switch to stable updates?',
+  'ui.updateChannelStableConfirmMessage':
+    'NAIS3 will stop downloading nightly builds. It never installs an older version, so it keeps this build ({0}) and offers the next stable version newer than it as soon as it is released.',
   'ui.nightlyUpdateBackupFailedValue':
     'The update was not downloaded because your data could not be backed up first ({0})',
   'ui.generateGenerateScenes': 'Generate / Generate scenes',

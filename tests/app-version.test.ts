@@ -97,12 +97,14 @@ describe('update channel', () => {
     expect(channelOffers('stable', nightly('20261101', 3), '1.0.29')).toBe(false)
   })
 
-  it('takes a nightly build back to any stable release once the stable channel is chosen', () => {
+  it('keeps a nightly build on the stable channel until a newer stable release', () => {
     const current = nightly('20261031', 2)
-    // The nightly is the next patch's prerelease, so the latest stable release is older.
-    expect(channelOffers('stable', '1.0.29', current)).toBe(true)
+    // The nightly is the next patch's prerelease. The stable release it follows is older and may
+    // not open the database the nightly build migrated, so it is never offered.
+    expect(channelOffers('stable', '1.0.29', current)).toBe(false)
+    expect(channelOffers('stable', 'v1.0.29', current)).toBe(false)
     expect(channelOffers('stable', '1.0.30', current)).toBe(true)
-    expect(channelOffers('stable', 'v1.0.29', current)).toBe(true)
+    expect(channelOffers('stable', 'v1.0.30', current)).toBe(true)
     expect(channelOffers('stable', nightly('20261101', 3), current)).toBe(false)
   })
 })
@@ -146,8 +148,9 @@ describe('macOS update selection', () => {
     ).toBeNull()
   })
 
-  it('moves a nightly build back to the latest stable release on the stable channel', () => {
-    expect(pickMacUpdate([release('v1.0.29')], current, 'arm64', 'stable')?.version).toBe('1.0.29')
+  it('keeps a nightly build on the stable channel until a newer stable release', () => {
+    expect(pickMacUpdate([release('v1.0.29')], current, 'arm64', 'stable')).toBeNull()
+    expect(pickMacUpdate([release('v1.0.30')], current, 'arm64', 'stable')?.version).toBe('1.0.30')
   })
 
   it('reads the nightly release version from its ZIP names', () => {

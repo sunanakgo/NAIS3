@@ -24,7 +24,7 @@ import {
   opusUsagePurchasedPercent
 } from '@shared/anlas'
 import { normalizeDailyAnlasCap } from '@shared/anlas-guard'
-import type { UpdateChannel } from '@shared/app-version'
+import { isPrereleaseVersion, type UpdateChannel } from '@shared/app-version'
 import { isLang, LANGUAGES, SUPPORTED_LANGUAGES, type MessageId } from '@shared/i18n'
 import type { NaiAccountInfo, NaiTokenStoreLockReason } from '@shared/types'
 import discordSvg from '../assets/discord.svg'
@@ -1193,7 +1193,7 @@ function AboutSection(): React.JSX.Element {
         )}
       </div>
 
-      {window.nais.runtime !== 'browser' && <UpdateChannelRow />}
+      {window.nais.runtime !== 'browser' && <UpdateChannelRow version={version} />}
 
       <div className="mt-3 flex gap-2">
         <button
@@ -1214,10 +1214,11 @@ function AboutSection(): React.JSX.Element {
 }
 
 /**
- * 정식·나이틀리 업데이트 채널. 나이틀리로 바꿀 때만 확인한다 — 나이틀리는 받기 전에 DB를 백업하고,
- * 정식으로 돌아와 DB를 열 수 없으면 그 백업으로 되돌리기를 권한다 (main/updater.ts, main/index.ts)
+ * 정식·나이틀리 업데이트 채널. 나이틀리로 바꿀 때, 그리고 나이틀리 빌드에서 정식으로 바꿀 때 확인한다 —
+ * 나이틀리는 받기 전에 DB를 백업하고, 정식으로 돌아가도 더 낮은 버전은 받지 않아 지금 빌드보다 새 정식이
+ * 나올 때까지 그대로 쓴다 (main/updater.ts, shared/app-version.ts channelOffers)
  */
-function UpdateChannelRow(): React.JSX.Element {
+function UpdateChannelRow({ version }: { version: string }): React.JSX.Element {
   const t = useT()
   const [channel, setChannel] = useState<UpdateChannel | null>(null)
 
@@ -1232,6 +1233,12 @@ function UpdateChannelRow(): React.JSX.Element {
       const ok = await askConfirm(t('ui.updateChannelNightlyConfirmTitle'), {
         message: t('ui.updateChannelNightlyConfirmMessage'),
         confirmLabel: t('ui.updateChannelNightly')
+      })
+      if (!ok) return
+    } else if (isPrereleaseVersion(version)) {
+      const ok = await askConfirm(t('ui.updateChannelStableConfirmTitle'), {
+        message: t('ui.updateChannelStableConfirmMessage', version),
+        confirmLabel: t('ui.updateChannelStable')
       })
       if (!ok) return
     }

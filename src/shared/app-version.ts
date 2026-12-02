@@ -40,19 +40,16 @@ export function resolveUpdateChannel(stored: string | null, version: string): Up
 
 /**
  * Whether the channel should offer `candidate` to an app running `current`. The nightly
- * channel offers newer nightly builds only. The stable channel offers newer stable releases, and
- * to an app still running a nightly build it offers any stable release, older ones included:
- * that is how someone who switched back to stable leaves the nightly channel.
+ * channel offers any newer version: newer nightly builds, and a stable release that has
+ * overtaken the installed nightly, so a release published after the morning build reaches
+ * nightly users that day (electron-builder's beta channel also takes "latest" releases). The
+ * stable channel offers newer stable releases, and to an app still running a nightly build it
+ * offers any stable release, older ones included: that is how someone who switched back to
+ * stable leaves the nightly channel.
  */
-export function channelOffers(
-  channel: UpdateChannel,
-  candidate: string,
-  current: string
-): boolean {
+export function channelOffers(channel: UpdateChannel, candidate: string, current: string): boolean {
   if (parseVersion(candidate) === null) return false
-  if (channel === 'nightly') {
-    return isPrereleaseVersion(candidate) && isNewerVersion(candidate, current)
-  }
+  if (channel === 'nightly') return isNewerVersion(candidate, current)
   if (isPrereleaseVersion(candidate)) return false
   return isPrereleaseVersion(current)
     ? compareVersions(candidate, current) !== 0
@@ -136,6 +133,26 @@ export function pickMacUpdate(
     }
   }
   return best
+}
+
+/** The `version` an electron-builder update feed (latest.yml, latest-linux.yml) announces, or null. */
+export function versionFromUpdateFeed(yaml: string): string | null {
+  const version = /^version:\s*['"]?([^'"\s]+)['"]?\s*$/m.exec(yaml)?.[1]
+  return version && parseVersion(version) !== null ? version : null
+}
+
+/**
+ * Which feed electron-updater should read on the nightly channel: the nightly release's, unless
+ * the latest stable release is newer than the nightly build it holds. A feed that could not be
+ * read is null and loses to one that could.
+ */
+export function nightlyChannelFeed(
+  nightlyVersion: string | null,
+  stableVersion: string | null
+): UpdateChannel {
+  if (stableVersion === null || parseVersion(stableVersion) === null) return 'nightly'
+  if (nightlyVersion === null || parseVersion(nightlyVersion) === null) return 'stable'
+  return compareVersions(stableVersion, nightlyVersion) > 0 ? 'stable' : 'nightly'
 }
 
 /** `owner/repo` from electron-builder's app-update.yml, which a nightly build points at the repository that built it. */

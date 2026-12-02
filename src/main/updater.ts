@@ -15,9 +15,11 @@ import {
   UPDATE_CHANNEL_KEY,
   channelOffers,
   isPrereleaseVersion,
+  nightlyChannelFeed,
   pickMacUpdate,
   repoFromUpdateConfig,
   resolveUpdateChannel,
+  versionFromUpdateFeed,
   type GithubRelease,
   type ReleaseAsset,
   type UpdateChannel
@@ -52,8 +54,9 @@ function nightlyRepo(): string {
   }
 }
 
-function releasePage(): string {
-  return channel === 'nightly'
+/** 그 버전을 받을 수 있는 릴리스 페이지 — 나이틀리 채널도 더 새로운 정식이면 정식 페이지다 */
+function releasePage(version: string): string {
+  return isPrereleaseVersion(version)
     ? `https://github.com/${nightlyRepo()}/releases/tag/${NIGHTLY_TAG}`
     : `https://github.com/${UPSTREAM_REPO}/releases/latest`
 }
@@ -70,7 +73,6 @@ export function setUpdateChannel(next: UpdateChannel): void {
   offeredVersion = null
   macAsset = null
   broadcast('update:status', { state: 'none' })
-  if (process.platform !== 'darwin') configureFeed()
   void checkForUpdates()
 }
 
@@ -92,7 +94,6 @@ export function setupUpdater(): void {
   if (process.platform !== 'darwin') {
     autoUpdater.autoDownload = false
     autoUpdater.autoInstallOnAppQuit = true
-    configureFeed()
 
     autoUpdater.on('update-available', (info) => {
       if (!channelOffers(channel, info.version, app.getVersion())) {
@@ -126,22 +127,56 @@ export function setupUpdater(): void {
 
 function checkForUpdates(): Promise<void> {
   if (process.platform === 'darwin') return checkMacUpdate()
-  return autoUpdater
-    .checkForUpdates()
-    .then(() => undefined)
-    .catch(() => {
-      /* 네트워크 오류 등은 조용히 무시 (버튼은 안 뜸) */
-    })
+  return checkFeedUpdate().catch(() => {
+    /* 네트워크 오류 등은 조용히 무시 (버튼은 안 뜸) */
+  })
+}
+
+/** electron-builder가 Windows·Linux 업데이트 정보를 적는 파일 이름 */
+function updateFeedFile(): string {
+  return process.platform === 'linux' ? 'latest-linux.yml' : 'latest.yml'
+}
+
+/** 업데이트 정보 파일이 알리는 버전 — 읽지 못하면 null */
+async function feedVersion(url: string): Promise<string | null> {
+  try {
+    const res = await fetch(url)
+    return res.ok ? versionFromUpdateFeed(await res.text()) : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Windows·Linux. 나이틀리 채널은 나이틀리 릴리스와 최신 정식을 둘 다 보고 더 새로운 쪽을 읽는다 —
+ * 아침 빌드 뒤 오후에 나온 정식이 나이틀리를 앞서면 그날 바로 정식을 받는다.
+ */
+async function checkFeedUpdate(): Promise<void> {
+  const checkedChannel = channel
+  let feed: UpdateChannel = 'stable'
+  if (checkedChannel === 'nightly') {
+    const file = updateFeedFile()
+    const [nightlyVersion, stableVersion] = await Promise.all([
+      feedVersion(`https://github.com/${nightlyRepo()}/releases/download/${NIGHTLY_TAG}/${file}`),
+      feedVersion(`https://github.com/${UPSTREAM_REPO}/releases/latest/download/${file}`)
+    ])
+    feed = nightlyChannelFeed(nightlyVersion, stableVersion)
+  }
+  // 확인하는 사이 채널이 바뀌었으면 새 채널의 확인에 맡긴다
+  if (checkedChannel !== channel) return
+  configureFeed(feed)
+  await autoUpdater.checkForUpdates()
 }
 
 /**
  * electron-updater는 앱 버전에 프리릴리스가 붙으면 프리릴리스도 받으려 한다 — 채널이 정하도록
  * 끈다. 나이틀리 릴리스는 태그 하나에 파일만 바꿔 다는 방식이라 (nightly.yml) GitHub 제공자 대신
- * 그 릴리스의 latest.yml을 바로 읽는다. 나이틀리에서 정식으로 돌아올 때는 더 낮은 정식 버전도 설치한다.
+ * 그 릴리스의 latest.yml을 바로 읽는다. 정식 채널로 나이틀리에서 돌아올 때만 더 낮은 정식 버전도
+ * 설치한다 — 나이틀리 채널이 정식을 읽을 때는 더 새로운 정식만 받는다.
  */
-function configureFeed(): void {
+function configureFeed(feed: UpdateChannel): void {
   autoUpdater.allowPrerelease = false
-  if (channel === 'nightly') {
+  if (feed === 'nightly') {
     autoUpdater.setFeedURL({
       provider: 'generic',
       url: `https://github.com/${nightlyRepo()}/releases/download/${NIGHTLY_TAG}`
@@ -149,7 +184,7 @@ function configureFeed(): void {
     autoUpdater.allowDowngrade = false
   } else {
     autoUpdater.setFeedURL({ provider: 'github', owner: UPSTREAM_OWNER, repo: UPSTREAM_NAME })
-    autoUpdater.allowDowngrade = isPrereleaseVersion(app.getVersion())
+    autoUpdater.allowDowngrade = channel === 'stable' && isPrereleaseVersion(app.getVersion())
   }
 }
 
@@ -187,25 +222,31 @@ export function startUpdateDownload(): void {
 
 let macAsset: { version: string; asset: ReleaseAsset } | null = null
 
+async function fetchRelease(url: string): Promise<GithubRelease | null> {
+  try {
+    const res = await fetch(url, { headers: { Accept: 'application/vnd.github+json' } })
+    return res.ok ? ((await res.json()) as GithubRelease) : null
+  } catch {
+    return null
+  }
+}
+
 async function checkMacUpdate(): Promise<void> {
   const checkedChannel = channel
   try {
-    // /releases/latest never returns a prerelease; the nightly channel reads the nightly release.
-    const url =
-      checkedChannel === 'nightly'
-        ? `https://api.github.com/repos/${nightlyRepo()}/releases/tags/${NIGHTLY_TAG}`
-        : `https://api.github.com/repos/${UPSTREAM_REPO}/releases/latest`
-    const res = await fetch(url, { headers: { Accept: 'application/vnd.github+json' } })
-    if (!res.ok) return
-    const body = (await res.json()) as GithubRelease | GithubRelease[]
+    // /releases/latest never returns a prerelease. The nightly channel also reads the nightly
+    // release and takes whichever is newer (see channelOffers).
+    const urls = [`https://api.github.com/repos/${UPSTREAM_REPO}/releases/latest`]
+    if (checkedChannel === 'nightly') {
+      urls.push(`https://api.github.com/repos/${nightlyRepo()}/releases/tags/${NIGHTLY_TAG}`)
+    }
+    const releases = (await Promise.all(urls.map(fetchRelease))).filter(
+      (release): release is GithubRelease => release !== null
+    )
+    if (!releases.length) return
     // 확인하는 사이 채널이 바뀌었으면 새 채널의 확인 결과를 덮지 않는다
     if (checkedChannel !== channel) return
-    const update = pickMacUpdate(
-      Array.isArray(body) ? body : [body],
-      app.getVersion(),
-      process.arch,
-      checkedChannel
-    )
+    const update = pickMacUpdate(releases, app.getVersion(), process.arch, checkedChannel)
     macAsset = update
     offeredVersion = update?.version ?? null
     if (!update) {
@@ -282,6 +323,6 @@ async function downloadAndInstallMac(): Promise<void> {
         e instanceof Error ? e.message : String(e)
       )
     })
-    void shell.openExternal(releasePage())
+    void shell.openExternal(releasePage(update.version))
   }
 }

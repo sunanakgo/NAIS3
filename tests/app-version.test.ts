@@ -5,9 +5,11 @@ import {
   compareVersions,
   isNewerVersion,
   isPrereleaseVersion,
+  nightlyChannelFeed,
   pickMacUpdate,
   repoFromUpdateConfig,
   resolveUpdateChannel,
+  versionFromUpdateFeed,
   type GithubRelease
 } from '../src/shared/app-version'
 
@@ -70,13 +72,22 @@ describe('update channel', () => {
     expect(isPrereleaseVersion('1.0.29+build.7')).toBe(false)
   })
 
-  it('offers only newer nightly builds on the nightly channel', () => {
+  it('offers newer nightly builds on the nightly channel', () => {
     expect(channelOffers('nightly', nightly('20261101', 3), '1.0.29')).toBe(true)
     expect(channelOffers('nightly', nightly('20261101', 3), nightly('20261031', 2))).toBe(true)
     expect(channelOffers('nightly', nightly('20261031', 2), nightly('20261031', 2))).toBe(false)
     expect(channelOffers('nightly', nightly('20261030', 1), nightly('20261031', 2))).toBe(false)
-    expect(channelOffers('nightly', '1.0.30', '1.0.29')).toBe(false)
     expect(channelOffers('nightly', 'latest', '1.0.29')).toBe(false)
+  })
+
+  it('offers a stable release on the nightly channel once it overtakes the running build', () => {
+    // 1.0.30 was released in the afternoon, after the morning's 1.0.30 nightly build.
+    expect(channelOffers('nightly', '1.0.30', nightly('20261031', 2))).toBe(true)
+    expect(channelOffers('nightly', '1.0.30', '1.0.29')).toBe(true)
+    // Never back to the stable release the nightly build follows.
+    expect(channelOffers('nightly', '1.0.29', nightly('20261031', 2))).toBe(false)
+    expect(channelOffers('nightly', '1.0.30', nightly('20261101', 1, '1.0.31'))).toBe(false)
+    expect(channelOffers('nightly', '1.0.30', '1.0.30')).toBe(false)
   })
 
   it('offers newer stable releases on the stable channel', () => {
@@ -112,18 +123,19 @@ describe('macOS update selection', () => {
     expect(pickMacUpdate(releases, current, 'x64', 'nightly')?.asset.name).toContain('-x64-mac.zip')
   })
 
-  it('keeps the nightly channel off stable releases', () => {
+  it('gives the nightly channel a stable release only when it is the newest', () => {
+    expect(pickMacUpdate([release('v1.0.29')], current, 'arm64', 'nightly')).toBeNull()
     expect(
-      pickMacUpdate([release('v1.0.30'), release('v1.0.29')], current, 'arm64', 'nightly')
-    ).toBeNull()
+      pickMacUpdate([release('v1.0.30'), release('v1.0.29')], current, 'arm64', 'nightly')?.version
+    ).toBe('1.0.30')
     expect(
       pickMacUpdate(
-        [release('v1.0.30'), release(`v${nightly('20261101', 3)}`)],
+        [release('v1.0.30'), release(`v${nightly('20261101', 3, '1.0.31')}`)],
         current,
         'arm64',
         'nightly'
       )?.version
-    ).toBe(nightly('20261101', 3))
+    ).toBe(nightly('20261101', 3, '1.0.31'))
   })
 
   it('keeps the stable channel on stable releases', () => {
@@ -173,6 +185,31 @@ describe('macOS update selection', () => {
     expect(
       pickMacUpdate([{ tag_name: undefined }, release('latest')], current, 'arm64', 'nightly')
     ).toBeNull()
+  })
+})
+
+describe('nightly channel feed on Windows and Linux', () => {
+  it('reads the version an update feed announces', () => {
+    const feed = [
+      `version: ${nightly('20261101', 3)}`,
+      'files:',
+      `  - url: nais3-${nightly('20261101', 3)}-setup.exe`,
+      "releaseDate: '2026-11-01T00:07:00.000Z'",
+      ''
+    ].join('\n')
+    expect(versionFromUpdateFeed(feed)).toBe(nightly('20261101', 3))
+    expect(versionFromUpdateFeed("version: '1.0.30'\n")).toBe('1.0.30')
+    expect(versionFromUpdateFeed('version: latest\n')).toBeNull()
+    expect(versionFromUpdateFeed('<html>Not Found</html>')).toBeNull()
+  })
+
+  it('reads the stable feed only when its release is newer than the nightly build', () => {
+    expect(nightlyChannelFeed(nightly('20261101', 3), '1.0.29')).toBe('nightly')
+    expect(nightlyChannelFeed(nightly('20261101', 3), '1.0.30')).toBe('stable')
+    expect(nightlyChannelFeed(nightly('20261102', 4, '1.0.31'), '1.0.30')).toBe('nightly')
+    expect(nightlyChannelFeed(null, '1.0.30')).toBe('stable')
+    expect(nightlyChannelFeed(nightly('20261101', 3), null)).toBe('nightly')
+    expect(nightlyChannelFeed(null, null)).toBe('nightly')
   })
 })
 

@@ -15,11 +15,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   countWorkspace,
   dismissRecoveryNotice,
+  findDowngradeBackup,
   findRecoveryNotice,
   listRecoverableBackups,
+  restoreBackupBeforeOpening,
   restoreRecoverableBackup
 } from '../src/main/backup/recovery'
-import { closeDb, getDb, getDbPath, initDb } from '../src/main/db'
+import {
+  closeDb,
+  getDb,
+  getDbPath,
+  initDb,
+  pruneNightlySnapshots,
+  snapshotBeforeNightly
+} from '../src/main/db'
+import { isNewerDatabaseError } from '../src/main/db/migrate'
 import { migrations } from '../src/main/db/migrations'
 import { DEFAULT_DANBOORU_FRAGMENTS } from '../src/main/fragments/defaults'
 import { totalWorkspaceCount } from '../src/shared/workspace-counts'
@@ -245,6 +255,127 @@ describe('restore', () => {
     expect(() => restoreRecoverableBackup('backups/pre-migration-v99.db')).toThrow()
 
     expect(characterNames()).toEqual(['current'])
+    expect(existsSync(at('backups/pre-restore'))).toBe(false)
+    expect(restoreTemps()).toEqual([])
+  })
+})
+
+/** 나이틀리 앱이 마이그레이션해 이 앱보다 새 스키마가 된 DB를 흉내 낸다 */
+function becomeNewerDatabase(): void {
+  getDb().pragma(`user_version = ${migrations.length + 1}`)
+  closeDb()
+}
+
+function schemaVersion(path: string): number {
+  const database = new Database(path, { readonly: true })
+  try {
+    return database.pragma('user_version', { simple: true }) as number
+  } finally {
+    database.close()
+  }
+}
+
+describe('nightly update backups', () => {
+  it('lists the snapshot taken before a nightly update', () => {
+    addCharacter('stable')
+
+    const path = snapshotBeforeNightly('1.0.29')
+
+    expect(path.endsWith('-v1.0.29.db')).toBe(true)
+    const [newest] = listRecoverableBackups().items
+    expect(newest.kind).toBe('nightly')
+    expect(newest.id).toMatch(/^backups\/pre-nightly\/pre-nightly-.+-v1\.0\.29\.db$/)
+    expect(newest.counts.characters).toBe(1)
+  })
+
+  it('keeps the latest snapshots and the newest one taken from a stable version', () => {
+    const dir = at('backups/pre-nightly')
+    mkdirSync(dir, { recursive: true })
+    const name = (day: number, version: string): string =>
+      `pre-nightly-2026-01-0${day}T00-00-00-000Z-v${version}.db`
+    const files = [
+      name(1, '1.0.28'),
+      name(2, '1.0.29'),
+      name(3, '1.0.30-nightly.20260103.1'),
+      name(4, '1.0.30-nightly.20260104.1'),
+      name(5, '1.0.30-nightly.20260105.1'),
+      name(6, '1.0.30-nightly.20260106.1'),
+      'notes.db'
+    ]
+    for (const file of files) writeFileSync(join(dir, file), '')
+
+    pruneNightlySnapshots(dir)
+
+    expect(readdirSync(dir).sort()).toEqual(
+      [
+        name(2, '1.0.29'),
+        name(4, '1.0.30-nightly.20260104.1'),
+        name(5, '1.0.30-nightly.20260105.1'),
+        name(6, '1.0.30-nightly.20260106.1'),
+        'notes.db'
+      ].sort()
+    )
+  })
+})
+
+describe('return from a nightly build', () => {
+  it('restores the newest backup this version can open and keeps the newer database', () => {
+    addCharacter('stable')
+    writeBackup('backups/auto-2026-01-01.db', '2026-01-01T00:00:00Z')
+    writeBackup(
+      'backups/pre-nightly/pre-nightly-2026-01-02T00-00-00-000Z-v1.0.29.db',
+      '2026-01-02T00:00:00Z'
+    )
+    // 나이틀리가 남긴 자동 백업은 더 새 스키마라 이 앱이 열 수 없다
+    writeBackup('backups/auto-2026-01-03.db', '2026-01-03T00:00:00Z', (database) =>
+      database.pragma(`user_version = ${migrations.length + 1}`)
+    )
+    addCharacter('nightly')
+    becomeNewerDatabase()
+
+    let error: unknown
+    try {
+      initDb()
+    } catch (e) {
+      error = e
+    }
+    expect(isNewerDatabaseError(error)).toBe(true)
+
+    const backup = findDowngradeBackup()
+    expect(backup?.id).toBe('backups/pre-nightly/pre-nightly-2026-01-02T00-00-00-000Z-v1.0.29.db')
+    expect(backup?.kind).toBe('nightly')
+
+    restoreBackupBeforeOpening(backup!.id)
+
+    expect(() => getDb()).toThrow()
+    expect(restoreTemps()).toEqual([])
+    const [snapshot, ...rest] = readdirSync(at('backups/pre-restore'))
+    expect(rest).toEqual([])
+    const kept = at(`backups/pre-restore/${snapshot}`)
+    expect(schemaVersion(kept)).toBe(migrations.length + 1)
+    const keptDatabase = new Database(kept, { readonly: true })
+    try {
+      expect(characterNames(keptDatabase)).toEqual(['stable', 'nightly'])
+    } finally {
+      keptDatabase.close()
+    }
+
+    initDb()
+    expect(characterNames()).toEqual(['stable'])
+  })
+
+  it('changes nothing when no backup can be opened', () => {
+    addCharacter('nightly')
+    writeBackup('backups/auto-2026-01-03.db', '2026-01-03T00:00:00Z', (database) =>
+      database.pragma(`user_version = ${migrations.length + 1}`)
+    )
+    becomeNewerDatabase()
+
+    expect(findDowngradeBackup()).toBeNull()
+    expect(() => restoreBackupBeforeOpening('backups/missing.db')).toThrow()
+    expect(() => restoreBackupBeforeOpening('backups/auto-2026-01-03.db')).toThrow()
+
+    expect(schemaVersion(getDbPath())).toBe(migrations.length + 1)
     expect(existsSync(at('backups/pre-restore'))).toBe(false)
     expect(restoreTemps()).toEqual([])
   })

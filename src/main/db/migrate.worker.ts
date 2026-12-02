@@ -1,6 +1,7 @@
 import { parentPort, workerData } from 'worker_threads'
 import {
   hasPendingUpgrade,
+  isNewerDatabaseError,
   migrate,
   openDatabase,
   readUiLanguage,
@@ -25,5 +26,10 @@ try {
   }
   send({ type: 'done' })
 } catch (error) {
-  send({ type: 'error', message: error instanceof Error ? error.message : String(error) })
+  send({
+    type: 'error',
+    message: error instanceof Error ? error.message : String(error),
+    // 오류 객체는 스레드를 넘으며 클래스를 잃는다 — 시작 단계가 복원을 권할 수 있게 표시를 붙인다
+    ...(isNewerDatabaseError(error) ? { code: 'newer-database' as const } : {})
+  })
 }

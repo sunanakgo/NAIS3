@@ -1,8 +1,8 @@
 import { ArrowLeft, Loader2, Minus, Play, Plus, Star, Trash2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Scene } from '@shared/types'
 import { isMediumEffortModel, promptTokenLimit } from '@shared/nai-models'
-import { imageUrl, thumbnailFallback } from '../lib/constants'
+import { imageUrl, thumbnailFallback, thumbnailSrcSet } from '../lib/constants'
 import { ResolutionPicker } from './resolution-picker'
 import { useGenerationStore } from '../stores/generation-store'
 import { useScenesStore, appendPrompt } from '../stores/scenes-store'
@@ -52,6 +52,22 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
   const streaming = generatingSceneId === scene.id
   const sentinelRef = useRef<HTMLDivElement>(null)
   const [cols, setCols] = useState(3)
+  // 카드 너비 → <img sizes>. 큰 카드(2열·고배율)는 srcset에서 원본을 골라 흐려지지 않게 한다.
+  // 창 크기를 끄는 동안 매 프레임 그리드가 다시 그려지지 않도록 32px 단위로 올려 잡는다
+  const [gridWidth, setGridWidth] = useState(0)
+  const gridRef = useCallback((el: HTMLDivElement | null) => {
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(([entry]) =>
+      setGridWidth(Math.ceil(entry.contentRect.width / 32) * 32)
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  const GRID_GAP = 8
+  const cardSizes =
+    gridWidth > 0
+      ? `${Math.ceil((gridWidth - GRID_GAP * (cols - 1)) / cols)}px`
+      : `${Math.ceil(100 / cols)}vw`
   const [lightboxIdx, setLightboxIdx] = useState(-1)
 
   // F1 튐 방지: 스트리밍 마지막 프레임을 붙들었다가 완성본이 로드되면 교체.
@@ -309,6 +325,7 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
           </p>
         ) : (
           <div
+            ref={gridRef}
             className="grid gap-2"
             style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
           >
@@ -328,6 +345,14 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
                 {newTop && (
                   <img
                     src={newTop.thumbnailUrl || imageUrl(newTop.filePath)}
+                    // 그리드 카드와 같은 후보를 미리 디코드
+                    srcSet={thumbnailSrcSet(
+                      newTop.thumbnailUrl,
+                      newTop.filePath,
+                      scene.width,
+                      scene.height
+                    )}
+                    sizes={cardSizes}
                     className="hidden"
                     onLoad={() => setHolding(false)}
                     onError={() => setHolding(false)}
@@ -349,6 +374,13 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
                 >
                   <img
                     src={img.thumbnailUrl || imageUrl(img.filePath)}
+                    srcSet={thumbnailSrcSet(
+                      img.thumbnailUrl,
+                      img.filePath,
+                      scene.width,
+                      scene.height
+                    )}
+                    sizes={cardSizes}
                     className="h-full w-full cursor-pointer object-cover"
                     loading="lazy"
                     decoding="async"

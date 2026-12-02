@@ -147,6 +147,12 @@ describe('SceneDetail streaming tile', () => {
     const imgs = [...container.querySelectorAll('img')]
     expect(imgs).toHaveLength(2)
     expect(imgs[0].getAttribute('src')).toBe(thumb)
+    // 큰 카드에선 원본을 고를 수 있게 832w 원본도 함께 내준다 (832×1216 썸네일은 438w)
+    expect(imgs[0].getAttribute('srcset')).toBe(
+      `${thumb} 438w, nais-image://local/?path=%2Fscene%2F1.png 832w`
+    )
+    expect(imgs[0].getAttribute('sizes')).toBeTruthy()
+    expect(imgs[1].hasAttribute('srcset')).toBe(false)
     expect(imgs[0].getAttribute('loading')).toBe('lazy')
     expect(imgs[0].getAttribute('decoding')).toBe('async')
     expect(imgs[1].getAttribute('src')).toBe('nais-image://local/?path=%2Fscene%2F2.png')

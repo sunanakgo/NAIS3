@@ -276,6 +276,8 @@ export function CharacterOverlay(): React.JSX.Element {
           <img
             src={`data:image/webp;base64,${char.thumbnail}`}
             className="size-8 shrink-0 rounded-md object-cover"
+            loading="lazy"
+            decoding="async"
             alt=""
             draggable={false}
           />
@@ -309,6 +311,8 @@ export function CharacterOverlay(): React.JSX.Element {
         <img
           src={`data:image/webp;base64,${char.thumbnail}`}
           className="size-8 shrink-0 rounded-md object-cover"
+          loading="lazy"
+          decoding="async"
           alt=""
           onMouseEnter={(e) => showPreview(e, char.thumbnail)}
           onMouseLeave={() => setHoverPreview(null)}

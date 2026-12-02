@@ -654,6 +654,7 @@ function ImageCard({
           className="h-full w-full object-cover"
           draggable={false}
           loading="lazy"
+          decoding="async"
           {...thumbnailFallback(img.filePath)}
           alt=""
         />
@@ -719,6 +720,7 @@ function StackCard({
                 className="h-full w-full object-cover"
                 draggable={false}
                 loading="lazy"
+                decoding="async"
                 {...thumbnailFallback(null)}
                 alt=""
               />

@@ -63,7 +63,8 @@ export const KO = {
   'ui.recoveryBackupUnsupported': '이 버전의 NAIS3로는 이 백업을 열 수 없습니다.',
   'ui.recoveryDatabaseBusy':
     '지금 DB가 아직 사용 중이라 아무것도 바꾸지 않았습니다. 앱을 다시 시작한 뒤 시도하세요.',
-  'ui.recoveryQueueRunning': '생성이 진행 중입니다. 끝나거나 멈춘 뒤 복원하세요.',
+  'ui.recoveryQueueRunning':
+    '생성이 진행 중이거나 일시정지되어 있습니다. 끝나거나 취소한 뒤 복원하세요.',
   'ui.onboardingRecoveryFound': '이전에 쓰던 데이터를 찾았습니다',
   'ui.recoverableBackups': '복원할 수 있는 백업',
   'ui.recoverableBackupsHint': '업데이트·가져오기·복원 직전에 앱이 데이터 폴더에 남긴 DB입니다.',
@@ -152,6 +153,10 @@ export const KO = {
   'ui.editMode': '편집 모드',
   'ui.queue1ForAll': '전체 예약 +1',
   'ui.cancelAllQueued': '전체 예약 취소',
+  'ui.pauseQueueAfterCurrentImage': '지금 장까지만 생성하고 일시정지',
+  'ui.resumeQueue': '이어서 생성',
+  'ui.queuePausingAfterCurrentImage': '지금 장을 마친 뒤 일시정지합니다',
+  'ui.queuePausedValueWaiting': '일시정지됨 · {0}장 대기 중',
   'ui.portraitCardsClickLandscape': '세로 카드 (클릭: 가로)',
   'ui.landscapeCardsClickSquare': '가로 카드 (클릭: 정사각)',
   'ui.squareCardsClickPortrait': '정사각 카드 (클릭: 세로)',

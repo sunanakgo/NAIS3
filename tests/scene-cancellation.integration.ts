@@ -175,6 +175,54 @@ describe('cancelled scene reservations', () => {
     expect(getScene(sceneId)?.reserves).toEqual({ 'cast-a': 1 })
   })
 
+  it('returns pending and in-flight reservations to their scenes when the app quits', async () => {
+    const first = createScene(1, 'First')
+    const second = createScene(createPreset('Second preset'), 'Second')
+    setSceneReserves(first, { '': 2, 'cast-a': 1 })
+    setSceneReserves(second, { 'cast-a': 1 })
+    const queue = new GenerationQueue(pendingGeneration)
+    bindRecovery(queue, () => {})
+    enqueueReservedScenes(queue, options)
+    await vi.waitFor(() =>
+      expect(queue.status().items.some((item) => item.state === 'generating')).toBe(true)
+    )
+    expect(reservedTotal()).toBe(0)
+
+    queue.shutdown() // before-quit
+    await vi.waitFor(() => expect(queue.status().running).toBe(false))
+    expect(getScene(first)?.reserves).toEqual({ '': 2, 'cast-a': 1 })
+    expect(getScene(second)?.reserves).toEqual({ 'cast-a': 1 })
+    // The late abort of the in-flight job must not add its reservation a second time.
+    expect(reservedTotal()).toBe(4)
+    closeDb()
+    initDb()
+    expect(reservedTotal()).toBe(4)
+  })
+
+  it('keeps a reservation paused during retry backoff in the queue, then returns it on quit', async () => {
+    vi.useFakeTimers()
+    const sceneId = createScene(1, 'Paused')
+    setSceneReserves(sceneId, { '': 1, 'cast-a': 1 })
+    const generate = vi.fn(async () => {
+      throw Object.assign(new Error('rate limited'), { status: 429 })
+    })
+    const queue = new GenerationQueue(generate)
+    bindRecovery(queue, () => {})
+    enqueueReservedScenes(queue, options)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(queue.status().items[0].retrying).toBe(true)
+
+    queue.setPaused(true)
+    await vi.advanceTimersByTimeAsync(30000)
+    expect(generate).toHaveBeenCalledTimes(1)
+    expect(queue.status().items.map((item) => item.state)).toEqual(['pending', 'pending'])
+    // Paused, not cancelled: the reservations still belong to the queue.
+    expect(reservedTotal()).toBe(0)
+
+    queue.shutdown()
+    expect(getScene(sceneId)?.reserves).toEqual({ '': 1, 'cast-a': 1 })
+  })
+
   it('keeps the queue usable when restoring a cancelled reservation fails', async () => {
     const sceneId = createScene(1, 'Closing')
     setSceneReserves(sceneId, { '': 1 })

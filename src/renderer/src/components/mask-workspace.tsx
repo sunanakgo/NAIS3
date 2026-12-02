@@ -154,6 +154,9 @@ export function MaskWorkspace({
     ctx.putImageData(output, 0, 0)
   }, [height, maskBorder, maskColor, maskPattern, width])
 
+  // 데이터 캔버스를 초기 마스크 + 확정 기록 + 진행 중인 획 순서로 다시 그린다.
+  // 평소엔 새 동작만 덧그리므로, 획 도중에 기록이 바뀌거나 초기 마스크가 늦게 도착하면
+  // 여기서 다시 맞춰야 캔버스와 기록이 어긋나지 않는다 (진행 중인 획은 기록상 맨 뒤에 붙는다)
   const replayHistory = useCallback((): void => {
     const canvas = dataCanvas.current
     if (!canvas) return
@@ -162,6 +165,7 @@ export function MaskWorkspace({
     if (initialMask.current) ctx.putImageData(initialMask.current, 0, 0)
     for (let i = 0; i < historyIndex.current; i++)
       applyAction(ctx, actions.current[i], width, height)
+    if (activeStroke.current) applyAction(ctx, activeStroke.current, width, height)
     setHistoryVersion((version) => version + 1)
   }, [height, width])
 
@@ -197,14 +201,14 @@ export function MaskWorkspace({
         restored.data[i + 3] = 255
       }
       initialMask.current = restored
-      canvas.getContext('2d', { willReadFrequently: true })!.putImageData(restored, 0, 0)
-      setHistoryVersion((version) => version + 1)
+      // 디코딩 전에 그린 획이 지워지지 않게 초기 마스크 위에 기록을 다시 쌓는다
+      replayHistory()
     }
     image.src = `data:image/png;base64,${initialMaskBase64}`
     return () => {
       cancelled = true
     }
-  }, [height, imageBase64, initialMaskBase64, width])
+  }, [height, imageBase64, initialMaskBase64, replayHistory, width])
 
   useEffect(() => renderDisplay(), [historyVersion, renderDisplay])
 
@@ -270,6 +274,11 @@ export function MaskWorkspace({
     actions.current = actions.current.slice(0, historyIndex.current)
     actions.current.push(action)
     historyIndex.current = actions.current.length
+    // 획 도중이면 그 획이 기록상 이 동작 뒤에 오므로 순서대로 다시 그린다
+    if (activeStroke.current) {
+      replayHistory()
+      return
+    }
     const canvas = dataCanvas.current
     if (canvas) {
       applyAction(canvas.getContext('2d', { willReadFrequently: true })!, action, width, height)

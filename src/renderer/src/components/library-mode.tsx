@@ -25,16 +25,19 @@ import {
   Ungroup,
   Upload
 } from 'lucide-react'
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
+import { hasActiveSearchFilter } from '@shared/search-query'
 import type { LibraryImage, LibraryStack } from '@shared/types'
 import { imageUrl, thumbnailFallback } from '../lib/constants'
 import { useT } from '../lib/i18n'
 import { cn } from '../lib/utils'
 import { askConfirm, askText } from '../stores/dialog-store'
+import { useGenerationStore } from '../stores/generation-store'
 import { useLibraryStore } from '../stores/library-store'
 import { isLeavingDropZone, useDragEndCleanup } from '../lib/drop-zone'
 import { DropOverlay } from './drop-overlay'
 import { ImageContextMenu } from './image-context-menu'
+import { ImageSearchCount, ImageSearchPanel, ImageSearchPill } from './image-filter-bar'
 import { Lightbox } from './lightbox'
 import { Button } from './ui/button'
 import {
@@ -101,6 +104,18 @@ export function LibraryMode(): React.JSX.Element {
   const exportStack = useLibraryStore((s) => s.exportStack)
   const moveToStack = useLibraryStore((s) => s.moveToStack)
   const createStackWith = useLibraryStore((s) => s.createStackWith)
+  const unfilteredTotal = useLibraryStore((s) => s.unfilteredTotal)
+  const filter = useLibraryStore((s) => s.filter)
+  const setFilter = useLibraryStore((s) => s.setFilter)
+  const searchAllStacks = useLibraryStore((s) => s.searchAllStacks)
+  const setSearchAllStacks = useLibraryStore((s) => s.setSearchAllStacks)
+  const indexing = useGenerationStore((s) => s.searchIndex?.indexing === true)
+  // 필터 중엔 일부만 보이므로 드래그 정렬·스택 드롭을 끈다 (보이지 않는 이미지 순서가 꼬인다)
+  const filtered = hasActiveSearchFilter(filter)
+  const showStackBadge = filtered && searchAllStacks
+  const searchPillRef = useRef<HTMLButtonElement>(null)
+  const searchPanelId = useId()
+  const [searchOpen, setSearchOpen] = useState(false)
 
   const [dragOver, setDragOver] = useState(false)
   useDragEndCleanup(() => setDragOver(false))
@@ -152,16 +167,31 @@ export function LibraryMode(): React.JSX.Element {
     return () => io.disconnect()
   }, [images.length, total, loading, load])
 
-  // ESC — 라이트박스가 열려 있으면 그쪽이 우선, 스택 안이면 루트로
+  // ESC — 라이트박스가 열려 있으면 그쪽이 우선, 다음은 필터 해제, 그다음 스택 안이면 루트로
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape' || e.defaultPrevented) return
       if (lightboxIdx >= 0) return
-      if (useLibraryStore.getState().currentStack) openStack(null)
+      const state = useLibraryStore.getState()
+      if (hasActiveSearchFilter(state.filter)) state.setFilter({})
+      else if (state.currentStack) openStack(null)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [lightboxIdx, openStack])
+
+  // 색인이 다 채워지면 필터 결과를 다시 받는다 (백필 중엔 빠진 이미지가 있었다)
+  const wasIndexing = useRef(indexing)
+  useEffect(() => {
+    if (
+      wasIndexing.current &&
+      !indexing &&
+      hasActiveSearchFilter(useLibraryStore.getState().filter)
+    ) {
+      void load(true)
+    }
+    wasIndexing.current = indexing
+  }, [indexing, load])
 
   async function confirmDelete(ids: number[]): Promise<void> {
     if (
@@ -195,7 +225,9 @@ export function LibraryMode(): React.JSX.Element {
     void Promise.all(files.map(read)).then((imgs) => importBase64(imgs))
   }
 
-  const empty = loaded && !loading && images.length === 0 && stacks.length === 0 && !currentStack
+  const empty =
+    loaded && !loading && !filtered && images.length === 0 && stacks.length === 0 && !currentStack
+  const noResults = loaded && !loading && filtered && images.length === 0
 
   return (
     <div
@@ -243,8 +275,18 @@ export function LibraryMode(): React.JSX.Element {
             <span className="text-[13.5px] font-semibold">{t('ui.library')}</span>
           </>
         )}
-        <span className="font-mono text-[11px] text-faint">{total}</span>
+        {/* 필터 중의 일치 수는 그리드 우하단에 뜬다 */}
+        {!filtered && <span className="font-mono text-[11px] text-faint">{total}</span>}
         <div className="flex-1" />
+
+        <ImageSearchPill
+          open={searchOpen}
+          filter={filter}
+          panelId={searchPanelId}
+          buttonRef={searchPillRef}
+          onToggle={() => setSearchOpen((v) => !v)}
+          className="mr-1"
+        />
 
         {/* 카드 비율: 세로/가로/정사각 (씬 모드와 동일 순환) */}
         <IconBtn
@@ -316,133 +358,176 @@ export function LibraryMode(): React.JSX.Element {
         />
       </div>
 
-      {/* 그리드 */}
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
-        {empty ? (
-          <div className="flex h-full flex-col items-center justify-center gap-3 text-faint">
-            <ImagePlus size={44} strokeWidth={1.2} className="opacity-40" />
-            <p className="text-[14px] font-medium">{t('ui.addOrDragImagesHere')}</p>
-            <p className="text-[12px] opacity-60">{t('ui.youCanAlsoDropHistoryThumbnailsHere')}</p>
-          </div>
-        ) : (
-          <DndContext
-            sensors={sensors}
-            onDragStart={onDragStart}
-            onDragCancel={() => setDragImg(null)}
-            onDragEnd={onDragEnd}
-          >
-            <SortableContext
-              items={images.map((i) => `img-${i.id}`)}
-              strategy={rectSortingStrategy}
+      {/* 그리드 — 검색 패널과 결과 수는 그 위에 떠 있다 */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <ImageSearchPanel
+          id={searchPanelId}
+          scope="library"
+          filter={filter}
+          onChange={setFilter}
+          open={searchOpen}
+          onClose={() => setSearchOpen(false)}
+          anchorRef={searchPillRef}
+          searchAllStacks={searchAllStacks}
+          onSearchAllStacksChange={setSearchAllStacks}
+          footer={
+            images.length > 1 && (
+              <p className="px-0.5 text-[11px] text-faint">{t('ui.searchDragSortDisabled')}</p>
+            )
+          }
+          className="right-3 top-2 w-[min(440px,calc(100%-24px))]"
+        />
+        <ImageSearchCount filter={filter} total={total} unfilteredTotal={unfilteredTotal} />
+        <div className="min-h-0 flex-1 overflow-y-auto p-3">
+          {noResults ? (
+            <div className="flex h-full flex-col items-center justify-center gap-3 text-faint">
+              <p className="text-[13px] font-medium">{t('ui.searchNoResults')}</p>
+              <Button size="sm" onClick={() => setFilter({})}>
+                {t('ui.searchReset')}
+              </Button>
+            </div>
+          ) : empty ? (
+            <div className="flex h-full flex-col items-center justify-center gap-3 text-faint">
+              <ImagePlus size={44} strokeWidth={1.2} className="opacity-40" />
+              <p className="text-[14px] font-medium">{t('ui.addOrDragImagesHere')}</p>
+              <p className="text-[12px] opacity-60">
+                {t('ui.youCanAlsoDropHistoryThumbnailsHere')}
+              </p>
+            </div>
+          ) : (
+            <DndContext
+              sensors={sensors}
+              onDragStart={onDragStart}
+              onDragCancel={() => setDragImg(null)}
+              onDragEnd={onDragEnd}
             >
-              <div
-                className="grid gap-3"
-                style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
+              <SortableContext
+                items={images.map((i) => `img-${i.id}`)}
+                strategy={rectSortingStrategy}
               >
-                {!currentStack &&
-                  stacks.map((stack) => (
-                    <StackCard
-                      key={`s-${stack.id}`}
-                      stack={stack}
-                      orientation={cardOrientation}
-                      onOpen={() => openStack(stack)}
-                      onRename={async () => {
-                        const name = await askText(t('ui.stackName'), stack.name)
-                        if (name) void renameStack(stack.id, name)
-                      }}
-                      onExport={() => void exportStack(stack)}
-                      onUnstack={async () => {
-                        if (
-                          await askConfirm(t('ui.unstack'), {
-                            message: t(
-                              'ui.unstackValueTheImagesAreNotDeletedAndReturnToUncategorized',
-                              stack.name
-                            ),
-                            confirmLabel: t('ui.clear')
-                          })
-                        )
-                          void deleteStack(stack.id)
-                      }}
-                    />
-                  ))}
-                {images.map((img, i) => (
-                  <ImageCard
-                    key={img.id}
-                    img={img}
-                    orientation={cardOrientation}
-                    checked={selection.has(img.id)}
-                    editMode={editMode}
-                    onClick={(e) =>
-                      editMode
-                        ? e.shiftKey
-                          ? rangeSelect(img.id)
-                          : toggleSelected(img.id)
-                        : setLightboxIdx(i)
-                    }
-                    onDelete={() => void confirmDelete([img.id])}
-                    menuExtra={
-                      <>
-                        <ContextMenuSeparator />
-                        {currentStack ? (
-                          <ContextMenuItem onSelect={() => void moveToStack(idsWith(img.id), null)}>
-                            <Ungroup size={13} className="text-hue-orange" />{' '}
-                            {t('ui.removeFromStack')}
-                          </ContextMenuItem>
-                        ) : (
-                          <ContextMenuSub>
-                            <ContextMenuSubTrigger>
-                              <Layers size={13} className="text-hue-cyan" /> {t('ui.addToStack')}
-                            </ContextMenuSubTrigger>
-                            <ContextMenuSubContent>
-                              {stacks.map((s) => (
-                                <ContextMenuItem
-                                  key={s.id}
-                                  onSelect={() => void moveToStack(idsWith(img.id), s.id)}
-                                >
-                                  <Layers size={13} className="text-faint" /> {s.name}
-                                </ContextMenuItem>
-                              ))}
-                              {stacks.length > 0 && <ContextMenuSeparator />}
-                              <ContextMenuItem
-                                onSelect={async () => {
-                                  const name = await askText(
-                                    t('ui.stackName'),
-                                    '',
-                                    t('ui.eGCoverCandidates')
-                                  )
-                                  if (name) void createStackWith(name, idsWith(img.id))
-                                }}
-                              >
-                                <Plus size={13} /> {t('ui.newStack')}
-                              </ContextMenuItem>
-                            </ContextMenuSubContent>
-                          </ContextMenuSub>
-                        )}
-                      </>
-                    }
-                  />
-                ))}
-              </div>
-            </SortableContext>
-            {/* 드래그 중 커서를 따라가는 가벼운 클론 */}
-            <DragOverlay dropAnimation={null}>
-              {dragImg && (
                 <div
-                  className="overflow-hidden rounded-lg border border-accent bg-surface-2 shadow-xl"
-                  style={{ aspectRatio: CARD_ASPECT[cardOrientation] }}
+                  className="grid gap-3"
+                  style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
                 >
-                  <img
-                    src={dragImg.thumbnailUrl || imageUrl(dragImg.filePath)}
-                    className="h-full w-full object-cover"
-                    draggable={false}
-                    alt=""
-                  />
+                  {!currentStack &&
+                    !filtered &&
+                    stacks.map((stack) => (
+                      <StackCard
+                        key={`s-${stack.id}`}
+                        stack={stack}
+                        orientation={cardOrientation}
+                        onOpen={() => openStack(stack)}
+                        onRename={async () => {
+                          const name = await askText(t('ui.stackName'), stack.name)
+                          if (name) void renameStack(stack.id, name)
+                        }}
+                        onExport={() => void exportStack(stack)}
+                        onUnstack={async () => {
+                          if (
+                            await askConfirm(t('ui.unstack'), {
+                              message: t(
+                                'ui.unstackValueTheImagesAreNotDeletedAndReturnToUncategorized',
+                                stack.name
+                              ),
+                              confirmLabel: t('ui.clear')
+                            })
+                          )
+                            void deleteStack(stack.id)
+                        }}
+                      />
+                    ))}
+                  {images.map((img, i) => {
+                    const targetIds = idsWith(img.id)
+                    const targetImages =
+                      editMode && selection.has(img.id)
+                        ? images.filter((item) => selection.has(item.id))
+                        : [img]
+                    const anyInStack = targetImages.some((item) => item.stackId != null)
+                    const anyUnstacked = targetImages.some((item) => item.stackId == null)
+                    return (
+                      <ImageCard
+                        key={img.id}
+                        img={img}
+                        orientation={cardOrientation}
+                        checked={selection.has(img.id)}
+                        editMode={editMode}
+                        sortDisabled={filtered}
+                        stackBadge={showStackBadge ? img.stackName : undefined}
+                        onClick={(e) =>
+                          editMode
+                            ? e.shiftKey
+                              ? rangeSelect(img.id)
+                              : toggleSelected(img.id)
+                            : setLightboxIdx(i)
+                        }
+                        onDelete={() => void confirmDelete([img.id])}
+                        menuExtra={
+                          <>
+                            <ContextMenuSeparator />
+                            {anyInStack && (
+                              <ContextMenuItem onSelect={() => void moveToStack(targetIds, null)}>
+                                <Ungroup size={13} className="text-hue-orange" />{' '}
+                                {t('ui.removeFromStack')}
+                              </ContextMenuItem>
+                            )}
+                            {anyUnstacked && (
+                              <ContextMenuSub>
+                                <ContextMenuSubTrigger>
+                                  <Layers size={13} className="text-hue-cyan" />{' '}
+                                  {t('ui.addToStack')}
+                                </ContextMenuSubTrigger>
+                                <ContextMenuSubContent>
+                                  {stacks.map((s) => (
+                                    <ContextMenuItem
+                                      key={s.id}
+                                      onSelect={() => void moveToStack(targetIds, s.id)}
+                                    >
+                                      <Layers size={13} className="text-faint" /> {s.name}
+                                    </ContextMenuItem>
+                                  ))}
+                                  {stacks.length > 0 && <ContextMenuSeparator />}
+                                  <ContextMenuItem
+                                    onSelect={async () => {
+                                      const name = await askText(
+                                        t('ui.stackName'),
+                                        '',
+                                        t('ui.eGCoverCandidates')
+                                      )
+                                      if (name) void createStackWith(name, targetIds)
+                                    }}
+                                  >
+                                    <Plus size={13} /> {t('ui.newStack')}
+                                  </ContextMenuItem>
+                                </ContextMenuSubContent>
+                              </ContextMenuSub>
+                            )}
+                          </>
+                        }
+                      />
+                    )
+                  })}
                 </div>
-              )}
-            </DragOverlay>
-            <div ref={sentinelRef} className="h-1" />
-          </DndContext>
-        )}
+              </SortableContext>
+              {/* 드래그 중 커서를 따라가는 가벼운 클론 */}
+              <DragOverlay dropAnimation={null}>
+                {dragImg && (
+                  <div
+                    className="overflow-hidden rounded-lg border border-accent bg-surface-2 shadow-xl"
+                    style={{ aspectRatio: CARD_ASPECT[cardOrientation] }}
+                  >
+                    <img
+                      src={dragImg.thumbnailUrl || imageUrl(dragImg.filePath)}
+                      className="h-full w-full object-cover"
+                      draggable={false}
+                      alt=""
+                    />
+                  </div>
+                )}
+              </DragOverlay>
+              <div ref={sentinelRef} className="h-1" />
+            </DndContext>
+          )}
+        </div>
       </div>
 
       {/* 편집 모드 일괄 작업 바 */}
@@ -533,7 +618,9 @@ function ImageCard({
   editMode,
   onClick,
   onDelete,
-  menuExtra
+  menuExtra,
+  sortDisabled = false,
+  stackBadge
 }: {
   img: LibraryImage
   orientation: CardOrientation
@@ -542,8 +629,12 @@ function ImageCard({
   onClick: (e: React.MouseEvent) => void
   onDelete: () => void
   menuExtra?: React.ReactNode
+  /** 필터 중 — 끌어서 정렬·스택 이동을 막는다 */
+  sortDisabled?: boolean
+  /** 전체 스택 검색 결과에서 이 이미지가 든 스택 이름 */
+  stackBadge?: string | null
 }): React.JSX.Element {
-  const sortable = useSortable({ id: `img-${img.id}` })
+  const sortable = useSortable({ id: `img-${img.id}`, disabled: sortDisabled })
   return (
     <ImageContextMenu filePath={img.filePath} onDelete={onDelete} hideLibraryAdd extra={menuExtra}>
       <div
@@ -566,6 +657,12 @@ function ImageCard({
           {...thumbnailFallback(img.filePath)}
           alt=""
         />
+        {stackBadge && (
+          <span className="pointer-events-none absolute bottom-1.5 left-1.5 flex max-w-[calc(100%-12px)] items-center gap-1 rounded-full bg-black/60 px-1.5 py-0.5 text-[10.5px] font-medium text-white backdrop-blur-sm">
+            <Layers size={10} className="shrink-0" />
+            <span className="truncate">{stackBadge}</span>
+          </span>
+        )}
         {editMode && (
           <span
             className={cn(

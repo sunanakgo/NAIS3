@@ -8,10 +8,10 @@ import { basename, join, resolve } from 'path'
 import { promisify } from 'util'
 import { broadcast } from './ipc'
 import { t } from './i18n'
-import { snapshotBeforeBeta } from './db'
+import { snapshotBeforeNightly } from './db'
 import { getSetting, setSetting } from './db/settings'
 import {
-  BETA_TAG,
+  NIGHTLY_TAG,
   UPDATE_CHANNEL_KEY,
   channelOffers,
   isPrereleaseVersion,
@@ -33,15 +33,15 @@ const UPSTREAM_REPO = `${UPSTREAM_OWNER}/${UPSTREAM_NAME}`
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
 
 let channel: UpdateChannel = 'stable'
-/** 지금 버튼에 띄운 업데이트 버전 — 받기 전에 베타인지 보고 백업한다 */
+/** 지금 버튼에 띄운 업데이트 버전 — 받기 전에 나이틀리인지 보고 백업한다 */
 let offeredVersion: string | null = null
 let started = false
 
 /**
- * 베타는 그 빌드를 만든 저장소의 베타 릴리스를 읽는다 (build.yml이 app-update.yml을 그쪽으로
- * 맞춘다) — 포크도 자기 베타를 시험할 수 있다. 정식 채널은 언제나 업스트림을 읽는다.
+ * 나이틀리는 그 빌드를 만든 저장소의 나이틀리 릴리스를 읽는다 (build.yml이 app-update.yml을 그쪽으로
+ * 맞춘다) — 포크도 자기 나이틀리를 시험할 수 있다. 정식 채널은 언제나 업스트림을 읽는다.
  */
-function betaRepo(): string {
+function nightlyRepo(): string {
   try {
     return (
       repoFromUpdateConfig(readFileSync(join(process.resourcesPath, 'app-update.yml'), 'utf8')) ??
@@ -53,8 +53,8 @@ function betaRepo(): string {
 }
 
 function releasePage(): string {
-  return channel === 'beta'
-    ? `https://github.com/${betaRepo()}/releases/tag/${BETA_TAG}`
+  return channel === 'nightly'
+    ? `https://github.com/${nightlyRepo()}/releases/tag/${NIGHTLY_TAG}`
     : `https://github.com/${UPSTREAM_REPO}/releases/latest`
 }
 
@@ -81,7 +81,7 @@ export function setUpdateChannel(next: UpdateChannel): void {
  *   .app을 교체하고 재시작한다 (Tauri 방식). 최초 설치 때만 Gatekeeper를 넘기면
  *   이후 업데이트 파일은 앱이 받은 것이라 quarantine이 없어 재실행에 문제 없음.
  *
- * 정식과 베타는 같은 앱·같은 작업 공간이다. 베타로 업데이트하기 전에는 반드시 DB를 백업하고
+ * 정식과 나이틀리는 같은 앱·같은 작업 공간이다. 나이틀리로 업데이트하기 전에는 반드시 DB를 백업하고
  * (startUpdateDownload), 정식으로 돌아와 DB를 열 수 없으면 그 백업으로 되돌리기를 권한다 (index.ts).
  */
 export function setupUpdater(): void {
@@ -136,15 +136,15 @@ function checkForUpdates(): Promise<void> {
 
 /**
  * electron-updater는 앱 버전에 프리릴리스가 붙으면 프리릴리스도 받으려 한다 — 채널이 정하도록
- * 끈다. 베타 릴리스는 태그 하나에 파일만 바꿔 다는 방식이라 (beta.yml) GitHub 제공자 대신
- * 그 릴리스의 latest.yml을 바로 읽는다. 베타에서 정식으로 돌아올 때는 더 낮은 정식 버전도 설치한다.
+ * 끈다. 나이틀리 릴리스는 태그 하나에 파일만 바꿔 다는 방식이라 (nightly.yml) GitHub 제공자 대신
+ * 그 릴리스의 latest.yml을 바로 읽는다. 나이틀리에서 정식으로 돌아올 때는 더 낮은 정식 버전도 설치한다.
  */
 function configureFeed(): void {
   autoUpdater.allowPrerelease = false
-  if (channel === 'beta') {
+  if (channel === 'nightly') {
     autoUpdater.setFeedURL({
       provider: 'generic',
-      url: `https://github.com/${betaRepo()}/releases/download/${BETA_TAG}`
+      url: `https://github.com/${nightlyRepo()}/releases/download/${NIGHTLY_TAG}`
     })
     autoUpdater.allowDowngrade = false
   } else {
@@ -154,18 +154,18 @@ function configureFeed(): void {
 }
 
 /**
- * 베타를 받기 전에 지금 작업 공간을 백업한다. 실패하면 받지 않는다 — Windows는 받아 둔 업데이트를
+ * 나이틀리를 받기 전에 지금 작업 공간을 백업한다. 실패하면 받지 않는다 — Windows는 받아 둔 업데이트를
  * 앱을 끌 때 저절로 설치할 수 있어, 받기 전에 남겨야 한다.
  */
-function backupBeforeBeta(version: string | null): boolean {
+function backupBeforeNightly(version: string | null): boolean {
   if (!version || !isPrereleaseVersion(version)) return true
   try {
-    snapshotBeforeBeta(app.getVersion())
+    snapshotBeforeNightly(app.getVersion())
     return true
   } catch (e) {
     broadcast('update:status', {
       state: 'error',
-      message: t('ui.betaUpdateBackupFailedValue', e instanceof Error ? e.message : String(e))
+      message: t('ui.nightlyUpdateBackupFailedValue', e instanceof Error ? e.message : String(e))
     })
     return false
   }
@@ -177,7 +177,7 @@ export function startUpdateDownload(): void {
     void downloadAndInstallMac()
     return
   }
-  if (!backupBeforeBeta(offeredVersion)) return
+  if (!backupBeforeNightly(offeredVersion)) return
   void autoUpdater.downloadUpdate().catch((err) => {
     broadcast('update:status', { state: 'error', message: err?.message ?? String(err) })
   })
@@ -190,10 +190,10 @@ let macAsset: { version: string; asset: ReleaseAsset } | null = null
 async function checkMacUpdate(): Promise<void> {
   const checkedChannel = channel
   try {
-    // /releases/latest never returns a prerelease; the beta channel reads the beta release.
+    // /releases/latest never returns a prerelease; the nightly channel reads the nightly release.
     const url =
-      checkedChannel === 'beta'
-        ? `https://api.github.com/repos/${betaRepo()}/releases/tags/${BETA_TAG}`
+      checkedChannel === 'nightly'
+        ? `https://api.github.com/repos/${nightlyRepo()}/releases/tags/${NIGHTLY_TAG}`
         : `https://api.github.com/repos/${UPSTREAM_REPO}/releases/latest`
     const res = await fetch(url, { headers: { Accept: 'application/vnd.github+json' } })
     if (!res.ok) return
@@ -221,7 +221,7 @@ async function checkMacUpdate(): Promise<void> {
 async function downloadAndInstallMac(): Promise<void> {
   const update = macAsset
   if (!update) return
-  if (!backupBeforeBeta(update.version)) return
+  if (!backupBeforeNightly(update.version)) return
   const { asset } = update
   try {
     broadcast('update:status', { state: 'downloading', percent: 0 })

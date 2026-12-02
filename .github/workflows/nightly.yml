@@ -1,8 +1,8 @@
-name: Beta
+name: Nightly
 
-# Rebuilds the beta prerelease from the default branch around 09:00 KST on days it
-# has new commits. There is one beta: the `beta` tag moves to the new commit and its
-# release's files are replaced. Only apps set to the beta update channel read it;
+# Rebuilds the nightly prerelease from the default branch around 09:00 KST on days it
+# has new commits. There is one nightly: the `nightly` tag moves to the new commit and its
+# release's files are replaced. Only apps set to the nightly update channel read it;
 # the stable channel reads /releases/latest (src/main/updater.ts).
 on:
   schedule:
@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       force:
-        description: Build even if nothing changed since the last beta
+        description: Build even if nothing changed since the last nightly
         type: boolean
         default: false
 
@@ -20,11 +20,11 @@ permissions:
   contents: read
 
 env:
-  # Keep equal to BETA_TAG in src/shared/app-version.ts.
-  TAG: beta
+  # Keep equal to NIGHTLY_TAG in src/shared/app-version.ts.
+  TAG: nightly
 
 concurrency:
-  group: beta
+  group: nightly
   cancel-in-progress: false
 
 jobs:
@@ -42,17 +42,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           FORCE: ${{ inputs.force }}
         run: |
-          # The commit the rolling beta tag points at, or empty before the first beta.
+          # The commit the rolling nightly tag points at, or empty before the first nightly build.
           previous="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha 2>/dev/null)" ||
             previous=''
           if [ -n "$previous" ] && [ "$FORCE" != 'true' ] && [ "$previous" = "$GITHUB_SHA" ]; then
-            echo "No commits since the last beta ($previous); skipping."
+            echo "No commits since the last nightly ($previous); skipping."
             echo 'build=false' >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # A beta precedes the next patch release: 1.0.29 on main builds 1.0.30-beta.<date>.<run>.
+          # A nightly build precedes the next patch release:
+          # 1.0.29 on main builds 1.0.30-nightly.<date>.<run>.
           base="$(node -p "const [a, b, c] = require('./package.json').version.split('.').map(Number); [a, b, c + 1].join('.')")"
-          version="$base-beta.$(date -u +%Y%m%d).$GITHUB_RUN_NUMBER"
+          version="$base-nightly.$(date -u +%Y%m%d).$GITHUB_RUN_NUMBER"
           echo "Building $version"
           {
             echo 'build=true'
@@ -94,22 +95,23 @@ jobs:
       - run: |
           notes="$(mktemp)"
           cat > "$notes" <<EOF
-          Automated beta build of \`$GITHUB_SHA\`. It may contain unfinished or broken features.
+          Automated nightly build of \`$GITHUB_SHA\`. It may contain unfinished or broken features.
 
-          To receive it, choose the beta update channel in Settings > About. Before the app
-          downloads a beta it backs up your database, and switching back to the stable channel
-          offers to restore that backup if the stable app cannot open data the beta changed.
+          To receive it, choose the nightly update channel in Settings > About. Before the app
+          downloads a nightly build it backs up your database, and switching back to the stable
+          channel offers to restore that backup if the stable app cannot open data the nightly
+          build changed.
 
-          This release always holds the newest beta; each build replaces the previous one.
+          This release always holds the newest nightly build; each build replaces the previous one.
           EOF
           if [ -n "$PREVIOUS" ]; then
-            echo "Changes since the previous beta: https://github.com/$GITHUB_REPOSITORY/compare/$PREVIOUS...$GITHUB_SHA" >> "$notes"
+            echo "Changes since the previous nightly build: https://github.com/$GITHUB_REPOSITORY/compare/$PREVIOUS...$GITHUB_SHA" >> "$notes"
           fi
           echo "notes=$notes" >> "$GITHUB_ENV"
-      # Replaces the beta in place. Installers carry the version in their names, so the new
-      # ones go up beside the old ones; the update feeds (latest*.yml) switch to them last, and
+      # Replaces the nightly release in place. Installers carry the version in their names, so the
+      # new ones go up beside the old ones; the update feeds (latest*.yml) switch to them last, and
       # only then do the old files go. An updater checking mid-run sees one complete build.
-      - name: Publish the beta release
+      - name: Publish the nightly release
         run: |
           if ! gh release view "$TAG" > /dev/null 2>&1; then
             # A tag left without its release still has to move, or the release would attach to it.

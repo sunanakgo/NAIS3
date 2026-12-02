@@ -434,7 +434,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
   handle('update:getChannel', () => ({ channel: getUpdateChannel() }))
   handle('update:setChannel', ({ channel }) => {
     // 렌더러 값은 그대로 믿지 않는다 — 알 수 없는 값은 정식
-    setUpdateChannel(channel === 'beta' ? 'beta' : 'stable')
+    setUpdateChannel(channel === 'nightly' ? 'nightly' : 'stable')
   })
 
   handle('backup:export', async () => {

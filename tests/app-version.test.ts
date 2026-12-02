@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  BETA_TAG,
+  NIGHTLY_TAG,
   channelOffers,
   compareVersions,
   isNewerVersion,
@@ -11,7 +11,8 @@ import {
   type GithubRelease
 } from '../src/shared/app-version'
 
-const beta = (date: string, run: number, base = '1.0.30'): string => `${base}-beta.${date}.${run}`
+const nightly = (date: string, run: number, base = '1.0.30'): string =>
+  `${base}-nightly.${date}.${run}`
 
 function release(tag: string, extra: Partial<GithubRelease> = {}): GithubRelease {
   const version = tag.replace(/^v/, '')
@@ -35,21 +36,21 @@ describe('version comparison', () => {
     expect(compareVersions('v1.0.29', '1.0.29')).toBe(0)
   })
 
-  it('parses beta versions instead of treating them as NaN', () => {
-    expect(isNewerVersion(beta('20261101', 3), beta('20261031', 2))).toBe(true)
-    expect(isNewerVersion(beta('20261031', 10), beta('20261031', 9))).toBe(true)
-    expect(isNewerVersion(beta('20261031', 2), beta('20261031', 2))).toBe(false)
-    expect(isNewerVersion(beta('20261030', 7), beta('20261031', 2))).toBe(false)
-    // The next patch's beta outranks the stable release it follows.
-    expect(isNewerVersion(beta('20261031', 2), '1.0.29')).toBe(true)
+  it('parses nightly versions instead of treating them as NaN', () => {
+    expect(isNewerVersion(nightly('20261101', 3), nightly('20261031', 2))).toBe(true)
+    expect(isNewerVersion(nightly('20261031', 10), nightly('20261031', 9))).toBe(true)
+    expect(isNewerVersion(nightly('20261031', 2), nightly('20261031', 2))).toBe(false)
+    expect(isNewerVersion(nightly('20261030', 7), nightly('20261031', 2))).toBe(false)
+    // The next patch's nightly outranks the stable release it follows.
+    expect(isNewerVersion(nightly('20261031', 2), '1.0.29')).toBe(true)
   })
 
   it('ranks a release above its own prereleases', () => {
-    expect(isNewerVersion('1.0.30', beta('20261031', 2))).toBe(true)
-    expect(isNewerVersion(beta('20261231', 99), '1.0.30')).toBe(false)
-    expect(compareVersions('1.0.30-beta.1', '1.0.30-beta.1.1')).toBeLessThan(0)
-    expect(compareVersions('1.0.30-alpha', '1.0.30-beta')).toBeLessThan(0)
-    expect(compareVersions('1.0.30-beta.2', '1.0.30-beta.x')).toBeLessThan(0)
+    expect(isNewerVersion('1.0.30', nightly('20261031', 2))).toBe(true)
+    expect(isNewerVersion(nightly('20261231', 99), '1.0.30')).toBe(false)
+    expect(compareVersions('1.0.30-nightly.1', '1.0.30-nightly.1.1')).toBeLessThan(0)
+    expect(compareVersions('1.0.30-alpha', '1.0.30-nightly')).toBeLessThan(0)
+    expect(compareVersions('1.0.30-nightly.2', '1.0.30-nightly.x')).toBeLessThan(0)
   })
 
   it('never reports an unparsable tag as newer', () => {
@@ -62,85 +63,85 @@ describe('version comparison', () => {
 describe('update channel', () => {
   it('uses the stored channel, else the one the running build came from', () => {
     expect(resolveUpdateChannel(null, '1.0.29')).toBe('stable')
-    expect(resolveUpdateChannel(null, beta('20261031', 2))).toBe('beta')
-    expect(resolveUpdateChannel('beta', '1.0.29')).toBe('beta')
-    expect(resolveUpdateChannel('stable', beta('20261031', 2))).toBe('stable')
+    expect(resolveUpdateChannel(null, nightly('20261031', 2))).toBe('nightly')
+    expect(resolveUpdateChannel('nightly', '1.0.29')).toBe('nightly')
+    expect(resolveUpdateChannel('stable', nightly('20261031', 2))).toBe('stable')
     expect(resolveUpdateChannel('nightly', '1.0.29')).toBe('stable')
     expect(isPrereleaseVersion('1.0.29+build.7')).toBe(false)
   })
 
-  it('offers only newer betas on the beta channel', () => {
-    expect(channelOffers('beta', beta('20261101', 3), '1.0.29')).toBe(true)
-    expect(channelOffers('beta', beta('20261101', 3), beta('20261031', 2))).toBe(true)
-    expect(channelOffers('beta', beta('20261031', 2), beta('20261031', 2))).toBe(false)
-    expect(channelOffers('beta', beta('20261030', 1), beta('20261031', 2))).toBe(false)
-    expect(channelOffers('beta', '1.0.30', '1.0.29')).toBe(false)
-    expect(channelOffers('beta', 'latest', '1.0.29')).toBe(false)
+  it('offers only newer nightly builds on the nightly channel', () => {
+    expect(channelOffers('nightly', nightly('20261101', 3), '1.0.29')).toBe(true)
+    expect(channelOffers('nightly', nightly('20261101', 3), nightly('20261031', 2))).toBe(true)
+    expect(channelOffers('nightly', nightly('20261031', 2), nightly('20261031', 2))).toBe(false)
+    expect(channelOffers('nightly', nightly('20261030', 1), nightly('20261031', 2))).toBe(false)
+    expect(channelOffers('nightly', '1.0.30', '1.0.29')).toBe(false)
+    expect(channelOffers('nightly', 'latest', '1.0.29')).toBe(false)
   })
 
   it('offers newer stable releases on the stable channel', () => {
     expect(channelOffers('stable', '1.0.30', '1.0.29')).toBe(true)
     expect(channelOffers('stable', '1.0.29', '1.0.29')).toBe(false)
     expect(channelOffers('stable', '1.0.28', '1.0.29')).toBe(false)
-    expect(channelOffers('stable', beta('20261101', 3), '1.0.29')).toBe(false)
+    expect(channelOffers('stable', nightly('20261101', 3), '1.0.29')).toBe(false)
   })
 
-  it('takes a beta back to any stable release once the stable channel is chosen', () => {
-    const current = beta('20261031', 2)
-    // The beta is the next patch's prerelease, so the latest stable release is older.
+  it('takes a nightly build back to any stable release once the stable channel is chosen', () => {
+    const current = nightly('20261031', 2)
+    // The nightly is the next patch's prerelease, so the latest stable release is older.
     expect(channelOffers('stable', '1.0.29', current)).toBe(true)
     expect(channelOffers('stable', '1.0.30', current)).toBe(true)
     expect(channelOffers('stable', 'v1.0.29', current)).toBe(true)
-    expect(channelOffers('stable', beta('20261101', 3), current)).toBe(false)
+    expect(channelOffers('stable', nightly('20261101', 3), current)).toBe(false)
   })
 })
 
 describe('macOS update selection', () => {
-  const current = beta('20261031', 2)
+  const current = nightly('20261031', 2)
 
-  it('picks the newest beta for the running architecture, whatever the list order', () => {
+  it('picks the newest nightly for the running architecture, whatever the list order', () => {
     const releases = [
-      release(`v${beta('20261101', 3)}`),
-      release(`v${beta('20261102', 4)}`),
+      release(`v${nightly('20261101', 3)}`),
+      release(`v${nightly('20261102', 4)}`),
       release(`v${current}`),
-      release(`v${beta('20261030', 1)}`)
+      release(`v${nightly('20261030', 1)}`)
     ]
-    const update = pickMacUpdate(releases, current, 'arm64', 'beta')
-    expect(update?.version).toBe(beta('20261102', 4))
-    expect(update?.asset.name).toBe(`nais3-${beta('20261102', 4)}-arm64-mac.zip`)
-    expect(pickMacUpdate(releases, current, 'x64', 'beta')?.asset.name).toContain('-x64-mac.zip')
+    const update = pickMacUpdate(releases, current, 'arm64', 'nightly')
+    expect(update?.version).toBe(nightly('20261102', 4))
+    expect(update?.asset.name).toBe(`nais3-${nightly('20261102', 4)}-arm64-mac.zip`)
+    expect(pickMacUpdate(releases, current, 'x64', 'nightly')?.asset.name).toContain('-x64-mac.zip')
   })
 
-  it('keeps the beta channel off stable releases', () => {
+  it('keeps the nightly channel off stable releases', () => {
     expect(
-      pickMacUpdate([release('v1.0.30'), release('v1.0.29')], current, 'arm64', 'beta')
+      pickMacUpdate([release('v1.0.30'), release('v1.0.29')], current, 'arm64', 'nightly')
     ).toBeNull()
     expect(
       pickMacUpdate(
-        [release('v1.0.30'), release(`v${beta('20261101', 3)}`)],
+        [release('v1.0.30'), release(`v${nightly('20261101', 3)}`)],
         current,
         'arm64',
-        'beta'
+        'nightly'
       )?.version
-    ).toBe(beta('20261101', 3))
+    ).toBe(nightly('20261101', 3))
   })
 
   it('keeps the stable channel on stable releases', () => {
     expect(pickMacUpdate([release('v1.0.30')], '1.0.29', 'arm64', 'stable')?.version).toBe('1.0.30')
     expect(pickMacUpdate([release('v1.0.29')], '1.0.29', 'arm64', 'stable')).toBeNull()
     expect(
-      pickMacUpdate([release(`v${beta('20261101', 3)}`)], '1.0.29', 'arm64', 'stable')
+      pickMacUpdate([release(`v${nightly('20261101', 3)}`)], '1.0.29', 'arm64', 'stable')
     ).toBeNull()
   })
 
-  it('moves a beta back to the latest stable release on the stable channel', () => {
+  it('moves a nightly build back to the latest stable release on the stable channel', () => {
     expect(pickMacUpdate([release('v1.0.29')], current, 'arm64', 'stable')?.version).toBe('1.0.29')
   })
 
-  it('reads the beta release version from its ZIP names', () => {
-    const next = beta('20261101', 3)
+  it('reads the nightly release version from its ZIP names', () => {
+    const next = nightly('20261101', 3)
     const rolling = (...versions: string[]): GithubRelease => ({
-      tag_name: BETA_TAG,
+      tag_name: NIGHTLY_TAG,
       prerelease: true,
       assets: versions.flatMap((version) =>
         ['arm64', 'x64'].map((arch) => ({
@@ -150,27 +151,27 @@ describe('macOS update selection', () => {
         }))
       )
     })
-    const update = pickMacUpdate([rolling(next)], current, 'arm64', 'beta')
+    const update = pickMacUpdate([rolling(next)], current, 'arm64', 'nightly')
     expect(update?.version).toBe(next)
     expect(update?.asset.name).toBe(`nais3-${next}-arm64-mac.zip`)
-    expect(pickMacUpdate([rolling(current)], current, 'arm64', 'beta')).toBeNull()
+    expect(pickMacUpdate([rolling(current)], current, 'arm64', 'nightly')).toBeNull()
     // Mid-replacement the release holds both builds; the newer one is picked either way.
-    expect(pickMacUpdate([rolling(current, next)], current, 'x64', 'beta')?.asset.name).toBe(
+    expect(pickMacUpdate([rolling(current, next)], current, 'x64', 'nightly')?.asset.name).toBe(
       `nais3-${next}-x64-mac.zip`
     )
-    expect(pickMacUpdate([rolling(next, current)], current, 'x64', 'beta')?.version).toBe(next)
-    // A stable app reaches the beta release only once the beta channel is chosen.
+    expect(pickMacUpdate([rolling(next, current)], current, 'x64', 'nightly')?.version).toBe(next)
+    // A stable app reaches the nightly release only once the nightly channel is chosen.
     expect(pickMacUpdate([rolling(next)], '1.0.29', 'arm64', 'stable')).toBeNull()
-    expect(pickMacUpdate([rolling(next)], '1.0.29', 'arm64', 'beta')?.version).toBe(next)
+    expect(pickMacUpdate([rolling(next)], '1.0.29', 'arm64', 'nightly')?.version).toBe(next)
   })
 
   it('skips drafts, releases without a matching ZIP, and malformed tags', () => {
-    const newer = `v${beta('20261101', 3)}`
-    expect(pickMacUpdate([release(newer, { draft: true })], current, 'arm64', 'beta')).toBeNull()
-    expect(pickMacUpdate([release(newer, { assets: [] })], current, 'arm64', 'beta')).toBeNull()
-    expect(pickMacUpdate([release(newer)], current, 'universal', 'beta')).toBeNull()
+    const newer = `v${nightly('20261101', 3)}`
+    expect(pickMacUpdate([release(newer, { draft: true })], current, 'arm64', 'nightly')).toBeNull()
+    expect(pickMacUpdate([release(newer, { assets: [] })], current, 'arm64', 'nightly')).toBeNull()
+    expect(pickMacUpdate([release(newer)], current, 'universal', 'nightly')).toBeNull()
     expect(
-      pickMacUpdate([{ tag_name: undefined }, release('nightly')], current, 'arm64', 'beta')
+      pickMacUpdate([{ tag_name: undefined }, release('latest')], current, 'arm64', 'nightly')
     ).toBeNull()
   })
 })

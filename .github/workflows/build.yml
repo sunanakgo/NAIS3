@@ -1,7 +1,7 @@
 name: Build
 
 # Builds, tests and validates every platform, then uploads the release files as
-# workflow artifacts. Called by the Release and Beta workflows.
+# workflow artifacts. Called by the Release and Nightly workflows.
 on:
   workflow_call:
     inputs:
@@ -55,8 +55,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
       # All package scripts include typecheck. pnpm forwards these flags without an extra --.
-      # A prerelease build reads its beta updates from the repository that built it, so a fork
-      # can test its own betas (src/main/updater.ts). Bash keeps the quoting identical on every runner.
+      # A prerelease build reads its nightly updates from the repository that built it, so a fork
+      # can test its own nightly builds (src/main/updater.ts). Bash keeps the quoting identical on every runner.
       - shell: bash
         env:
           VERSION: ${{ inputs.version }}

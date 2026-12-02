@@ -44,7 +44,7 @@ export const KO = {
   'ui.recoveryKindImport': '가져오기 전',
   'ui.recoveryKindRestore': '복원 전',
   'ui.recoveryKindAuto': '자동 백업',
-  'ui.recoveryKindBeta': '베타 업데이트 전',
+  'ui.recoveryKindNightly': '나이틀리 업데이트 전',
   'ui.recoveryNoticeTitle': '이전 데이터가 담긴 백업을 찾았습니다',
   'ui.recoveryNoticeBody':
     '지금 작업 공간은 비어 있지만, 앱이 {0}에 남긴 백업({1})에는 데이터가 있습니다. 이 백업으로 되돌릴 수 있습니다.',
@@ -338,14 +338,14 @@ export const KO = {
   'ui.youReOnTheLatestVersion': '최신 버전입니다',
   'ui.updateChannel': '업데이트 채널',
   'ui.updateChannelHint':
-    '베타는 매일 새로 빌드됩니다. 베타를 받기 전에는 데이터를 백업하고, 정식으로 돌아왔을 때 데이터를 열 수 없으면 그 백업으로 되돌릴 수 있습니다.',
+    '나이틀리는 매일 새로 빌드됩니다. 나이틀리를 받기 전에는 데이터를 백업하고, 정식으로 돌아왔을 때 데이터를 열 수 없으면 그 백업으로 되돌릴 수 있습니다.',
   'ui.updateChannelStable': '정식',
-  'ui.updateChannelBeta': '베타',
-  'ui.updateChannelBetaConfirmTitle': '베타 업데이트를 받을까요?',
-  'ui.updateChannelBetaConfirmMessage':
-    '베타에는 아직 시험 중인 변경이 들어 있어 불안정할 수 있습니다. 베타를 받을 때마다 먼저 데이터베이스를 백업합니다. 정식으로 돌아왔을 때 베타가 바꾼 데이터를 열 수 없으면 그 백업으로 되돌릴지 묻습니다. 되돌리면 백업 이후 바뀐 설정과 기록은 빠지고, 되돌리기 직전 상태는 따로 보관됩니다.',
-  'ui.betaUpdateBackupFailedValue':
-    '베타를 받기 전에 데이터를 백업하지 못해 업데이트하지 않았습니다 ({0})',
+  'ui.updateChannelNightly': '나이틀리',
+  'ui.updateChannelNightlyConfirmTitle': '나이틀리 업데이트를 받을까요?',
+  'ui.updateChannelNightlyConfirmMessage':
+    '나이틀리에는 아직 시험 중인 변경이 들어 있어 불안정할 수 있습니다. 나이틀리를 받을 때마다 먼저 데이터베이스를 백업합니다. 정식으로 돌아왔을 때 나이틀리가 바꾼 데이터를 열 수 없으면 그 백업으로 되돌릴지 묻습니다. 되돌리면 백업 이후 바뀐 설정과 기록은 빠지고, 되돌리기 직전 상태는 따로 보관됩니다.',
+  'ui.nightlyUpdateBackupFailedValue':
+    '나이틀리를 받기 전에 데이터를 백업하지 못해 업데이트하지 않았습니다 ({0})',
   'ui.generateGenerateScenes': '생성 / 씬 생성',
   'ui.togglePromptPanel': '프롬프트 패널 토글',
   'ui.toggleHistoryPanel': '히스토리 패널 토글',
@@ -878,7 +878,7 @@ export const KO = {
   'ui.declutter.85446fc': '정리+',
   'ui.nais3DatabaseError': 'NAIS3 데이터베이스 오류',
   'ui.downgradeRestoreMessage':
-    '이 버전으로는 데이터베이스를 열 수 없습니다. 더 새로운 버전(베타 등)이 바꾼 데이터입니다. 이 버전으로 열 수 있는 가장 최근 백업으로 되돌릴까요?',
+    '이 버전으로는 데이터베이스를 열 수 없습니다. 더 새로운 버전(나이틀리 등)이 바꾼 데이터입니다. 이 버전으로 열 수 있는 가장 최근 백업으로 되돌릴까요?',
   'ui.downgradeRestoreDetailValue':
     '백업 시각: {0} (DB v{1})\n지금 데이터베이스는 지우지 않고 backups/pre-restore에 보관합니다.',
   'ui.downgradeRestoreButton': '백업으로 되돌리기',

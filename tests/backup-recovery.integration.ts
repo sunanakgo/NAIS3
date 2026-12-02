@@ -26,8 +26,8 @@ import {
   getDb,
   getDbPath,
   initDb,
-  pruneBetaSnapshots,
-  snapshotBeforeBeta
+  pruneNightlySnapshots,
+  snapshotBeforeNightly
 } from '../src/main/db'
 import { isNewerDatabaseError } from '../src/main/db/migrate'
 import { migrations } from '../src/main/db/migrations'
@@ -260,7 +260,7 @@ describe('restore', () => {
   })
 })
 
-/** 베타 앱이 마이그레이션해 이 앱보다 새 스키마가 된 DB를 흉내 낸다 */
+/** 나이틀리 앱이 마이그레이션해 이 앱보다 새 스키마가 된 DB를 흉내 낸다 */
 function becomeNewerDatabase(): void {
   getDb().pragma(`user_version = ${migrations.length + 1}`)
   closeDb()
@@ -275,62 +275,62 @@ function schemaVersion(path: string): number {
   }
 }
 
-describe('beta update backups', () => {
-  it('lists the snapshot taken before a beta update', () => {
+describe('nightly update backups', () => {
+  it('lists the snapshot taken before a nightly update', () => {
     addCharacter('stable')
 
-    const path = snapshotBeforeBeta('1.0.29')
+    const path = snapshotBeforeNightly('1.0.29')
 
     expect(path.endsWith('-v1.0.29.db')).toBe(true)
     const [newest] = listRecoverableBackups().items
-    expect(newest.kind).toBe('beta')
-    expect(newest.id).toMatch(/^backups\/pre-beta\/pre-beta-.+-v1\.0\.29\.db$/)
+    expect(newest.kind).toBe('nightly')
+    expect(newest.id).toMatch(/^backups\/pre-nightly\/pre-nightly-.+-v1\.0\.29\.db$/)
     expect(newest.counts.characters).toBe(1)
   })
 
   it('keeps the latest snapshots and the newest one taken from a stable version', () => {
-    const dir = at('backups/pre-beta')
+    const dir = at('backups/pre-nightly')
     mkdirSync(dir, { recursive: true })
     const name = (day: number, version: string): string =>
-      `pre-beta-2026-01-0${day}T00-00-00-000Z-v${version}.db`
+      `pre-nightly-2026-01-0${day}T00-00-00-000Z-v${version}.db`
     const files = [
       name(1, '1.0.28'),
       name(2, '1.0.29'),
-      name(3, '1.0.30-beta.20260103.1'),
-      name(4, '1.0.30-beta.20260104.1'),
-      name(5, '1.0.30-beta.20260105.1'),
-      name(6, '1.0.30-beta.20260106.1'),
+      name(3, '1.0.30-nightly.20260103.1'),
+      name(4, '1.0.30-nightly.20260104.1'),
+      name(5, '1.0.30-nightly.20260105.1'),
+      name(6, '1.0.30-nightly.20260106.1'),
       'notes.db'
     ]
     for (const file of files) writeFileSync(join(dir, file), '')
 
-    pruneBetaSnapshots(dir)
+    pruneNightlySnapshots(dir)
 
     expect(readdirSync(dir).sort()).toEqual(
       [
         name(2, '1.0.29'),
-        name(4, '1.0.30-beta.20260104.1'),
-        name(5, '1.0.30-beta.20260105.1'),
-        name(6, '1.0.30-beta.20260106.1'),
+        name(4, '1.0.30-nightly.20260104.1'),
+        name(5, '1.0.30-nightly.20260105.1'),
+        name(6, '1.0.30-nightly.20260106.1'),
         'notes.db'
       ].sort()
     )
   })
 })
 
-describe('return from a beta', () => {
+describe('return from a nightly build', () => {
   it('restores the newest backup this version can open and keeps the newer database', () => {
     addCharacter('stable')
     writeBackup('backups/auto-2026-01-01.db', '2026-01-01T00:00:00Z')
     writeBackup(
-      'backups/pre-beta/pre-beta-2026-01-02T00-00-00-000Z-v1.0.29.db',
+      'backups/pre-nightly/pre-nightly-2026-01-02T00-00-00-000Z-v1.0.29.db',
       '2026-01-02T00:00:00Z'
     )
-    // 베타가 남긴 자동 백업은 더 새 스키마라 이 앱이 열 수 없다
+    // 나이틀리가 남긴 자동 백업은 더 새 스키마라 이 앱이 열 수 없다
     writeBackup('backups/auto-2026-01-03.db', '2026-01-03T00:00:00Z', (database) =>
       database.pragma(`user_version = ${migrations.length + 1}`)
     )
-    addCharacter('beta')
+    addCharacter('nightly')
     becomeNewerDatabase()
 
     let error: unknown
@@ -342,8 +342,8 @@ describe('return from a beta', () => {
     expect(isNewerDatabaseError(error)).toBe(true)
 
     const backup = findDowngradeBackup()
-    expect(backup?.id).toBe('backups/pre-beta/pre-beta-2026-01-02T00-00-00-000Z-v1.0.29.db')
-    expect(backup?.kind).toBe('beta')
+    expect(backup?.id).toBe('backups/pre-nightly/pre-nightly-2026-01-02T00-00-00-000Z-v1.0.29.db')
+    expect(backup?.kind).toBe('nightly')
 
     restoreBackupBeforeOpening(backup!.id)
 
@@ -355,7 +355,7 @@ describe('return from a beta', () => {
     expect(schemaVersion(kept)).toBe(migrations.length + 1)
     const keptDatabase = new Database(kept, { readonly: true })
     try {
-      expect(characterNames(keptDatabase)).toEqual(['stable', 'beta'])
+      expect(characterNames(keptDatabase)).toEqual(['stable', 'nightly'])
     } finally {
       keptDatabase.close()
     }
@@ -365,7 +365,7 @@ describe('return from a beta', () => {
   })
 
   it('changes nothing when no backup can be opened', () => {
-    addCharacter('beta')
+    addCharacter('nightly')
     writeBackup('backups/auto-2026-01-03.db', '2026-01-03T00:00:00Z', (database) =>
       database.pragma(`user_version = ${migrations.length + 1}`)
     )

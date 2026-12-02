@@ -34,7 +34,7 @@ export type MigrationWorkerMessage =
 const NEWER_DATABASE = 'newer-database'
 
 /**
- * 더 새 버전 앱(예: 베타)이 올린 스키마를 이 앱이 열려 했다. 시작 단계(index.ts)는 이 오류일 때
+ * 더 새 버전 앱(예: 나이틀리)이 올린 스키마를 이 앱이 열려 했다. 시작 단계(index.ts)는 이 오류일 때
  * 그냥 종료하지 않고 이 앱이 열 수 있는 백업으로 되돌리기를 권한다
  */
 export class NewerDatabaseError extends Error {

@@ -118,7 +118,7 @@ function backupFiles(): BackupFile[] {
   for (const [folder, kind] of [
     ['pre-import', 'import'],
     ['pre-restore', 'restore'],
-    ['pre-beta', 'beta']
+    ['pre-nightly', 'nightly']
   ] as const) {
     const dir = join(backupDir, folder)
     for (const name of listNames(dir)) {
@@ -266,8 +266,8 @@ export function restoreRecoverableBackup(id: string): void {
 }
 
 /**
- * 더 새 버전 앱(예: 베타)이 올린 DB라 이 앱이 열 수 없을 때 되돌릴 백업 — 이 앱이 열 수 있고
- * 데이터가 있는 것 중 가장 최근 것. 베타로 업데이트하기 직전 백업(pre-beta)과, 베타가 처음 열며
+ * 더 새 버전 앱(예: 나이틀리)이 올린 DB라 이 앱이 열 수 없을 때 되돌릴 백업 — 이 앱이 열 수 있고
+ * 데이터가 있는 것 중 가장 최근 것. 나이틀리로 업데이트하기 직전 백업(pre-nightly)과, 나이틀리가 처음 열며
  * 마이그레이션 직전에 남긴 원본(upgrade-original·upgrade)이 여기 해당한다.
  * DB를 열지 않은 시작 단계에서 부른다
  */

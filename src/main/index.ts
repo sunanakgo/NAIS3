@@ -122,7 +122,7 @@ function createWindow(): void {
 }
 
 /**
- * 이 앱보다 새 버전(예: 베타)이 올린 DB를 만났을 때 이 앱이 열 수 있는 가장 최근 백업으로 되돌릴지 묻는다.
+ * 이 앱보다 새 버전(예: 나이틀리)이 올린 DB를 만났을 때 이 앱이 열 수 있는 가장 최근 백업으로 되돌릴지 묻는다.
  * 되돌렸으면 true — 호출한 쪽이 다시 시작한다. 고를 백업이 없거나 사용자가 종료를 고르면 false.
  * 되돌리기에 실패하면 오류를 알리고 false (지금 DB는 그대로다)
  */
@@ -236,7 +236,7 @@ const startup = app.whenReady().then(async () => {
     // 오류 창 뒤에 "끝나면 열립니다" 진행 창이 남지 않게 숨긴다. 닫으면 마지막 창이라
     // window-all-closed로 종료가 시작돼 오류 창이 바로 사라진다
     migrationProgress?.hide()
-    // 베타에서 정식으로 돌아오는 등 더 새 버전이 올린 DB — 열 수 있는 백업이 있으면 되돌리기를 권한다
+    // 나이틀리에서 정식으로 돌아오는 등 더 새 버전이 올린 DB — 열 수 있는 백업이 있으면 되돌리기를 권한다
     if (isNewerDatabaseError(e) && (await offerDowngradeRestore(workspaceLanguage, message))) {
       app.relaunch()
       app.exit(0)

@@ -1,12 +1,12 @@
 /**
  * App versions and update channels.
  *
- * Stable and beta builds are the same app with the same workspace. The update channel picks
- * which releases the updater offers: the stable channel reads the latest release, the beta
- * channel reads the one rolling beta release (.github/workflows/beta.yml).
+ * Stable and nightly builds are the same app with the same workspace. The update channel picks
+ * which releases the updater offers: the stable channel reads the latest release, the nightly
+ * channel reads the one rolling nightly release (.github/workflows/nightly.yml).
  */
 
-export type UpdateChannel = 'stable' | 'beta'
+export type UpdateChannel = 'stable' | 'nightly'
 
 /** Settings key for the chosen channel */
 export const UPDATE_CHANNEL_KEY = 'update_channel'
@@ -30,19 +30,19 @@ export function isPrereleaseVersion(version: string): boolean {
 }
 
 /**
- * The channel stored in settings, or the one the running build came from: a beta someone
- * installed by hand keeps following betas until they choose the stable channel.
+ * The channel stored in settings, or the one the running build came from: a nightly build
+ * someone installed by hand keeps following nightly builds until they choose the stable channel.
  */
 export function resolveUpdateChannel(stored: string | null, version: string): UpdateChannel {
-  if (stored === 'stable' || stored === 'beta') return stored
-  return isPrereleaseVersion(version) ? 'beta' : 'stable'
+  if (stored === 'stable' || stored === 'nightly') return stored
+  return isPrereleaseVersion(version) ? 'nightly' : 'stable'
 }
 
 /**
- * Whether the channel should offer `candidate` to an app running `current`. The beta channel
- * offers newer betas only. The stable channel offers newer stable releases, and to an app still
- * running a beta it offers any stable release, older ones included: that is how someone who
- * switched back to stable leaves the beta.
+ * Whether the channel should offer `candidate` to an app running `current`. The nightly
+ * channel offers newer nightly builds only. The stable channel offers newer stable releases, and
+ * to an app still running a nightly build it offers any stable release, older ones included:
+ * that is how someone who switched back to stable leaves the nightly channel.
  */
 export function channelOffers(
   channel: UpdateChannel,
@@ -50,7 +50,7 @@ export function channelOffers(
   current: string
 ): boolean {
   if (parseVersion(candidate) === null) return false
-  if (channel === 'beta') {
+  if (channel === 'nightly') {
     return isPrereleaseVersion(candidate) && isNewerVersion(candidate, current)
   }
   if (isPrereleaseVersion(candidate)) return false
@@ -67,7 +67,7 @@ export function compareVersions(a: string, b: string): number {
   for (let i = 0; i < 3; i++) {
     if (pa.core[i] !== pb.core[i]) return pa.core[i] - pb.core[i]
   }
-  // A release outranks its own prereleases: 1.0.30 > 1.0.30-beta.1
+  // A release outranks its own prereleases: 1.0.30 > 1.0.30-nightly.1
   if (!pa.pre.length || !pb.pre.length) return pb.pre.length - pa.pre.length
   for (let i = 0; i < Math.max(pa.pre.length, pb.pre.length); i++) {
     const x = pa.pre[i]
@@ -101,14 +101,15 @@ export interface GithubRelease {
 }
 
 /**
- * The tag of the one beta release. The beta workflow (.github/workflows/beta.yml) moves it to
- * each new build and replaces the release's files, so betas read their updates from it.
+ * The tag of the one nightly release. The nightly workflow (.github/workflows/nightly.yml) moves
+ * it to each new build and replaces the release's files, so nightly builds read their updates
+ * from it.
  */
-export const BETA_TAG = 'beta'
+export const NIGHTLY_TAG = 'nightly'
 
 /**
  * The release a Mac app should update to on `channel`, or null (see channelOffers).
- * A versioned tag gives the release's version; the beta release's tag (BETA_TAG) does not,
+ * A versioned tag gives the release's version; the nightly release's tag (NIGHTLY_TAG) does not,
  * so its ZIP name (nais3-<version>-<arch>-mac.zip) does.
  */
 export function pickMacUpdate(
@@ -122,7 +123,7 @@ export function pickMacUpdate(
     if (release.draft) continue
     const tagVersion = String(release.tag_name ?? '').replace(/^v/, '')
     const tagged = parseVersion(tagVersion) !== null
-    // 아키텍처에 맞는 mac zip (예: nais3-1.0.1-arm64-mac.zip). While the beta release is being
+    // 아키텍처에 맞는 mac zip (예: nais3-1.0.1-arm64-mac.zip). While the nightly release is being
     // replaced it holds two builds' ZIPs; the newer one wins.
     for (const asset of release.assets ?? []) {
       if (!asset.name.endsWith(`${arch}-mac.zip`)) continue
@@ -137,7 +138,7 @@ export function pickMacUpdate(
   return best
 }
 
-/** `owner/repo` from electron-builder's app-update.yml, which a beta build points at the repository that built it. */
+/** `owner/repo` from electron-builder's app-update.yml, which a nightly build points at the repository that built it. */
 export function repoFromUpdateConfig(yaml: string): string | null {
   const field = (key: string): string | undefined =>
     new RegExp(`^${key}:\\s*['"]?([A-Za-z0-9._-]+)['"]?\\s*$`, 'm').exec(yaml)?.[1]

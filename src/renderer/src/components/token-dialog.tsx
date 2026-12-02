@@ -1214,7 +1214,7 @@ function AboutSection(): React.JSX.Element {
 }
 
 /**
- * 정식·베타 업데이트 채널. 베타로 바꿀 때만 확인한다 — 베타는 받기 전에 DB를 백업하고,
+ * 정식·나이틀리 업데이트 채널. 나이틀리로 바꿀 때만 확인한다 — 나이틀리는 받기 전에 DB를 백업하고,
  * 정식으로 돌아와 DB를 열 수 없으면 그 백업으로 되돌리기를 권한다 (main/updater.ts, main/index.ts)
  */
 function UpdateChannelRow(): React.JSX.Element {
@@ -1226,12 +1226,12 @@ function UpdateChannelRow(): React.JSX.Element {
   }, [])
 
   const change = async (value: string): Promise<void> => {
-    const next: UpdateChannel = value === 'beta' ? 'beta' : 'stable'
+    const next: UpdateChannel = value === 'nightly' ? 'nightly' : 'stable'
     if (next === channel) return
-    if (next === 'beta') {
-      const ok = await askConfirm(t('ui.updateChannelBetaConfirmTitle'), {
-        message: t('ui.updateChannelBetaConfirmMessage'),
-        confirmLabel: t('ui.updateChannelBeta')
+    if (next === 'nightly') {
+      const ok = await askConfirm(t('ui.updateChannelNightlyConfirmTitle'), {
+        message: t('ui.updateChannelNightlyConfirmMessage'),
+        confirmLabel: t('ui.updateChannelNightly')
       })
       if (!ok) return
     }
@@ -1248,7 +1248,7 @@ function UpdateChannelRow(): React.JSX.Element {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="stable">{t('ui.updateChannelStable')}</SelectItem>
-            <SelectItem value="beta">{t('ui.updateChannelBeta')}</SelectItem>
+            <SelectItem value="nightly">{t('ui.updateChannelNightly')}</SelectItem>
           </SelectContent>
         </Select>
       </Row>

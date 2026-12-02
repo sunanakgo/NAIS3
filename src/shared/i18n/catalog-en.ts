@@ -47,7 +47,7 @@ export const EN = {
   'ui.recoveryKindImport': 'Before import',
   'ui.recoveryKindRestore': 'Before restore',
   'ui.recoveryKindAuto': 'Automatic backup',
-  'ui.recoveryKindBeta': 'Before beta update',
+  'ui.recoveryKindNightly': 'Before nightly update',
   'ui.recoveryNoticeTitle': 'Found a backup with your earlier data',
   'ui.recoveryNoticeBody':
     'Your workspace is empty, but a backup NAIS3 made on {0} ({1}) still has data. You can restore it.',
@@ -344,13 +344,13 @@ export const EN = {
   'ui.youReOnTheLatestVersion': "You're on the latest version",
   'ui.updateChannel': 'Update channel',
   'ui.updateChannelHint':
-    'Beta builds are published daily. Your data is backed up before each beta update, and you can restore that backup if the stable version cannot open your data afterwards.',
+    'Nightly builds are published daily. Your data is backed up before each nightly update, and you can restore that backup if the stable version cannot open your data afterwards.',
   'ui.updateChannelStable': 'Stable',
-  'ui.updateChannelBeta': 'Beta',
-  'ui.updateChannelBetaConfirmTitle': 'Receive beta updates?',
-  'ui.updateChannelBetaConfirmMessage':
-    'Beta builds contain changes that are still being tested and may be unstable. The database is backed up before every beta update. If the stable version cannot open data the beta changed, NAIS3 offers to restore that backup; settings and history changed since the backup are left out, and the state just before restoring is kept separately.',
-  'ui.betaUpdateBackupFailedValue':
+  'ui.updateChannelNightly': 'Nightly',
+  'ui.updateChannelNightlyConfirmTitle': 'Receive nightly updates?',
+  'ui.updateChannelNightlyConfirmMessage':
+    'Nightly builds contain changes that are still being tested and may be unstable. The database is backed up before every nightly update. If the stable version cannot open data the nightly build changed, NAIS3 offers to restore that backup; settings and history changed since the backup are left out, and the state just before restoring is kept separately.',
+  'ui.nightlyUpdateBackupFailedValue':
     'The update was not downloaded because your data could not be backed up first ({0})',
   'ui.generateGenerateScenes': 'Generate / Generate scenes',
   'ui.togglePromptPanel': 'Toggle prompt panel',
@@ -898,7 +898,7 @@ export const EN = {
   'ui.declutter.85446fc': 'Declutter+',
   'ui.nais3DatabaseError': 'NAIS3 Database Error',
   'ui.downgradeRestoreMessage':
-    'This version cannot open your database because a newer version, such as a beta, has changed it. Restore the most recent backup this version can open?',
+    'This version cannot open your database because a newer version, such as a nightly build, has changed it. Restore the most recent backup this version can open?',
   'ui.downgradeRestoreDetailValue':
     'Backup from {0} (DB v{1})\nThe current database is not deleted; it is kept in backups/pre-restore.',
   'ui.downgradeRestoreButton': 'Restore backup',

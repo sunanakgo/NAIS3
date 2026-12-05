@@ -210,7 +210,9 @@ export function createGatewayRouter(host: GatewayHost): GatewayRouter {
           : {}),
         transparentBackground: request.transparentBackground,
         vibes: preparedVibes.options,
-        characterReferences
+        characterReferences,
+        // The image format setting, as the desktop app sends it (src/main/index.ts)
+        imageFormat: body.imageFormat === 'webp' ? 'webp' : 'png'
       }
       const payload = buildGenerateImagePayload(request, buildOptions)
       const sentPayload = JSON.stringify(payload)

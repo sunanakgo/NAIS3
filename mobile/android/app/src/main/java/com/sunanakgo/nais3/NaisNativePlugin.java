@@ -71,6 +71,7 @@ public class NaisNativePlugin extends Plugin {
     /**
      * Saves base64 data as a new file: images in Pictures/NAIS3, anything else in
      * Download/NAIS3. A name that is taken gets a numbered variant; nothing is overwritten.
+     * Resolves the file's uri and where it ended up, as a file manager shows it.
      */
     @PluginMethod
     public void saveFile(PluginCall call) {
@@ -86,6 +87,7 @@ public class NaisNativePlugin extends Plugin {
             Uri uri = write(safeName(name), mime, bytes);
             JSObject result = new JSObject();
             result.put("uri", uri.toString());
+            result.put("path", shownPath(uri));
             call.resolve(result);
         } catch (IllegalArgumentException | IOException | SecurityException e) {
             call.reject("Could not save " + name, e);
@@ -296,6 +298,25 @@ public class NaisNativePlugin extends Plugin {
         values.put(MediaStore.MediaColumns.IS_PENDING, 0);
         resolver.update(uri, values, null, null);
         return uri;
+    }
+
+    /**
+     * Where a file saveFile wrote is, as a file manager shows it: Download/NAIS3/name for a
+     * media store entry (with the name the media store gave it), the full path for a file
+     */
+    private String shownPath(Uri uri) {
+        if ("file".equals(uri.getScheme()) && uri.getPath() != null) return uri.getPath();
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return uri.toString();
+        String[] projection = { MediaStore.MediaColumns.RELATIVE_PATH, MediaStore.MediaColumns.DISPLAY_NAME };
+        try (Cursor cursor = getContext().getContentResolver().query(uri, projection, null, null, null)) {
+            if (cursor == null || !cursor.moveToFirst()) return uri.toString();
+            String folder = cursor.getString(0);
+            String name = cursor.getString(1);
+            if (folder == null || name == null) return uri.toString();
+            return folder.endsWith("/") ? folder + name : folder + "/" + name;
+        } catch (RuntimeException e) {
+            return uri.toString();
+        }
     }
 
     /**

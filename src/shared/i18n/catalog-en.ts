@@ -80,6 +80,7 @@ export const EN = {
   'ui.backupExportError': 'Export error: {0}',
   'ui.backupMissingSourcesSkipped': ' ({0} images with missing source files skipped)',
   'ui.naisArchiveExported': '.nais export complete{0}',
+  'ui.backupSavedTo': 'Backup saved to {0}',
   'ui.legacyJsonExported': 'Legacy JSON export complete',
   'ui.exportNaisArchive': 'Export .nais',
   'ui.legacyJson': 'Legacy JSON',

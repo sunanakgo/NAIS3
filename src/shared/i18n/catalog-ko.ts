@@ -77,6 +77,7 @@ export const KO = {
   'ui.backupExportError': '내보내기 오류: {0}',
   'ui.backupMissingSourcesSkipped': ' (원본 파일이 없는 이미지 {0}개 제외)',
   'ui.naisArchiveExported': '.nais 내보내기 완료{0}',
+  'ui.backupSavedTo': '백업 저장 완료: {0}',
   'ui.legacyJsonExported': '레거시 JSON 내보내기 완료',
   'ui.exportNaisArchive': '.nais 내보내기',
   'ui.legacyJson': '레거시 JSON',

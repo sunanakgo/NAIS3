@@ -808,7 +808,8 @@ export interface IpcInvokeMap {
   /** 전체 데이터 .nais 내보내기 (저장 다이얼로그) */
   'backup:export': {
     req: void
-    res: { saved: boolean; skippedFiles?: number; error?: string }
+    /** path: 앱이 위치를 정해 저장했을 때(Android) 파일 관리자에 보이는 그 파일의 위치 */
+    res: { saved: boolean; skippedFiles?: number; error?: string; path?: string }
   }
   /** 이전 NAIS3 버전에서 읽을 수 있는 JSON 내보내기 */
   'backup:exportLegacy': {

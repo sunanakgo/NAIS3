@@ -77,6 +77,7 @@ export const ZH_CN = {
   'ui.backupExportError': '导出错误：{0}',
   'ui.backupMissingSourcesSkipped': '（已跳过 {0} 张原文件缺失的图片）',
   'ui.naisArchiveExported': '.nais 导出完成{0}',
+  'ui.backupSavedTo': '备份已保存到 {0}',
   'ui.legacyJsonExported': '旧版 JSON 导出完成',
   'ui.exportNaisArchive': '导出 .nais',
   'ui.legacyJson': '旧版 JSON',

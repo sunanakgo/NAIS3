@@ -156,17 +156,33 @@ async function fileBase64(file: Blob): Promise<string> {
   return url.slice(url.indexOf(',') + 1)
 }
 
-async function download(base64: string, name: string, mime = 'image/png'): Promise<void> {
+/**
+ * Saves a file for the person: the browser's download, or a new file in the Android app.
+ * Returns where the Android app saved it, as a file manager shows it; undefined for a browser
+ * download, whose place the browser decides.
+ */
+async function download(
+  base64: string,
+  name: string,
+  mime = 'image/png'
+): Promise<string | undefined> {
   // An Android WebView ignores download links; the app saves through MediaStore instead
   if (import.meta.env.MODE === 'android') {
     const { saveFile } = await import('./android/native')
-    await saveFile(base64, name, mime)
-    return
+    return saveFile(base64, name, mime)
   }
   const anchor = document.createElement('a')
   anchor.href = `data:${mime};base64,${base64}`
   anchor.download = name
   anchor.click()
+  return undefined
+}
+
+/** YYYY-MM-DD in local time, as the desktop app stamps its backups */
+function localDateStamp(date = new Date()): string {
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${date.getFullYear()}-${month}-${day}`
 }
 
 function webPath(base64: string): string {
@@ -1198,12 +1214,15 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
     return undefined
   if (channel === 'backup:export') {
     const state = await readBrowserState()
-    await download(
+    const path = await download(
       btoa(unescape(encodeURIComponent(JSON.stringify(exportBrowserWorkspace(state), null, 2)))),
-      'nais3-web-backup.json',
+      // The Android app keeps every backup in one folder: date them as the desktop app does
+      import.meta.env.MODE === 'android'
+        ? `NAIS3-backup-${localDateStamp()}.json`
+        : 'nais3-web-backup.json',
       'application/json'
     )
-    return { saved: true }
+    return path ? { saved: true, path } : { saved: true }
   }
   if (channel === 'backup:import') {
     const file = (await pickFiles('.json,application/json'))[0]

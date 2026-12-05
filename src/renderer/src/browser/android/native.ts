@@ -7,8 +7,15 @@ import { useLayoutStore } from '../../stores/layout-store'
  * Native pieces of the Android app (mobile/android/.../NaisNativePlugin.java).
  */
 interface NaisNativePlugin {
-  /** Saves to Pictures/NAIS3 (images) or Download/NAIS3 (other files) */
-  saveFile(options: { data: string; name: string; mime: string }): Promise<{ uri: string }>
+  /**
+   * Saves to Pictures/NAIS3 (images) or Download/NAIS3 (other files); path is where the file
+   * ended up, as a file manager shows it
+   */
+  saveFile(options: {
+    data: string
+    name: string
+    mime: string
+  }): Promise<{ uri: string; path: string }>
   /**
    * Saves an image under Pictures/(folder) ("gallery") or the app's own files ("app"), named
    * as the desktop app names it, with a 640px WebP thumbnail in the app's files
@@ -32,8 +39,10 @@ interface NaisNativePlugin {
 
 export const NaisNative = registerPlugin<NaisNativePlugin>('NaisNative')
 
-export async function saveFile(base64: string, name: string, mime: string): Promise<void> {
-  await NaisNative.saveFile({ data: base64, name, mime })
+/** Saves a new file and returns where it ended up, as a file manager shows it */
+export async function saveFile(base64: string, name: string, mime: string): Promise<string> {
+  const { path } = await NaisNative.saveFile({ data: base64, name, mime })
+  return path
 }
 
 /** Status and navigation bar icons follow the app's theme, not the system's */

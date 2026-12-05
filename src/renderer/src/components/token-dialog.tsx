@@ -700,6 +700,11 @@ function BackupButtons(): React.JSX.Element {
       return
     }
     if (!result.saved) return
+    // The Android app picks the folder itself: say where the file went, long enough to read
+    if (result.path) {
+      toast(t('ui.backupSavedTo', result.path), 'success', 6000)
+      return
+    }
     const skipped = result.skippedFiles
       ? t('ui.backupMissingSourcesSkipped', result.skippedFiles)
       : ''

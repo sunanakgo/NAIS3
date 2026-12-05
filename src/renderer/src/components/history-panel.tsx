@@ -53,7 +53,14 @@ export function HistoryPanel(): React.JSX.Element {
   const setCompactPane = useLayoutStore((s) => s.setCompactPane)
 
   const deleteOne = async (id: number, filePath: string): Promise<void> => {
-    await window.nais.invoke('images:delete', { id })
+    try {
+      await window.nais.invoke('images:delete', { id })
+    } catch (error) {
+      // A declined trash prompt (Android) keeps the image without a message
+      if (!(error instanceof Error && error.name === 'AbortError'))
+        toast(error instanceof Error ? error.message : String(error), 'error')
+      return
+    }
     if (viewingFilePath === filePath) view(null)
     void refreshHistory()
   }

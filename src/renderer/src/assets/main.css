@@ -6,6 +6,15 @@
 @custom-variant short (@media (max-height: 820px));
 @custom-variant shorter (@media (max-height: 720px));
 
+/* 안드로이드 앱은 상태 바·내비게이션 바 뒤까지 그린다 (viewport-fit=cover). Capacitor SystemBars가
+   넣어 주는 변수를 먼저 쓴다 — 오래된 WebView는 env() 값이 0으로 나온다 */
+@utility safe-area {
+  padding-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  padding-right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
+  padding-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  padding-left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+}
+
 @font-face {
   font-family: 'Pretendard Variable';
   src: url('./fonts/PretendardVariable.woff2') format('woff2-variations');

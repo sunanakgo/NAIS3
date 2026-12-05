@@ -249,113 +249,126 @@ export function LibraryMode(): React.JSX.Element {
       }}
       onDrop={(e) => void onDrop(e)}
     >
-      {/* 툴바 */}
-      <div className="flex items-center gap-1.5 border-b border-line px-3 py-2">
-        {currentStack ? (
-          <>
-            <Button size="sm" variant="ghost" className="gap-1" onClick={() => openStack(null)}>
-              <ArrowLeft size={15} /> {t('ui.library')}
-            </Button>
-            <span className="text-[13.5px] font-semibold">{currentStack.name}</span>
-            <button
-              className="grid size-6 place-items-center rounded text-faint transition-colors hover:text-ink"
-              title={t('ui.renameStack')}
-              aria-label={t('ui.renameStack')}
-              onClick={async () => {
-                const name = await askText(t('ui.stackName'), currentStack.name)
-                if (name) void renameStack(currentStack.id, name)
-              }}
-            >
-              <Pencil size={12} />
-            </button>
-          </>
-        ) : (
-          <>
-            <Library size={15} className="text-accent-ink" />
-            <span className="text-[13.5px] font-semibold">{t('ui.library')}</span>
-          </>
-        )}
-        {/* 필터 중의 일치 수는 그리드 우하단에 뜬다 */}
-        {!filtered && <span className="font-mono text-[11px] text-faint">{total}</span>}
-        <div className="flex-1" />
-
-        <ImageSearchPill
-          open={searchOpen}
-          filter={filter}
-          panelId={searchPanelId}
-          buttonRef={searchPillRef}
-          onToggle={() => setSearchOpen((v) => !v)}
-          className="mr-1"
-        />
-
-        {/* 카드 비율: 세로/가로/정사각 (씬 모드와 동일 순환) */}
-        <IconBtn
-          icon={
-            cardOrientation === 'portrait' ? (
-              <RectangleVertical size={16} />
-            ) : cardOrientation === 'landscape' ? (
-              <RectangleHorizontal size={16} />
-            ) : (
-              <Square size={16} />
-            )
-          }
-          tip={
-            cardOrientation === 'portrait'
-              ? t('ui.portraitCardsClickLandscape')
-              : cardOrientation === 'landscape'
-                ? t('ui.landscapeCardsClickSquare')
-                : t('ui.squareCardsClickPortrait')
-          }
-          onClick={() =>
-            setCardOrientation(
-              cardOrientation === 'portrait'
-                ? 'landscape'
-                : cardOrientation === 'landscape'
-                  ? 'square'
-                  : 'portrait'
-            )
-          }
-        />
-        {/* 열 수 (2~5) */}
-        <div
-          role="group"
-          aria-label={t('ui.cardColumns')}
-          className="flex items-center gap-0.5 rounded-md bg-surface-2 p-0.5"
-        >
-          {[2, 3, 4, 5].map((n) => (
-            <button
-              key={n}
-              onClick={() => setColumns(n)}
-              aria-label={t('ui.columnCount', n)}
-              aria-pressed={columns === n}
-              className={cn(
-                'grid size-6 place-items-center rounded text-[11.5px] font-medium transition-colors',
-                columns === n ? 'bg-paper text-ink shadow-sm' : 'text-faint hover:text-ink'
-              )}
-            >
-              {n}
-            </button>
-          ))}
+      {/* 툴바 — 제목 묶음과 버튼 묶음. 한 줄에 다 안 들어가면(휴대폰) 버튼 묶음이 통째로 다음 줄
+          오른쪽으로 내려가고, 제목은 글자 단위로 꺾이지 않는다 */}
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2 border-b border-line px-3 py-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          {currentStack ? (
+            <>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="shrink-0 gap-1 whitespace-nowrap"
+                onClick={() => openStack(null)}
+              >
+                <ArrowLeft size={15} /> {t('ui.library')}
+              </Button>
+              <span className="min-w-0 truncate text-[13.5px] font-semibold">
+                {currentStack.name}
+              </span>
+              <button
+                className="grid size-6 shrink-0 place-items-center rounded text-faint transition-colors hover:text-ink"
+                title={t('ui.renameStack')}
+                aria-label={t('ui.renameStack')}
+                onClick={async () => {
+                  const name = await askText(t('ui.stackName'), currentStack.name)
+                  if (name) void renameStack(currentStack.id, name)
+                }}
+              >
+                <Pencil size={12} />
+              </button>
+            </>
+          ) : (
+            <>
+              <Library size={15} className="shrink-0 text-accent-ink" />
+              <span className="whitespace-nowrap text-[13.5px] font-semibold">
+                {t('ui.library')}
+              </span>
+            </>
+          )}
+          {/* 필터 중의 일치 수는 그리드 우하단에 뜬다 */}
+          {!filtered && <span className="font-mono text-[11px] text-faint">{total}</span>}
         </div>
-        {/* 스택 안에서는 스택 전체를 "스택이름_001…"로 내보내기 (파일명 충돌 방지) */}
-        {currentStack && (
-          <IconBtn
-            icon={<FileDown size={16} />}
-            tip={t('ui.exportEntireStackValue001', currentStack.name)}
-            onClick={() => void exportStack(currentStack)}
+
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          <ImageSearchPill
+            open={searchOpen}
+            filter={filter}
+            panelId={searchPanelId}
+            buttonRef={searchPillRef}
+            onToggle={() => setSearchOpen((v) => !v)}
+            className="mr-1"
           />
-        )}
-        <IconBtn
-          icon={<CheckSquare size={16} />}
-          tip={t('ui.editModeMultiSelect')}
-          active={editMode}
-          onClick={() => setEditMode(!editMode)}
-        />
-        <IconBtn
-          icon={<Upload size={16} />}
-          tip={t('ui.addImages')}
-          onClick={() => void importDialog()}
-        />
+
+          {/* 카드 비율: 세로/가로/정사각 (씬 모드와 동일 순환) */}
+          <IconBtn
+            icon={
+              cardOrientation === 'portrait' ? (
+                <RectangleVertical size={16} />
+              ) : cardOrientation === 'landscape' ? (
+                <RectangleHorizontal size={16} />
+              ) : (
+                <Square size={16} />
+              )
+            }
+            tip={
+              cardOrientation === 'portrait'
+                ? t('ui.portraitCardsClickLandscape')
+                : cardOrientation === 'landscape'
+                  ? t('ui.landscapeCardsClickSquare')
+                  : t('ui.squareCardsClickPortrait')
+            }
+            onClick={() =>
+              setCardOrientation(
+                cardOrientation === 'portrait'
+                  ? 'landscape'
+                  : cardOrientation === 'landscape'
+                    ? 'square'
+                    : 'portrait'
+              )
+            }
+          />
+          {/* 열 수 (2~5) */}
+          <div
+            role="group"
+            aria-label={t('ui.cardColumns')}
+            className="flex items-center gap-0.5 rounded-md bg-surface-2 p-0.5"
+          >
+            {[2, 3, 4, 5].map((n) => (
+              <button
+                key={n}
+                onClick={() => setColumns(n)}
+                aria-label={t('ui.columnCount', n)}
+                aria-pressed={columns === n}
+                className={cn(
+                  'grid size-6 place-items-center rounded text-[11.5px] font-medium transition-colors',
+                  columns === n ? 'bg-paper text-ink shadow-sm' : 'text-faint hover:text-ink'
+                )}
+              >
+                {n}
+              </button>
+            ))}
+          </div>
+          {/* 스택 안에서는 스택 전체를 "스택이름_001…"로 내보내기 (파일명 충돌 방지) */}
+          {currentStack && (
+            <IconBtn
+              icon={<FileDown size={16} />}
+              tip={t('ui.exportEntireStackValue001', currentStack.name)}
+              onClick={() => void exportStack(currentStack)}
+            />
+          )}
+          <IconBtn
+            icon={<CheckSquare size={16} />}
+            tip={t('ui.editModeMultiSelect')}
+            active={editMode}
+            onClick={() => setEditMode(!editMode)}
+          />
+          <IconBtn
+            icon={<Upload size={16} />}
+            tip={t('ui.addImages')}
+            onClick={() => void importDialog()}
+          />
+        </div>
       </div>
 
       {/* 그리드 — 검색 패널과 결과 수는 그 위에 떠 있다 */}

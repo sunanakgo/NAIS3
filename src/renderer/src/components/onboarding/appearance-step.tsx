@@ -1,6 +1,7 @@
 import type { MessageId } from '@shared/i18n'
 import { mixHex } from '../../lib/color'
 import { useT } from '../../lib/i18n'
+import { useCompactLayout } from '../../lib/platform'
 import {
   getThemePreset,
   THEME_PRESETS,
@@ -33,7 +34,9 @@ function resolvedMode(theme: Theme): ThemeMode {
 
 /**
  * 모드 미리보기를 하나의 그림으로. system은 같은 그림의 왼쪽 절반을 라이트,
- * 오른쪽 절반을 다크 색으로 칠한다 (다크 그림을 겹쳐 오른쪽 절반만 보이게 자름).
+ * 오른쪽 절반을 다크 색으로 칠한다 (두 그림을 겹쳐 각자 제 절반만 보이게 자름).
+ * 라이트 그림을 통째로 깔아 두면 둥근 모서리를 매끄럽게 깎는 가장자리 픽셀로 아래의 밝은 바탕이
+ * 비쳐, 다크 쪽 테두리에 흰 실선이 생긴다
  */
 function ModeSplit({
   mode,
@@ -45,7 +48,9 @@ function ModeSplit({
   if (mode !== 'system') return <>{children(mode)}</>
   return (
     <div className="relative h-full">
-      {children('light')}
+      <div className="h-full" style={{ clipPath: 'inset(0 50% 0 0)' }}>
+        {children('light')}
+      </div>
       <div className="absolute inset-0" style={{ clipPath: 'inset(0 0 0 50%)' }}>
         {children('dark')}
       </div>
@@ -53,12 +58,58 @@ function ModeSplit({
   )
 }
 
-/** 앱 창 미니어처 — 현재 테마와 무관하게 선택한 팔레트 색으로 그린다 */
-function LookPane({ presetId, mode }: { presetId: string; mode: ThemeMode }): React.JSX.Element {
+/**
+ * 앱 화면 미니어처 — 현재 테마와 무관하게 선택한 팔레트 색으로 그린다. 넓은 화면은 옆 패널이 있는 창,
+ * 휴대폰은 그 휴대폰 화면 모양
+ */
+function LookPane({
+  presetId,
+  mode,
+  phone
+}: {
+  presetId: string
+  mode: ThemeMode
+  phone: boolean
+}): React.JSX.Element {
   const palette = paletteFor(presetId, mode)
   if (!palette) return <div className="h-full" />
   const panel = mixHex(palette.neutral, palette.ink, 0.07)
   const bar = mixHex(palette.neutral, palette.ink, 0.22)
+  if (phone) {
+    return (
+      <div className="flex h-full flex-col gap-1.5 p-2" style={{ background: palette.neutral }}>
+        {/* 위: 페이지 탭 알약과 설정 단추 */}
+        <div className="flex items-center justify-between">
+          <div
+            className="flex h-3.5 w-3/5 items-center rounded-full px-0.5"
+            style={{ background: panel }}
+          >
+            <div className="size-2.5 rounded-full" style={{ background: bar }} />
+          </div>
+          <div className="size-2.5 rounded-full" style={{ background: bar }} />
+        </div>
+        {/* 프롬프트 칸과 생성 버튼, 그리고 칸 탭 — 앱처럼 눕히면 탭이 오른쪽 세로 막대로 */}
+        <div className="flex min-h-0 flex-1 flex-col gap-1.5 landscape:flex-row">
+          <div
+            className="flex flex-1 flex-col gap-1.5 rounded-md p-1.5"
+            style={{ background: panel }}
+          >
+            <div className="h-1.5 w-3/4 rounded-full" style={{ background: bar }} />
+            <div className="h-1.5 w-1/2 rounded-full" style={{ background: bar }} />
+            <div className="mt-auto h-3 rounded-sm" style={{ background: palette.primary }} />
+          </div>
+          <div
+            className="flex h-4 shrink-0 gap-0.5 rounded-md p-0.5 landscape:h-auto landscape:w-4 landscape:flex-col"
+            style={{ background: panel }}
+          >
+            <div className="flex-1 rounded-sm" style={{ background: bar }} />
+            <div className="flex-1" />
+            <div className="flex-1" />
+          </div>
+        </div>
+      </div>
+    )
+  }
   return (
     <div className="flex h-full gap-2 p-2.5" style={{ background: palette.neutral }}>
       <div className="flex w-1/3 flex-col gap-1.5 rounded-md p-2" style={{ background: panel }}>
@@ -109,6 +160,7 @@ export function AppearanceStep(): React.JSX.Element {
   const presetId = useThemeStore((s) => s.presetId)
   const setPreset = useThemeStore((s) => s.setPreset)
   const mode = resolvedMode(theme)
+  const phone = useCompactLayout()
   return (
     <>
       <SectionLabel>{t('ui.colorMode')}</SectionLabel>
@@ -122,9 +174,14 @@ export function AppearanceStep(): React.JSX.Element {
         {(look, selected) => (
           <>
             <div className={choiceFrame(selected)}>
-              <div className="h-[108px] overflow-hidden rounded-xl shorter:h-[84px]">
+              <div
+                className={cn(
+                  'overflow-hidden rounded-xl',
+                  phone ? 'h-[156px] shorter:h-[112px]' : 'h-[108px] shorter:h-[84px]'
+                )}
+              >
                 <ModeSplit mode={look}>
-                  {(m) => <LookPane presetId={presetId} mode={m} />}
+                  {(m) => <LookPane presetId={presetId} mode={m} phone={phone} />}
                 </ModeSplit>
               </div>
             </div>
@@ -138,10 +195,10 @@ export function AppearanceStep(): React.JSX.Element {
           'mt-8 flex w-full items-center justify-between gap-4 px-5 py-4 shorter:mt-5 shorter:py-3'
         )}
       >
-        <span className="text-[15px] text-ink">{t('ui.themePreset')}</span>
+        <span className="shrink-0 text-[15px] text-ink">{t('ui.themePreset')}</span>
         <Select value={presetId} onValueChange={setPreset}>
           <SelectTrigger
-            className="h-10 w-64 text-[14px] [--dot-ring:var(--paper)]"
+            className="h-10 w-64 min-w-0 text-[14px] [--dot-ring:var(--paper)]"
             aria-label={t('ui.themePreset')}
           >
             <SelectValue />

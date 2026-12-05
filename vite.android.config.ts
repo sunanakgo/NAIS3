@@ -41,8 +41,12 @@ function androidPage(): Plugin {
       )
       if (next === html)
         throw new Error('index.html has no Content-Security-Policy meta to replace')
-      // native.ts widens this on tablets; start at the desktop window's minimum width
-      return next.replace('<title>', '<meta name="viewport" content="width=1080" />\n    <title>')
+      // Lay out at the screen's width (phones get the compact layout, lib/platform.ts) and draw
+      // behind the system bars; App pads the root by the safe area
+      return next.replace(
+        '<title>',
+        '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />\n    <title>'
+      )
     }
   }
 }

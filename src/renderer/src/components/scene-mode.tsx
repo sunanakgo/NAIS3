@@ -409,9 +409,9 @@ function SceneGrid(): React.JSX.Element {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-line bg-surface">
-      {/* 툴바 — 한 행: 프리셋 드롭다운 + 아이콘(툴팁) */}
-      <div className="flex items-center gap-1 border-b border-line px-2 py-1.5">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col rounded-xl border border-line bg-surface">
+      {/* 툴바 — 한 행: 프리셋 드롭다운 + 아이콘(툴팁). 좁으면(휴대폰) 여러 줄로 접힌다 */}
+      <div className="flex flex-wrap items-center gap-1 border-b border-line px-2 py-1.5">
         <PresetDropdown />
         <CastSelector />
         <div className="mx-1 h-5 w-px bg-line" />

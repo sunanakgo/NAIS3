@@ -1,7 +1,6 @@
 package com.sunanakgo.nais3;
 
 import android.os.Bundle;
-import android.webkit.WebSettings;
 import android.webkit.WebView;
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
@@ -24,11 +23,6 @@ public class MainActivity extends BridgeActivity {
         // No bridge when the device has no usable WebView; Capacitor shows its own message
         if (bridge == null) return;
         WebView webView = bridge.getWebView();
-
-        // Lay out at the page's viewport width (the desktop layout) and fit it to the screen
-        WebSettings settings = webView.getSettings();
-        settings.setUseWideViewPort(true);
-        settings.setLoadWithOverviewMode(true);
 
         // Back closes what is open in the page; when nothing is, the page sends the app back
         getOnBackPressedDispatcher().addCallback(

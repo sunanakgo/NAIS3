@@ -1,4 +1,7 @@
-import { registerPlugin } from '@capacitor/core'
+import { registerPlugin, SystemBars, SystemBarsStyle } from '@capacitor/core'
+import { goBack } from '../../lib/nav-history'
+import { isCompact } from '../../lib/platform'
+import { useLayoutStore } from '../../stores/layout-store'
 
 /**
  * Native pieces of the Android app (mobile/android/.../NaisNativePlugin.java).
@@ -16,20 +19,27 @@ export async function saveFile(base64: string, name: string, mime: string): Prom
   await NaisNative.saveFile({ data: base64, name, mime })
 }
 
-/** The desktop window's minimum width; narrower screens get this layout scaled to fit */
-const MIN_LAYOUT_WIDTH = 1080
+/** Status and navigation bar icons follow the app's theme, not the system's */
+function syncSystemBars(): void {
+  const dark = document.documentElement.dataset.theme === 'dark'
+  void SystemBars.setStyle({ style: dark ? SystemBarsStyle.Dark : SystemBarsStyle.Light }).catch(
+    () => {}
+  )
+}
 
-function fitViewport(): void {
-  let meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]')
-  if (!meta) {
-    meta = document.createElement('meta')
-    meta.name = 'viewport'
-    document.head.append(meta)
+/**
+ * What back does when nothing on the page took the Escape: on a phone, show the image pane
+ * first, then step back through the pages. With nowhere left to go, the app goes to the
+ * background as it would from a home screen.
+ */
+function stepBack(): void {
+  const layout = useLayoutStore.getState()
+  if (isCompact() && !layout.onboardingOpen && layout.compactPane !== 'view') {
+    layout.setCompactPane('view')
+    return
   }
-  meta.content =
-    window.screen.width >= MIN_LAYOUT_WIDTH
-      ? 'width=device-width, initial-scale=1'
-      : `width=${MIN_LAYOUT_WIDTH}`
+  if (!layout.onboardingOpen && goBack()) return
+  void NaisNative.moveToBack().catch(() => {})
 }
 
 /** How long the back button waits for Escape to change the page before leaving */
@@ -37,7 +47,7 @@ const BACK_SETTLE_MS = 250
 
 /**
  * The back button sends Escape, which closes the dialog, menu or view on top as it does
- * on desktop. When nothing on the page reacts, the app goes to the background.
+ * on desktop. When nothing on the page reacts, it steps back (stepBack).
  * MainActivity calls this and moves the task back itself if it is missing.
  */
 function handleBack(): boolean {
@@ -57,7 +67,7 @@ function handleBack(): boolean {
   )
   window.setTimeout(() => {
     observer.disconnect()
-    if (!changed) void NaisNative.moveToBack().catch(() => {})
+    if (!changed) stepBack()
   }, BACK_SETTLE_MS)
   return true
 }
@@ -69,7 +79,10 @@ declare global {
 }
 
 export function installAndroidShell(): void {
-  fitViewport()
-  window.screen.orientation.addEventListener('change', fitViewport)
+  syncSystemBars()
+  new MutationObserver(syncSystemBars).observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['data-theme']
+  })
   window.naisAndroidBack = handleBack
 }

@@ -14,9 +14,17 @@ const config: CapacitorConfig = {
     androidScheme: 'https',
     hostname: 'localhost'
   },
-  android: {
-    // Phones show the desktop layout scaled down, so let people pinch to zoom in
-    zoomEnabled: true
+  plugins: {
+    SystemBars: {
+      // The page draws behind the status and navigation bars and pads itself by the
+      // --safe-area-inset-* values this injects (the safe-area utility in main.css)
+      insetsHandling: 'css',
+      // The page asks for viewport-fit=cover (vite.android.config.ts); say so up front so the
+      // first layout does not jump
+      initialViewportFitValueHint: 'cover',
+      // Light icons over the launch background; native.ts follows the app's theme after that
+      style: 'DARK'
+    }
   }
 }
 

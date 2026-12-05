@@ -981,5 +981,6 @@ export const ZH_CN = {
   'ui.searchIndexing': '正在索引 {0}%',
   'ui.searchIndexingHint': '正在为旧图片建立索引，部分结果可能暂未显示',
   'ui.searchDragSortDisabled': '筛选时无法拖动排序',
-  'ui.searchSyntaxHint': '用 -词 排除，"引号" 匹配短语，artist: char: seed: model: kind: 指定字段'
+  'ui.searchSyntaxHint': '用 -词 排除，"引号" 匹配短语，artist: char: seed: model: kind: 指定字段',
+  'ui.workspacePanes': '工作区'
 } satisfies MessageCatalog

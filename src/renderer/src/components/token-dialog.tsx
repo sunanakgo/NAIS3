@@ -33,6 +33,7 @@ import { useBoolSetting, useSaveDir, useSetting } from '../lib/setting-hooks'
 import { playChime } from '../lib/completion-alert'
 import { useLanguageStore, useT } from '../lib/i18n'
 import { cn } from '../lib/utils'
+import { isAndroid, useCompactLayout } from '../lib/platform'
 import { THEME_PRESETS } from '../lib/theme-presets'
 import { useDirectorStore } from '../stores/director-store'
 import { useGenerationStore } from '../stores/generation-store'
@@ -245,7 +246,8 @@ const TOGGLABLE_PAGES: { id: CenterMode; label: MessageId }[] = [
   { id: 'scene', label: 'ui.scene' },
   { id: 'director', label: 'ui.director' },
   { id: 'library', label: 'ui.library' },
-  { id: 'websearch', label: 'ui.web' }
+  // 안드로이드 앱엔 웹 탭이 없다 (page-nav PAGES)
+  ...(isAndroid ? [] : [{ id: 'websearch' as const, label: 'ui.web' as const }])
 ]
 
 function PageToggles(): React.JSX.Element {
@@ -1229,48 +1231,88 @@ export function SettingsDialog({
 }): React.JSX.Element {
   const t = useT()
   const [section, setSection] = useState<SectionId>('appearance')
+  // 휴대폰 — 왼쪽 목록 대신 엄지 자리(아래)에 가로 탭을 두고 창을 더 길게 쓴다
+  const compact = useCompactLayout()
+
+  const nav = (
+    <nav
+      aria-label={t('ui.settings')}
+      className={cn(
+        'flex shrink-0 bg-surface-2/50 p-2',
+        compact
+          ? 'overflow-x-auto border-t border-line no-scrollbar'
+          : 'w-40 flex-col border-r border-line'
+      )}
+    >
+      <TabsList
+        className={cn(
+          'flex gap-0.5 bg-transparent p-0',
+          compact ? 'mx-auto' : 'flex-col items-stretch'
+        )}
+      >
+        {NAV.map(({ id, label, icon: Icon }) => (
+          <TabsTrigger
+            key={id}
+            value={id}
+            className={cn(
+              'flex items-center rounded-md text-muted transition-colors hover:text-ink',
+              compact
+                ? 'h-12 min-w-14 shrink-0 flex-col justify-center gap-1 px-2 text-[11.5px]'
+                : 'justify-start gap-2 px-2.5 py-1.5 text-[12.5px]',
+              'data-[state=active]:bg-surface data-[state=active]:text-ink data-[state=active]:shadow-none'
+            )}
+          >
+            <Icon size={compact ? 16 : 14} />
+            {t(label)}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </nav>
+  )
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         aria-describedby={undefined}
-        className="grid h-[62vh] max-w-[640px] grid-rows-[1fr] gap-0 overflow-hidden p-0"
+        className={cn(
+          'grid max-w-[640px] grid-rows-[1fr] gap-0 overflow-hidden p-0',
+          compact ? 'h-[85dvh]' : 'h-[62vh]'
+        )}
       >
         <DialogTitle className="sr-only">{t('ui.settings')}</DialogTitle>
         <Tabs
           value={section}
           onValueChange={(v) => setSection(v as SectionId)}
-          className="flex h-full w-full min-h-0 min-w-0 overflow-hidden"
-          orientation="vertical"
+          className={cn(
+            'flex h-full w-full min-h-0 min-w-0 overflow-hidden',
+            compact && 'flex-col'
+          )}
+          orientation={compact ? 'horizontal' : 'vertical'}
         >
-          <nav
-            aria-label={t('ui.settings')}
-            className="flex w-40 shrink-0 flex-col border-r border-line bg-surface-2/50 p-2"
+          {!compact && nav}
+          <div
+            className={cn(
+              'flex min-w-0 flex-1 flex-col overflow-hidden',
+              compact ? 'min-h-0 w-full' : 'w-0'
+            )}
           >
-            <TabsList className="flex flex-col items-stretch gap-0.5 bg-transparent p-0">
-              {NAV.map(({ id, label, icon: Icon }) => (
-                <TabsTrigger
-                  key={id}
-                  value={id}
-                  className={cn(
-                    'flex items-center justify-start gap-2 rounded-md px-2.5 py-1.5 text-[12.5px] text-muted transition-colors hover:text-ink',
-                    'data-[state=active]:bg-surface data-[state=active]:text-ink data-[state=active]:shadow-none'
-                  )}
-                >
-                  <Icon size={14} />
-                  {t(label)}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </nav>
-          <div className="flex w-0 min-w-0 flex-1 flex-col overflow-hidden">
             {/* 헤더 — 섹션명. 우측 상단 X가 이 영역 위에 놓여 본문과 겹치지 않는다 */}
-            <div className="flex shrink-0 items-center border-b border-line px-6 py-3.5">
+            <div
+              className={cn(
+                'flex shrink-0 items-center border-b border-line py-3.5',
+                compact ? 'px-4' : 'px-6'
+              )}
+            >
               <h2 className="text-[14px] font-semibold text-ink">
                 {t(NAV.find((n) => n.id === section)?.label ?? 'ui.settings')}
               </h2>
             </div>
-            <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-6 py-5 no-scrollbar">
+            <div
+              className={cn(
+                'min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto py-5 no-scrollbar',
+                compact ? 'px-4' : 'px-6'
+              )}
+            >
               {/* 패딩 박스 안에서 w-full을 중첩하면 flex 폭 계산상 우측 패딩만큼 넘칠 수 있다.
                   단일 minmax 트랙에 탭을 stretch해 실제 content box 폭을 상한으로 삼는다. */}
               <div className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
@@ -1295,6 +1337,7 @@ export function SettingsDialog({
               </div>
             </div>
           </div>
+          {compact && nav}
         </Tabs>
       </DialogContent>
     </Dialog>

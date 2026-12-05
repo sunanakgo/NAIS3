@@ -57,7 +57,8 @@ export function StepHeading({
       <motion.h2
         ref={ref}
         tabIndex={-1}
-        className="text-[34px] font-semibold tracking-tight text-ink outline-none shorter:text-[30px]"
+        // 좁은 화면에서 줄을 바꿀 때 낱말 가운데를 끊지 않는다 (휴대폰의 '환영합 / 니다')
+        className="break-keep text-balance text-[34px] font-semibold tracking-tight text-ink outline-none shorter:text-[30px]"
         {...enter(1)}
       >
         {title}

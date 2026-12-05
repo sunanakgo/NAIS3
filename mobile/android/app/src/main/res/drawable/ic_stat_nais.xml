@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status bar icon for the generation notifications: the app's mark, white on transparent -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="700"
+    android:viewportHeight="700">
+    <group
+        android:translateX="-153"
+        android:translateY="-142.5">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M204,667L204,419C204,302 292,222 411,222C473,222 528,248 566,292L400,341C384,346 373,348 367,356C359,367 358,381 359,402C359,402 358.361,630.685 355,632.75C320,659.25 242,674 204,667Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M410,389L784,279C791,277 798,276 802,276L802,552C802,676 714,763 590,763C506,763 435,718 402,644C407,640 410,635 410,626L410,389Z" />
+    </group>
+</vector>

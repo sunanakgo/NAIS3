@@ -1,9 +1,13 @@
 package com.sunanakgo.nais3;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.PendingIntent;
+import android.content.ActivityNotFoundException;
 import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.content.Context;
+import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -11,17 +15,22 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.util.Base64;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.IntentSenderRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.RequiresApi;
+import androidx.core.app.NotificationManagerCompat;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -40,7 +49,10 @@ import org.json.JSONException;
  * Native calls for the page (src/renderer/src/browser/android/native.ts). Plugin methods
  * run on the bridge's background thread, so file writes here do not block the UI.
  */
-@CapacitorPlugin(name = "NaisNative")
+@CapacitorPlugin(
+    name = "NaisNative",
+    permissions = { @Permission(alias = "notifications", strings = { Manifest.permission.POST_NOTIFICATIONS }) }
+)
 public class NaisNativePlugin extends Plugin {
 
     private static final String FOLDER = "NAIS3";
@@ -52,6 +64,10 @@ public class NaisNativePlugin extends Plugin {
     private ActivityResultLauncher<IntentSenderRequest> trashLauncher;
     /** The trash call waiting for the system dialog; one at a time */
     private volatile PluginCall pendingTrash;
+    /** Whether the app is in front, where the page itself says that the queue finished */
+    private volatile boolean resumed;
+    /** The notification's Stop, passed on to the page, which cancels the queue */
+    private final Runnable generationStop = () -> notifyListeners("generationStop", new JSObject());
 
     @Override
     public void load() {
@@ -66,6 +82,28 @@ public class NaisNativePlugin extends Plugin {
                 answer.put("declined", result.getResultCode() != Activity.RESULT_OK);
                 call.resolve(answer);
             });
+        GenerationService.setStopListener(generationStop);
+    }
+
+    @Override
+    protected void handleOnResume() {
+        super.handleOnResume();
+        resumed = true;
+        GenerationService.resetTimeout();
+        // The person is looking at the results now
+        GenerationService.cancelDone(appContext());
+    }
+
+    @Override
+    protected void handleOnPause() {
+        super.handleOnPause();
+        resumed = false;
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        super.handleOnDestroy();
+        GenerationService.clearStopListener(generationStop);
     }
 
     /**
@@ -243,6 +281,102 @@ public class NaisNativePlugin extends Plugin {
         call.resolve(result);
     }
 
+    /**
+     * Whether the app may post notifications: "granted", "prompt" (Android can ask), or "denied"
+     * (only the system settings can turn them on)
+     */
+    @PluginMethod
+    public void notificationPermission(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("state", notificationState());
+        call.resolve(result);
+    }
+
+    /** Asks for the notification permission (Android 13+) and resolves as notificationPermission */
+    @PluginMethod
+    public void requestNotificationPermission(PluginCall call) {
+        if (!"prompt".equals(notificationState())) {
+            notificationPermission(call);
+            return;
+        }
+        requestPermissionForAlias("notifications", call, "notificationPermissionAnswered");
+    }
+
+    @PermissionCallback
+    private void notificationPermissionAnswered(PluginCall call) {
+        notificationPermission(call);
+    }
+
+    /** Opens the app's notification settings, where a declined permission can still be turned on */
+    @PluginMethod
+    public void openNotificationSettings(PluginCall call) {
+        String app = getContext().getPackageName();
+        Intent notifications = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, app);
+        Intent details = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app, null));
+        getActivity()
+            .runOnUiThread(() -> {
+                try {
+                    getActivity().startActivity(notifications);
+                    call.resolve();
+                } catch (ActivityNotFoundException e) {
+                    try {
+                        getActivity().startActivity(details);
+                        call.resolve();
+                    } catch (ActivityNotFoundException missing) {
+                        call.reject("Could not open the notification settings", missing);
+                    }
+                }
+            });
+    }
+
+    /**
+     * Keeps the app running while the queue generates and shows how far it is in a
+     * notification (GenerationService). Called again, it updates the notification. running is
+     * false when Android did not let it start; generation goes on, but may stop in the background.
+     */
+    @PluginMethod
+    public void showGeneration(PluginCall call) {
+        GenerationService.Progress progress = new GenerationService.Progress(
+            call.getString("title", ""),
+            call.getString("text", ""),
+            call.getString("stop", ""),
+            call.getString("channel", ""),
+            call.getInt("done", 0),
+            call.getInt("total", 0)
+        );
+        JSObject result = new JSObject();
+        result.put("running", GenerationService.show(appContext(), progress));
+        call.resolve(result);
+    }
+
+    /** The queue is empty: removes the progress notification and lets the app sleep */
+    @PluginMethod
+    public void hideGeneration(PluginCall call) {
+        GenerationService.hide();
+        call.resolve();
+    }
+
+    /**
+     * Says that the queue finished, when the app is not in front and notifications are on.
+     * shown is false when nothing was posted.
+     */
+    @PluginMethod
+    public void notifyDone(PluginCall call) {
+        boolean shown =
+            !resumed &&
+            GenerationService.notifyDone(
+                appContext(),
+                call.getString("title", ""),
+                call.getString("text", ""),
+                Boolean.TRUE.equals(call.getBoolean("silent", true)),
+                call.getString("channel", "")
+            );
+        JSObject result = new JSObject();
+        result.put("shown", shown);
+        call.resolve(result);
+    }
+
     @PluginMethod
     public void moveToBack(PluginCall call) {
         getActivity()
@@ -250,6 +384,20 @@ public class NaisNativePlugin extends Plugin {
                 getActivity().moveTaskToBack(true);
                 call.resolve();
             });
+    }
+
+    private Context appContext() {
+        return getContext().getApplicationContext();
+    }
+
+    private String notificationState() {
+        if (NotificationManagerCompat.from(getContext()).areNotificationsEnabled()) return "granted";
+        // Before Android 13 there is no permission to ask for: notifications were turned off
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return "denied";
+        PermissionState state = getPermissionState("notifications");
+        // GRANTED here means the permission is held but notifications are off in the settings
+        boolean ask = state == PermissionState.PROMPT || state == PermissionState.PROMPT_WITH_RATIONALE;
+        return ask ? "prompt" : "denied";
     }
 
     private Uri write(String name, String mime, byte[] bytes) throws IOException {

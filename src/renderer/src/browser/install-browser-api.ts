@@ -454,6 +454,35 @@ function browserLang(state: { settings: Record<string, string> }): Lang {
   return isLang(lang) ? lang : 'en'
 }
 
+/**
+ * The Android app's notification for a finished queue, worded as on desktop (src/main/ipc.ts).
+ * It appears only while the app is not in front. The page's chime does not play there, so the
+ * completion sound setting decides whether the notification makes a sound.
+ */
+async function notifyDoneOnAndroid({
+  done,
+  failed,
+  stopped
+}: IpcInvokeMap['notify:done']['req']): Promise<void> {
+  const state = await readBrowserState()
+  const lang = browserLang(state)
+  const counts =
+    failed > 0
+      ? translate(lang, 'ui.valueImagesDoneValueFailed', [done, failed])
+      : translate(lang, 'ui.valueImagesDone', [done])
+  const { NaisNative } = await import('./android/native')
+  await NaisNative.notifyDone({
+    title: translate(
+      lang,
+      stopped ? 'ui.nais3GenerationStopped' : 'ui.nais3GenerationComplete',
+      []
+    ),
+    text: stopped ? `${counts}\n${stopped}` : counts,
+    silent: state.settings.alert_sound !== '1',
+    channel: translate(lang, 'ui.androidDoneChannel', [])
+  }).catch(() => {})
+}
+
 /** 브라우저 바이브 인코딩 캐시(`id:model:ie`)에서 한 바이브의 "모델 (IE n)" 목록 */
 function browserVibeEncodingLabels(encodings: Record<string, string>, id: number): string[] {
   const labels = Object.keys(encodings).flatMap((key) => {
@@ -1205,6 +1234,27 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
   if (channel === 'settings:resetSaveDir') return { dir: 'Browser downloads' }
   // 브라우저 모드는 브라우저 자체 확대·축소를 쓴다 — 설정의 화면 배율 항목도 숨긴다
   if (channel === 'window:getZoom' || channel === 'window:zoom') return { factor: 1 }
+  if (channel === 'notify:done' && import.meta.env.MODE === 'android') {
+    await notifyDoneOnAndroid(request as IpcInvokeMap['notify:done']['req'])
+    return undefined
+  }
+  if (channel === 'notify:permission' || channel === 'notify:requestPermission') {
+    if (import.meta.env.MODE === 'android') {
+      const { NaisNative } = await import('./android/native')
+      return channel === 'notify:permission'
+        ? NaisNative.notificationPermission()
+        : NaisNative.requestNotificationPermission()
+    }
+    // The web workspace never shows the completion notification
+    return { state: 'denied' }
+  }
+  if (channel === 'notify:openSettings') {
+    if (import.meta.env.MODE === 'android') {
+      const { NaisNative } = await import('./android/native')
+      await NaisNative.openNotificationSettings()
+    }
+    return undefined
+  }
   if (
     channel === 'window:control' ||
     channel === 'window:setBackground' ||
@@ -1891,8 +1941,12 @@ function install(): void {
     }
   }
   window.nais = api
-  if (import.meta.env.MODE === 'android')
+  if (import.meta.env.MODE === 'android') {
     void import('./android/native').then(({ installAndroidShell }) => installAndroidShell())
+    void import('./android/background').then(({ installBackgroundGeneration }) =>
+      installBackgroundGeneration()
+    )
+  }
 }
 
 install()

@@ -121,6 +121,11 @@ export const EN = {
   'ui.androidWorkspaceBackup': 'App workspace JSON (API tokens and images excluded)',
   'ui.androidHistoryDeleteFileHint':
     'When on, gallery images move to the trash after you confirm (Android 11+). When off, only the history entry is removed and files are kept',
+  'ui.androidGeneratingImages': 'Generating images',
+  'ui.androidGenerationProgress': 'Image {0} of {1}',
+  'ui.androidStopGeneration': 'Stop',
+  'ui.androidProgressChannel': 'Generation progress',
+  'ui.androidDoneChannel': 'Generation finished',
   'ui.browserAccountStorage':
     'Tokens are stored in the development browser profile. Generation uses the selected account.',
   'ui.account1': 'Account 1',

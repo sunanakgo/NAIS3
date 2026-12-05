@@ -1,3 +1,5 @@
+import { isAndroid } from './platform'
+
 /**
  * 생성 큐 완료 알림 — 알림음(WebAudio 합성, 에셋 불필요) + 네이티브 알림(메인 프로세스).
  * 설정: alert_sound / alert_native (기본 OFF). 트리거는 generation-store의 큐 소진 시점.
@@ -34,8 +36,10 @@ export async function queueDoneAlert(
     window.nais.invoke('settings:get', { key: 'alert_sound' }),
     window.nais.invoke('settings:get', { key: 'alert_native' })
   ])
-  if (sound.value === '1') playChime()
-  // 포커스 판정은 메인이 담당 (창을 보고 있으면 토스트 생략)
+  // Android plays the chime only on screen; in the background the notification makes the sound
+  if (sound.value === '1' && (!isAndroid || document.visibilityState === 'visible')) playChime()
+  // 포커스 판정은 메인이 담당 (창을 보고 있으면 토스트 생략); on Android, the native side
+  // posts it only while the app is not in front
   if (native.value === '1') {
     void window.nais.invoke('notify:done', { done, failed, ...(stopped ? { stopped } : {}) })
   }

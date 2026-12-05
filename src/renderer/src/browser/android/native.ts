@@ -1,4 +1,9 @@
-import { registerPlugin, SystemBars, SystemBarsStyle } from '@capacitor/core'
+import {
+  registerPlugin,
+  SystemBars,
+  SystemBarsStyle,
+  type PluginListenerHandle
+} from '@capacitor/core'
 import { goBack } from '../../lib/nav-history'
 import { isCompact } from '../../lib/platform'
 import { useLayoutStore } from '../../stores/layout-store'
@@ -35,7 +40,39 @@ interface NaisNativePlugin {
   deleteFiles(options: { uris: string[] }): Promise<{ deleted: number }>
   /** Sends the app to the background, as the back button does on a home screen */
   moveToBack(): Promise<void>
+  /** denied: only the system settings can turn notifications on */
+  notificationPermission(): Promise<{ state: NotificationState }>
+  /** Asks for the notification permission where Android can still ask (Android 13+) */
+  requestNotificationPermission(): Promise<{ state: NotificationState }>
+  /** Opens the app's notification settings */
+  openNotificationSettings(): Promise<void>
+  /**
+   * Keeps the app running while the queue generates, with a progress notification that has a
+   * Stop action; called again, it updates the notification. running is false when Android did
+   * not let it start (the app was not in front)
+   */
+  showGeneration(options: {
+    title: string
+    text: string
+    stop: string
+    channel: string
+    done: number
+    total: number
+  }): Promise<{ running: boolean }>
+  /** Removes the progress notification and lets the app sleep again */
+  hideGeneration(): Promise<void>
+  /** Says the queue finished, unless the app is in front or notifications are off */
+  notifyDone(options: {
+    title: string
+    text: string
+    silent: boolean
+    channel: string
+  }): Promise<{ shown: boolean }>
+  /** The progress notification's Stop was tapped */
+  addListener(event: 'generationStop', listener: () => void): Promise<PluginListenerHandle>
 }
+
+export type NotificationState = 'granted' | 'prompt' | 'denied'
 
 export const NaisNative = registerPlugin<NaisNativePlugin>('NaisNative')
 
@@ -77,7 +114,8 @@ const BACK_SETTLE_MS = 250
  * MainActivity calls this and moves the task back itself if it is missing.
  */
 function handleBack(): boolean {
-  const target = document.activeElement instanceof HTMLElement ? document.activeElement : document.body
+  const target =
+    document.activeElement instanceof HTMLElement ? document.activeElement : document.body
   let changed = false
   const observer = new MutationObserver(() => {
     changed = true

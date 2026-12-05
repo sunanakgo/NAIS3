@@ -38,6 +38,33 @@ replaceOnce(
     '        <item name="windowSplashScreenBackground">@color/nais_launch_background</item>'
 )
 
+// Generation goes on in the background (GenerationService) and says so in notifications
+const manifest = join(app, 'src/main/AndroidManifest.xml')
+const internet = '<uses-permission android:name="android.permission.INTERNET" />'
+replaceOnce(
+  manifest,
+  internet,
+  [
+    internet,
+    '<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
+    '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />',
+    '<uses-permission android:name="android.permission.WAKE_LOCK" />',
+    '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />'
+  ].join('\n    ')
+)
+replaceOnce(
+  manifest,
+  '    </application>',
+  [
+    '        <service',
+    '            android:name="com.sunanakgo.nais3.GenerationService"',
+    '            android:exported="false"',
+    '            android:foregroundServiceType="dataSync"',
+    '            android:stopWithTask="true" />',
+    '    </application>'
+  ].join('\n')
+)
+
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const parts = /^(\d+)\.(\d+)\.(\d+)$/.exec(version)
 if (!parts) throw new Error(`package.json version ${version} is not MAJOR.MINOR.PATCH`)

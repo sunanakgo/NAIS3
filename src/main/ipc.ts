@@ -849,6 +849,14 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
     })
     n.show()
   })
+  // The desktop asks nothing: the OS shows or hides the app's notifications by its own settings
+  handle('notify:permission', () => ({
+    state: Notification.isSupported() ? 'granted' : 'denied'
+  }))
+  handle('notify:requestPermission', () => ({
+    state: Notification.isSupported() ? 'granted' : 'denied'
+  }))
+  handle('notify:openSettings', () => undefined)
 
   handle('images:readMetadata', async ({ filePath, base64 }) => {
     try {

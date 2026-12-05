@@ -28,7 +28,7 @@ import {
 } from 'react'
 import type { MessageId } from '@shared/i18n'
 import { useT } from '../../lib/i18n'
-import { useCompactLayout } from '../../lib/platform'
+import { isAndroid, useCompactLayout } from '../../lib/platform'
 import { cn } from '../../lib/utils'
 import { useLayoutStore } from '../../stores/layout-store'
 import { Button } from '../ui/button'
@@ -82,9 +82,14 @@ const STEP_VIEWS: Record<
   tips: { icon: Sparkles, title: 'ui.onboardingTipsTitle', View: TipsStep }
 }
 
-/** 브라우저판은 저장 위치가 다운로드 폴더로 정해져 있어 저장 단계를 뺀다 */
+/**
+ * 브라우저판은 저장 위치가 다운로드 폴더로 정해져 있어 저장 단계를 뺀다. The Android app keeps the
+ * step: it saves to the gallery and has the same save options
+ */
 function stepsForRuntime(): readonly Step[] {
-  return window.nais.runtime === 'browser' ? STEPS.filter((s) => s !== 'storage') : STEPS
+  return window.nais.runtime === 'browser' && !isAndroid
+    ? STEPS.filter((s) => s !== 'storage')
+    : STEPS
 }
 
 /**

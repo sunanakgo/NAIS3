@@ -117,6 +117,9 @@ export const EN = {
   'ui.increaseSceneQueue': 'Increase queue for "{0}"',
   'ui.upscaleV5Description': 'Sharpen and upscale 2x with V5 Curated',
   'ui.browserWorkspaceBackup': 'Browser workspace JSON (API tokens excluded)',
+  'ui.androidWorkspaceBackup': 'App workspace JSON (API tokens and images excluded)',
+  'ui.androidHistoryDeleteFileHint':
+    'When on, gallery images move to the trash after you confirm (Android 11+). When off, only the history entry is removed and files are kept',
   'ui.browserAccountStorage':
     'Tokens are stored in the development browser profile. Generation uses the selected account.',
   'ui.account1': 'Account 1',

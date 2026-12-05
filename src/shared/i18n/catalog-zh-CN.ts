@@ -114,6 +114,9 @@ export const ZH_CN = {
   'ui.increaseSceneQueue': '增加“{0}”的预约数量',
   'ui.upscaleV5Description': '使用 V5 Curated 清晰放大至 2 倍',
   'ui.browserWorkspaceBackup': '浏览器工作区 JSON（不含 API 令牌）',
+  'ui.androidWorkspaceBackup': '应用工作区 JSON（不含 API 令牌和图片）',
+  'ui.androidHistoryDeleteFileHint':
+    '开启后，图库中的图片会在确认后移到回收站（Android 11 及以上）。关闭后只删除记录，保留文件',
   'ui.browserAccountStorage': '令牌保存在开发用浏览器配置中。生成时使用所选账号。',
   'ui.account1': '账户 1',
   'ui.account2': '账户 2',

@@ -115,6 +115,9 @@ export const KO = {
   'ui.increaseSceneQueue': '"{0}" 예약 증가',
   'ui.upscaleV5Description': 'V5 Curated로 선명하게 2배 확대',
   'ui.browserWorkspaceBackup': '브라우저 작업 데이터 JSON (API 토큰 제외)',
+  'ui.androidWorkspaceBackup': '앱 작업 데이터 JSON (API 토큰·이미지 제외)',
+  'ui.androidHistoryDeleteFileHint':
+    '켜면 갤러리 이미지를 확인 후 휴지통으로 옮김 (Android 11 이상). 끄면 기록만 지우고 파일은 보존',
   'ui.browserAccountStorage':
     '개발용 브라우저 프로필에 토큰을 저장합니다. 생성에는 선택한 계정을 사용합니다.',
   'ui.account1': '계정 1',

@@ -552,7 +552,10 @@ function DelayRangeControl({
   )
 }
 
-/** 저장 폴더 한 줄 (메인/씬 공용) — 경로 표시 + 변경 + 기본값 복귀 */
+/**
+ * 저장 폴더 한 줄 (메인/씬 공용) — 경로 표시 + 변경 + 기본값 복귀. The Android app saves to fixed
+ * gallery folders, so it only shows the path
+ */
 function SaveDirRow({
   target,
   label,
@@ -571,23 +574,26 @@ function SaveDirRow({
         <p className="text-[11.5px] text-faint">{hint}</p>
       </div>
       <div className="flex w-full min-w-0 items-center gap-1.5 overflow-hidden">
+        {/* Fixed height: the path loads after the row appears, and Android has no buttons to hold it */}
         <div
-          className="w-0 min-w-0 flex-1 truncate rounded-md border border-line bg-surface-2/60 px-3 py-2 font-mono text-[12px] text-muted"
+          className="h-9 w-0 min-w-0 flex-1 truncate rounded-md border border-line bg-surface-2/60 px-3 py-2 font-mono text-[12px] leading-[18px] text-muted"
           title={dir}
         >
           {dir}
         </div>
-        <Button
-          variant="default"
-          className="gap-1"
-          onClick={async () => {
-            const r = await window.nais.invoke('settings:pickSaveDir', { target })
-            if (r.dir) refresh()
-          }}
-        >
-          <FolderOpen size={14} /> {t('ui.change')}
-        </Button>
-        {!isDefault && (
+        {!isAndroid && (
+          <Button
+            variant="default"
+            className="gap-1"
+            onClick={async () => {
+              const r = await window.nais.invoke('settings:pickSaveDir', { target })
+              if (r.dir) refresh()
+            }}
+          >
+            <FolderOpen size={14} /> {t('ui.change')}
+          </Button>
+        )}
+        {!isDefault && !isAndroid && (
           <Button
             variant="ghost"
             title={t('ui.resetToDefaultFolder')}
@@ -632,7 +638,11 @@ function StorageSection(): React.JSX.Element {
         </Row>
         <Row
           label={t('ui.alsoDeleteFilesWhenDeletingHistory')}
-          hint={t('ui.whenOffOnlyTheHistoryEntryIsRemovedAndSavedFilesAreKept')}
+          hint={
+            isAndroid
+              ? t('ui.androidHistoryDeleteFileHint')
+              : t('ui.whenOffOnlyTheHistoryEntryIsRemovedAndSavedFilesAreKept')
+          }
         >
           <Switch
             aria-label={t('ui.alsoDeleteFilesWhenDeletingHistory')}
@@ -666,9 +676,11 @@ function StorageSection(): React.JSX.Element {
       <div className="mt-1 border-t border-line pt-3">
         <p className="text-[13px] text-ink">{t('ui.dataBackup')}</p>
         <p className="mt-0.5 text-[11.5px] text-faint">
-          {window.nais.runtime === 'browser'
-            ? t('ui.browserWorkspaceBackup')
-            : t('ui.naisWorkspaceBackup')}
+          {isAndroid
+            ? t('ui.androidWorkspaceBackup')
+            : window.nais.runtime === 'browser'
+              ? t('ui.browserWorkspaceBackup')
+              : t('ui.naisWorkspaceBackup')}
         </p>
         <BackupButtons />
       </div>

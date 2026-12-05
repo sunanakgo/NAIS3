@@ -9,11 +9,28 @@ import { useLayoutStore } from '../../stores/layout-store'
 interface NaisNativePlugin {
   /** Saves to Pictures/NAIS3 (images) or Download/NAIS3 (other files) */
   saveFile(options: { data: string; name: string; mime: string }): Promise<{ uri: string }>
+  /**
+   * Saves an image under Pictures/(folder) ("gallery") or the app's own files ("app"), named
+   * as the desktop app names it, with a 640px WebP thumbnail in the app's files
+   */
+  saveImage(options: {
+    data: string
+    place: 'gallery' | 'app'
+    folder: string
+    stem: string
+    numbered?: boolean
+  }): Promise<{ uri: string; thumb: string | null }>
+  /** The folder gallery images go under, as a file manager shows it */
+  saveRoot(): Promise<{ root: string }>
+  /** Asks to move gallery images to the trash (Android 11+); declined when the person cancels */
+  trash(options: { uris: string[] }): Promise<{ declined: boolean }>
+  /** Deletes the app's own files (thumbnails, unsaved images, library copies) */
+  deleteFiles(options: { uris: string[] }): Promise<{ deleted: number }>
   /** Sends the app to the background, as the back button does on a home screen */
   moveToBack(): Promise<void>
 }
 
-const NaisNative = registerPlugin<NaisNativePlugin>('NaisNative')
+export const NaisNative = registerPlugin<NaisNativePlugin>('NaisNative')
 
 export async function saveFile(base64: string, name: string, mime: string): Promise<void> {
   await NaisNative.saveFile({ data: base64, name, mime })

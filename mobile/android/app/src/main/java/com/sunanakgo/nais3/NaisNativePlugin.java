@@ -1,12 +1,22 @@
 package com.sunanakgo.nais3;
 
+import android.app.Activity;
+import android.app.PendingIntent;
 import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.util.Base64;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.IntentSenderRequest;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.RequiresApi;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -16,6 +26,15 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.json.JSONException;
 
 /**
  * Native calls for the page (src/renderer/src/browser/android/native.ts). Plugin methods
@@ -25,6 +44,29 @@ import java.io.OutputStream;
 public class NaisNativePlugin extends Plugin {
 
     private static final String FOLDER = "NAIS3";
+    /** Thumbnails fit inside this square, as on desktop (src/main/images/storage.ts) */
+    private static final int THUMB_SIZE = 640;
+    private static final int THUMB_QUALITY = 90;
+    private static final String THUMB_FOLDER = "thumbs";
+
+    private ActivityResultLauncher<IntentSenderRequest> trashLauncher;
+    /** The trash call waiting for the system dialog; one at a time */
+    private volatile PluginCall pendingTrash;
+
+    @Override
+    public void load() {
+        // Registered while the bridge starts, before the activity is started, as the
+        // activity result API requires
+        trashLauncher = getBridge()
+            .registerForActivityResult(new ActivityResultContracts.StartIntentSenderForResult(), result -> {
+                PluginCall call = pendingTrash;
+                pendingTrash = null;
+                if (call == null) return;
+                JSObject answer = new JSObject();
+                answer.put("declined", result.getResultCode() != Activity.RESULT_OK);
+                call.resolve(answer);
+            });
+    }
 
     /**
      * Saves base64 data as a new file: images in Pictures/NAIS3, anything else in
@@ -50,6 +92,155 @@ public class NaisNativePlugin extends Plugin {
         }
     }
 
+    /**
+     * Saves an image the app made, named as the desktop app names it, and a 640px WebP
+     * thumbnail in the app's files. place "gallery" puts the image under Pictures/(folder),
+     * where the gallery shows it; "app" keeps it in the app's own files under (folder).
+     * The name is (stem).(ext), then (stem)_2 and so on; with numbered, it continues after
+     * the highest number already in the folder, as scene images do. Nothing is overwritten.
+     */
+    @PluginMethod
+    public void saveImage(PluginCall call) {
+        String data = call.getString("data");
+        String stem = call.getString("stem");
+        String folder = safeFolder(call.getString("folder", ""));
+        if (data == null || stem == null || folder.isEmpty()) {
+            call.reject("saveImage needs data, folder and stem");
+            return;
+        }
+        boolean gallery = "gallery".equals(call.getString("place", "gallery"));
+        boolean numbered = Boolean.TRUE.equals(call.getBoolean("numbered", false));
+        try {
+            byte[] bytes = Base64.decode(data, Base64.DEFAULT);
+            String extension = imageExtension(bytes);
+            String safeStem = safeName(stem);
+            Uri uri;
+            if (gallery && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                String relativePath = Environment.DIRECTORY_PICTURES + "/" + folder;
+                String name = pickName(mediaNames(relativePath), safeStem, extension, numbered);
+                uri = insertMedia(
+                    MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                    relativePath,
+                    name,
+                    imageMime(extension),
+                    bytes
+                );
+            } else {
+                File root = gallery
+                    ? getContext().getExternalFilesDir(Environment.DIRECTORY_PICTURES)
+                    : getContext().getFilesDir();
+                if (root == null) throw new IOException("Shared storage is not available");
+                File directory = new File(root, folder);
+                if (!directory.isDirectory() && !directory.mkdirs()) {
+                    throw new IOException("Could not create " + directory);
+                }
+                File file = new File(directory, pickName(fileNames(directory), safeStem, extension, numbered));
+                writeNewFile(file, bytes);
+                uri = Uri.fromFile(file);
+            }
+            JSObject result = new JSObject();
+            result.put("uri", uri.toString());
+            String thumb = writeThumbnail(bytes);
+            result.put("thumb", thumb == null ? JSObject.NULL : thumb);
+            call.resolve(result);
+        } catch (IllegalArgumentException | IOException | SecurityException e) {
+            call.reject("Could not save the image", e);
+        }
+    }
+
+    /** Where saveImage's gallery folders are, as a person finds them in a file manager */
+    @PluginMethod
+    public void saveRoot(PluginCall call) {
+        JSObject result = new JSObject();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            result.put("root", Environment.DIRECTORY_PICTURES);
+        } else {
+            File root = getContext().getExternalFilesDir(Environment.DIRECTORY_PICTURES);
+            result.put("root", root == null ? Environment.DIRECTORY_PICTURES : root.getAbsolutePath());
+        }
+        call.resolve(result);
+    }
+
+    /**
+     * Asks the person, in the system dialog, to move gallery images (content:// uris) to the
+     * trash. Android 10 and older have no trash: the images are kept and nothing is asked.
+     * Resolves declined: true when the person cancels.
+     */
+    @PluginMethod
+    public void trash(PluginCall call) {
+        List<Uri> uris = new ArrayList<>();
+        try {
+            List<Object> values = call.getArray("uris", new JSArray()).toList();
+            for (Object value : values) {
+                Uri uri = Uri.parse(String.valueOf(value));
+                if (ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) uris.add(uri);
+            }
+        } catch (JSONException e) {
+            call.reject("trash needs a list of uris", e);
+            return;
+        }
+        if (uris.isEmpty() || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            JSObject result = new JSObject();
+            result.put("declined", false);
+            call.resolve(result);
+            return;
+        }
+        if (pendingTrash != null) {
+            call.reject("Another trash request is waiting for an answer");
+            return;
+        }
+        IntentSenderRequest request;
+        try {
+            request = trashRequest(uris);
+        } catch (IllegalArgumentException | SecurityException e) {
+            call.reject("Could not ask to move the images to the trash", e);
+            return;
+        }
+        pendingTrash = call;
+        getActivity()
+            .runOnUiThread(() -> {
+                try {
+                    trashLauncher.launch(request);
+                } catch (RuntimeException e) {
+                    PluginCall waiting = pendingTrash;
+                    pendingTrash = null;
+                    if (waiting != null) waiting.reject("Could not ask to move the images to the trash", e);
+                }
+            });
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private IntentSenderRequest trashRequest(List<Uri> uris) {
+        PendingIntent intent = MediaStore.createTrashRequest(getContext().getContentResolver(), uris, true);
+        return new IntentSenderRequest.Builder(intent.getIntentSender()).build();
+    }
+
+    /**
+     * Deletes files the app keeps for itself (thumbnails, unsaved images, library copies).
+     * Anything outside the app's private files, such as gallery images, is left alone.
+     */
+    @PluginMethod
+    public void deleteFiles(PluginCall call) {
+        int deleted = 0;
+        try {
+            String own = getContext().getFilesDir().getCanonicalPath() + File.separator;
+            List<Object> values = call.getArray("uris", new JSArray()).toList();
+            for (Object value : values) {
+                Uri uri = Uri.parse(String.valueOf(value));
+                if (!"file".equals(uri.getScheme()) || uri.getPath() == null) continue;
+                File file = new File(uri.getPath());
+                if (!file.getCanonicalPath().startsWith(own)) continue;
+                if (file.isFile() && file.delete()) deleted++;
+            }
+        } catch (JSONException | IOException e) {
+            call.reject("deleteFiles needs a list of uris", e);
+            return;
+        }
+        JSObject result = new JSObject();
+        result.put("deleted", deleted);
+        call.resolve(result);
+    }
+
     @PluginMethod
     public void moveToBack(PluginCall call) {
         getActivity()
@@ -64,30 +255,10 @@ public class NaisNativePlugin extends Plugin {
         String directory = image ? Environment.DIRECTORY_PICTURES : Environment.DIRECTORY_DOWNLOADS;
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ContentResolver resolver = getContext().getContentResolver();
             Uri collection = image
                 ? MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
                 : MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
-            ContentValues values = new ContentValues();
-            values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
-            values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
-            values.put(MediaStore.MediaColumns.RELATIVE_PATH, directory + "/" + FOLDER);
-            // Hidden from other apps until the bytes are written
-            values.put(MediaStore.MediaColumns.IS_PENDING, 1);
-            Uri uri = resolver.insert(collection, values);
-            if (uri == null) throw new IOException("The media store did not accept " + name);
-            try (OutputStream out = resolver.openOutputStream(uri)) {
-                if (out == null) throw new IOException("Could not open " + uri);
-                out.write(bytes);
-            } catch (IOException e) {
-                // Drop the unfinished entry this call created
-                resolver.delete(uri, null, null);
-                throw e;
-            }
-            values.clear();
-            values.put(MediaStore.MediaColumns.IS_PENDING, 0);
-            resolver.update(uri, values, null, null);
-            return uri;
+            return insertMedia(collection, directory + "/" + FOLDER, name, mime, bytes);
         }
 
         // Android 8–9: the app's own folder needs no storage permission
@@ -96,10 +267,187 @@ public class NaisNativePlugin extends Plugin {
         File folder = new File(root, FOLDER);
         if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("Could not create " + folder);
         File file = unusedFile(folder, name);
+        writeNewFile(file, bytes);
+        return Uri.fromFile(file);
+    }
+
+    /** Android 10+: a new media store entry. A taken name is renamed by the media store. */
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private Uri insertMedia(Uri collection, String relativePath, String name, String mime, byte[] bytes)
+        throws IOException {
+        ContentResolver resolver = getContext().getContentResolver();
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+        values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+        values.put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath);
+        // Hidden from other apps until the bytes are written
+        values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+        Uri uri = resolver.insert(collection, values);
+        if (uri == null) throw new IOException("The media store did not accept " + name);
+        try (OutputStream out = resolver.openOutputStream(uri)) {
+            if (out == null) throw new IOException("Could not open " + uri);
+            out.write(bytes);
+        } catch (IOException e) {
+            // Drop the unfinished entry this call created
+            resolver.delete(uri, null, null);
+            throw e;
+        }
+        values.clear();
+        values.put(MediaStore.MediaColumns.IS_PENDING, 0);
+        resolver.update(uri, values, null, null);
+        return uri;
+    }
+
+    /**
+     * Names of this app's images in a media store folder, lower-cased (shared storage
+     * ignores case). Other apps' files are not visible, and the media store renames on a clash.
+     */
+    private Set<String> mediaNames(String relativePath) {
+        Set<String> names = new HashSet<>();
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return names;
+        String[] projection = { MediaStore.MediaColumns.DISPLAY_NAME };
+        try (
+            Cursor cursor = getContext()
+                .getContentResolver()
+                .query(
+                    MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                    projection,
+                    MediaStore.MediaColumns.RELATIVE_PATH + "=?",
+                    new String[] { relativePath + "/" },
+                    null
+                )
+        ) {
+            if (cursor == null) return names;
+            int column = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME);
+            while (cursor.moveToNext()) {
+                String name = cursor.getString(column);
+                if (name != null) names.add(name.toLowerCase(Locale.ROOT));
+            }
+        }
+        return names;
+    }
+
+    private static Set<String> fileNames(File directory) {
+        Set<String> names = new HashSet<>();
+        String[] list = directory.list();
+        if (list == null) return names;
+        for (String name : list) names.add(name.toLowerCase(Locale.ROOT));
+        return names;
+    }
+
+    /**
+     * The desktop naming (src/main/images/storage.ts): (stem).(ext), then (stem)_2 ...;
+     * numbered starts after the highest of (stem).* (1) and (stem)_N.* in the folder.
+     * taken holds lower-cased names.
+     */
+    private static String pickName(Set<String> taken, String stem, String extension, boolean numbered) {
+        int start = 1;
+        if (numbered) {
+            int flags = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
+            Pattern first = Pattern.compile("^" + Pattern.quote(stem) + "\\.", flags);
+            Pattern counted = Pattern.compile("^" + Pattern.quote(stem) + "_(\\d+)\\.", flags);
+            int max = 0;
+            for (String name : taken) {
+                if (first.matcher(name).find()) max = Math.max(max, 1);
+                Matcher match = counted.matcher(name);
+                if (!match.find()) continue;
+                try {
+                    max = Math.max(max, Integer.parseInt(match.group(1)));
+                } catch (NumberFormatException ignored) {
+                    // A number too long to be one of ours
+                }
+            }
+            start = max + 1;
+        }
+        for (int n = start;; n++) {
+            String name = n <= 1 ? stem + "." + extension : stem + "_" + n + "." + extension;
+            if (!taken.contains(name.toLowerCase(Locale.ROOT))) return name;
+        }
+    }
+
+    /** Writes a file that must not exist yet */
+    private static void writeNewFile(File file, byte[] bytes) throws IOException {
+        if (!file.createNewFile()) throw new IOException(file + " already exists");
         try (FileOutputStream out = new FileOutputStream(file)) {
             out.write(bytes);
+        } catch (IOException e) {
+            file.delete();
+            throw e;
         }
-        return Uri.fromFile(file);
+    }
+
+    /** A 640px WebP thumbnail in the app's files, as a file:// uri; null if it cannot be made */
+    private String writeThumbnail(byte[] bytes) {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+        int width = bounds.outWidth;
+        int height = bounds.outHeight;
+        if (width <= 0 || height <= 0) return null;
+        double scale = Math.min(1.0, Math.min((double) THUMB_SIZE / width, (double) THUMB_SIZE / height));
+        int targetWidth = Math.max(1, (int) Math.round(width * scale));
+        int targetHeight = Math.max(1, (int) Math.round(height * scale));
+        // Decode at the smallest power-of-two reduction that is still at least the target size
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = 1;
+        while (
+            width / (options.inSampleSize * 2) >= targetWidth && height / (options.inSampleSize * 2) >= targetHeight
+        ) {
+            options.inSampleSize *= 2;
+        }
+        Bitmap decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+        if (decoded == null) return null;
+        Bitmap scaled = Bitmap.createScaledBitmap(decoded, targetWidth, targetHeight, true);
+        File folder = new File(getContext().getFilesDir(), THUMB_FOLDER);
+        File file = new File(folder, UUID.randomUUID() + ".webp");
+        try {
+            if (!folder.isDirectory() && !folder.mkdirs()) return null;
+            try (FileOutputStream out = new FileOutputStream(file)) {
+                if (scaled.compress(webpFormat(), THUMB_QUALITY, out)) return Uri.fromFile(file).toString();
+            }
+            file.delete();
+            return null;
+        } catch (IOException e) {
+            file.delete();
+            return null;
+        } finally {
+            if (scaled != decoded) scaled.recycle();
+            decoded.recycle();
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static Bitmap.CompressFormat webpFormat() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+            ? Bitmap.CompressFormat.WEBP_LOSSY
+            : Bitmap.CompressFormat.WEBP;
+    }
+
+    /** The extension for the image's actual format, judged by its leading bytes */
+    private static String imageExtension(byte[] bytes) {
+        if (
+            bytes.length >= 12 &&
+            bytes[0] == 'R' &&
+            bytes[1] == 'I' &&
+            bytes[2] == 'F' &&
+            bytes[3] == 'F' &&
+            bytes[8] == 'W' &&
+            bytes[9] == 'E' &&
+            bytes[10] == 'B' &&
+            bytes[11] == 'P'
+        ) {
+            return "webp";
+        }
+        if (bytes.length >= 3 && (bytes[0] & 0xff) == 0xff && (bytes[1] & 0xff) == 0xd8 && (bytes[2] & 0xff) == 0xff) {
+            return "jpg";
+        }
+        return "png";
+    }
+
+    private static String imageMime(String extension) {
+        if (extension.equals("webp")) return "image/webp";
+        if (extension.equals("jpg")) return "image/jpeg";
+        return "image/png";
     }
 
     private static File unusedFile(File folder, String name) {
@@ -122,5 +470,16 @@ public class NaisNativePlugin extends Plugin {
         String safe = name.replaceAll("[\\\\/:*?\"<>|\\x00-\\x1f]", "_").trim();
         if (safe.isEmpty() || safe.equals(".") || safe.equals("..")) return "nais3";
         return safe;
+    }
+
+    /** "a/b/c" with each part made safe and empty parts dropped */
+    private static String safeFolder(String folder) {
+        StringBuilder path = new StringBuilder();
+        for (String part : folder.split("/")) {
+            if (part.trim().isEmpty()) continue;
+            if (path.length() > 0) path.append('/');
+            path.append(safeName(part));
+        }
+        return path.toString();
     }
 }

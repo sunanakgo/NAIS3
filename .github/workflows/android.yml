@@ -11,6 +11,7 @@ on:
       - 'resources/**'
       - 'build/icon-win.png'
       - 'scripts/prepare-android.mjs'
+      - 'scripts/android-screenshots.mjs'
       - 'capacitor.config.ts'
       - 'vite.android.config.ts'
       - 'package.json'
@@ -53,6 +54,18 @@ jobs:
 
       - name: Build the page
         run: pnpm run build:android-web
+      # Phone and tablet screenshots of the page for reviewing the layout; they do not hold
+      # up the APK
+      - name: Capture screenshots
+        id: screenshots
+        continue-on-error: true
+        run: node scripts/android-screenshots.mjs out/android-screenshots
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.screenshots.outcome != 'skipped'
+        with:
+          name: android-screenshots
+          path: out/android-screenshots
+          if-no-files-found: warn
       - name: Generate the Android project
         run: |
           pnpm exec cap add android

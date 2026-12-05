@@ -1,5 +1,5 @@
 import type SharpModule from 'sharp'
-import { directorReferenceBucket } from '../../shared/precise-reference'
+import { directorReferenceBucket, referenceCanvasSize } from '../../shared/precise-reference'
 
 type Sharp = typeof SharpModule
 
@@ -40,15 +40,9 @@ export async function prepareReferenceImage(
     return png.toString('base64')
   }
 
-  const ratio = width / height
-  const canvas =
-    ratio > 1.2
-      ? { w: 1536, h: 1024 }
-      : ratio < 1 / 1.2
-        ? { w: 1024, h: 1536 }
-        : { w: 1472, h: 1472 }
+  const canvas = referenceCanvasSize(width, height)
   const png = await sharp(input)
-    .resize(canvas.w, canvas.h, { fit: 'contain', background: { r: 0, g: 0, b: 0 } })
+    .resize(canvas.width, canvas.height, { fit: 'contain', background: { r: 0, g: 0, b: 0 } })
     .png()
     .toBuffer()
   return png.toString('base64')

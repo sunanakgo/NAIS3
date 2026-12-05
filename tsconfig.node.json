@@ -3,7 +3,10 @@
   "include": [
     "electron.vite.config.*",
     "vite.web.config.*",
+    "vite.android.config.*",
+    "capacitor.config.*",
     "src/dev-web/**/*",
+    "src/gateway/**/*",
     "src/main/**/*",
     "src/preload/**/*",
     "src/shared/**/*"

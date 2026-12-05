@@ -1,0 +1,122 @@
+name: Android
+
+# Builds the Android APK. The Gradle project is generated here with `cap add android`
+# rather than committed; NAIS3's own native sources live in mobile/android.
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - 'src/**'
+      - 'mobile/**'
+      - 'resources/**'
+      - 'build/icon-win.png'
+      - 'scripts/prepare-android.mjs'
+      - 'capacitor.config.ts'
+      - 'vite.android.config.ts'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'tsconfig*.json'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    name: APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      # The Capacitor CLI needs Node 24
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v4
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run typecheck
+      # The page runs the browser runtime and the gateway code these tests cover
+      - run: pnpm exec vitest run
+
+      - name: Build the page
+        run: pnpm run build:android-web
+      - name: Generate the Android project
+        run: |
+          pnpm exec cap add android
+          node scripts/prepare-android.mjs
+      - name: Build the release APK
+        working-directory: android
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Sign the APK
+        id: sign
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node --print "require('./package.json').version")"
+          unsigned=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if [[ ! -f "$unsigned" ]]; then
+            echo "::error::No unsigned release APK was produced."
+            exit 1
+          fi
+          # The newest build tools, whichever Gradle installed
+          build_tools="$(ls -d "${ANDROID_HOME}"/build-tools/* | sort -V | tail -n 1)"
+          keystore="${RUNNER_TEMP}/release.jks"
+          trap 'rm -f "$keystore"' EXIT
+
+          if [[ -n "${ANDROID_KEYSTORE_BASE64}" ]]; then
+            name="NAIS3-${version}-android"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+            # PKCS12 keystores (keytool's default) use one password for both
+            if [[ -z "${ANDROID_KEY_PASSWORD}" ]]; then
+              export ANDROID_KEY_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
+            fi
+          else
+            # Without the release key, sign with a key made for this run so the APK still
+            # installs. Android will not update one install with an APK signed by another key.
+            echo "::warning::Release signing secrets are missing; the APK is signed with a one-off test key."
+            name="NAIS3-${version}-android-testkey"
+            export ANDROID_KEYSTORE_PASSWORD="$(openssl rand -hex 24)"
+            export ANDROID_KEY_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
+            export ANDROID_KEY_ALIAS=nais3-test
+            keytool -genkeypair -keystore "$keystore" -storetype PKCS12 \
+              -storepass:env ANDROID_KEYSTORE_PASSWORD -keypass:env ANDROID_KEY_PASSWORD \
+              -alias "$ANDROID_KEY_ALIAS" -keyalg RSA -keysize 3072 -validity 365 \
+              -dname "CN=NAIS3 test build" -noprompt
+          fi
+
+          mkdir -p dist
+          "$build_tools/zipalign" -p -f 4 "$unsigned" "${RUNNER_TEMP}/aligned.apk"
+          "$build_tools/apksigner" sign \
+            --ks "$keystore" \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+            --key-pass env:ANDROID_KEY_PASSWORD \
+            --out "dist/${name}.apk" \
+            "${RUNNER_TEMP}/aligned.apk"
+          "$build_tools/apksigner" verify --print-certs "dist/${name}.apk"
+          echo "artifact-name=${name}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.sign.outputs.artifact-name }}
+          path: dist/*.apk
+          if-no-files-found: error

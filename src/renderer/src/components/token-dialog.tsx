@@ -1187,7 +1187,8 @@ function AboutSection(): React.JSX.Element {
           <span className="text-[12px] text-accent-ink">
             {t('ui.installingUpdateRestartingSoon')}
           </span>
-        ) : (
+        ) : isAndroid ? null : (
+          // The Android app has no updater, so it cannot tell whether a newer version is out
           <span className="text-[12px] text-faint">{t('ui.youReOnTheLatestVersion')}</span>
         )}
       </div>

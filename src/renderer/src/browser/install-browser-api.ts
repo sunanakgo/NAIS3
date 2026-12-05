@@ -72,6 +72,11 @@ function emit<C extends keyof IpcEventMap>(channel: C, payload: IpcEventMap[C]):
 }
 
 async function gateway<T>(route: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  // The Android app has no development server: run the same routes inside the WebView
+  if (import.meta.env.MODE === 'android') {
+    const { inAppGateway } = await import('./android/in-app-gateway')
+    return inAppGateway<T>(route, body, signal)
+  }
   const response = await fetch(`/__nais/api/${route}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -147,7 +152,13 @@ async function fileBase64(file: File): Promise<string> {
   return url.slice(url.indexOf(',') + 1)
 }
 
-function download(base64: string, name: string, mime = 'image/png'): void {
+async function download(base64: string, name: string, mime = 'image/png'): Promise<void> {
+  // An Android WebView ignores download links; the app saves through MediaStore instead
+  if (import.meta.env.MODE === 'android') {
+    const { saveFile } = await import('./android/native')
+    await saveFile(base64, name, mime)
+    return
+  }
   const anchor = document.createElement('a')
   anchor.href = `data:${mime};base64,${base64}`
   anchor.download = name
@@ -400,7 +411,8 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
   const request = (rawRequest ?? {}) as Record<string, unknown>
 
   if (channel === 'db:status') return { version: 1, path: 'IndexedDB/nais3-web' }
-  if (channel === 'app:version') return { version: 'web-dev' }
+  if (channel === 'app:version')
+    return { version: import.meta.env.MODE === 'android' ? __NAIS_ANDROID_VERSION__ : 'web-dev' }
   if (channel === 'settings:get') {
     const state = await readBrowserState()
     return { value: state.settings[String(request.key)] ?? null }
@@ -763,7 +775,7 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
   if (channel === 'frags:exportTxt') {
     const fragment = (await readBrowserState()).fragments.find((item) => item.id === request.id)
     if (!fragment) return { saved: false }
-    download(
+    await download(
       btoa(unescape(encodeURIComponent(fragment.content))),
       `${fragment.name}.txt`,
       'text/plain;charset=utf-8'
@@ -910,11 +922,11 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
   if (channel === 'images:saveAs') {
     const item = findBrowserImage(await readBrowserState(), request.filePath)
     if (!item) return { saved: false }
-    download(item.base64, `nais3-${item.id}.png`)
+    await download(item.base64, `nais3-${item.id}.png`)
     return { saved: true }
   }
   if (channel === 'images:saveBase64As') {
-    download(String(request.base64), String(request.defaultName ?? 'nais3.png'))
+    await download(String(request.base64), String(request.defaultName ?? 'nais3.png'))
     return { saved: true }
   }
   if (channel === 'images:copy') {
@@ -975,7 +987,7 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
     return undefined
   if (channel === 'backup:export') {
     const state = await readBrowserState()
-    download(
+    await download(
       btoa(unescape(encodeURIComponent(JSON.stringify(exportBrowserWorkspace(state), null, 2)))),
       'nais3-web-backup.json',
       'application/json'
@@ -1602,19 +1614,17 @@ async function libraryDispatch(
       const images = state.libraryImages.filter((item) =>
         (request.ids as number[]).includes(item.id)
       )
-      images.forEach((image, index) =>
-        download(
+      for (const [index, image] of images.entries())
+        await download(
           image.base64,
           `${String(request.prefix ?? 'nais3')}_${String(index + 1).padStart(3, '0')}.png`
         )
-      )
       return { count: images.length }
     }
     if (action === 'exportStack') {
       const images = state.libraryImages.filter((item) => item.stackId === request.id)
-      images.forEach((image, index) =>
-        download(image.base64, `nais3_${String(index + 1).padStart(3, '0')}.png`)
-      )
+      for (const [index, image] of images.entries())
+        await download(image.base64, `nais3_${String(index + 1).padStart(3, '0')}.png`)
       return { count: images.length }
     }
     return undefined
@@ -1637,6 +1647,8 @@ function install(): void {
     }
   }
   window.nais = api
+  if (import.meta.env.MODE === 'android')
+    void import('./android/native').then(({ installAndroidShell }) => installAndroidShell())
 }
 
 install()

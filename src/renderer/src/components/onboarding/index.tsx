@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  Bell,
   ChevronDown,
   Download,
   FolderOpen,
@@ -39,6 +40,7 @@ import { ImportStep } from './import-step'
 import { IntroContext } from './intro-context'
 import { IntroLogo } from './intro-logo'
 import { LanguageStep } from './language-step'
+import { NotificationsStep } from './notifications-step'
 import { StepHeading, type StepProps } from './parts'
 import { PromptStep } from './prompt-step'
 import { StorageStep } from './storage-step'
@@ -50,6 +52,7 @@ const STEPS = [
   'appearance',
   'prompt',
   'storage',
+  'notifications',
   'account',
   'import',
   'tips'
@@ -77,6 +80,12 @@ const STEP_VIEWS: Record<
   appearance: { icon: Palette, title: 'ui.onboardingAppearanceTitle', View: AppearanceStep },
   prompt: { icon: TextCursorInput, title: 'ui.onboardingPromptTitle', View: PromptStep },
   storage: { icon: FolderOpen, title: 'ui.onboardingStorageTitle', View: StorageStep },
+  notifications: {
+    icon: Bell,
+    title: 'ui.onboardingNotificationsTitle',
+    View: NotificationsStep,
+    gated: true
+  },
   account: { icon: KeyRound, title: 'ui.onboardingAccountTitle', View: AccountStep, gated: true },
   import: { icon: Download, title: 'ui.onboardingImportTitle', View: ImportStep, gated: true },
   tips: { icon: Sparkles, title: 'ui.onboardingTipsTitle', View: TipsStep }
@@ -84,17 +93,18 @@ const STEP_VIEWS: Record<
 
 /**
  * 브라우저판은 저장 위치가 다운로드 폴더로 정해져 있어 저장 단계를 뺀다. The Android app keeps the
- * step: it saves to the gallery and has the same save options
+ * step: it saves to the gallery and has the same save options. Only the Android app asks for the
+ * notification permission (it generates in the background and reports in notifications)
  */
 function stepsForRuntime(): readonly Step[] {
-  return window.nais.runtime === 'browser' && !isAndroid
-    ? STEPS.filter((s) => s !== 'storage')
-    : STEPS
+  if (isAndroid) return STEPS
+  const steps = STEPS.filter((s) => s !== 'notifications')
+  return window.nais.runtime === 'browser' ? steps.filter((s) => s !== 'storage') : steps
 }
 
 /**
- * 새 설치 첫 실행 온보딩. 소개 → 언어 → 모양(모드·팔레트) → 프롬프트 칸 → 저장 → NAI 토큰 → 기존 데이터
- * → 기본 사용법 순서.
+ * 새 설치 첫 실행 온보딩. 소개 → 언어 → 모양(모드·팔레트) → 프롬프트 칸 → 저장 → (Android: 알림 권한)
+ * → NAI 토큰 → 기존 데이터 → 기본 사용법 순서.
  * macOS 설정 지원처럼 넓은 창 + 가운데 큰 아이콘·제목, 이동 버튼은 아래 양 끝.
  * 처음 뜰 때는 로고 두 조각이 카드 한가운데서 맞물려 조립되고, 로고가 제자리로 옮겨 앉은 뒤에 카드
  * 바탕·제목·버튼·배경이 차례로 나타난다.

@@ -4,7 +4,7 @@ import { isValidElement, useContext, useEffect, useRef, useState } from 'react'
 import { cn } from '../../lib/utils'
 import { IntroContext } from './intro-context'
 
-/** 단계 본문이 받는 값 — 마쳐야 넘어가는 단계(계정·불러오기)와 온보딩 전체의 이동 잠금 */
+/** 단계 본문이 받는 값 — 마쳐야 넘어가는 단계(알림·계정·불러오기)와 온보딩 전체의 이동 잠금 */
 export interface StepProps {
   /** 이 단계를 마쳤는지 (다시 열어도 유지) */
   done: boolean

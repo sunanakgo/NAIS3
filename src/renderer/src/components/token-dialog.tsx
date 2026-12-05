@@ -32,6 +32,7 @@ import { importBackup } from '../lib/backup-import'
 import { useBoolSetting, useSaveDir, useSetting } from '../lib/setting-hooks'
 import { playChime } from '../lib/completion-alert'
 import { useLanguageStore, useT } from '../lib/i18n'
+import { useNotifyPermission } from '../lib/notify-permission'
 import { cn } from '../lib/utils'
 import { isAndroid, useCompactLayout } from '../lib/platform'
 import { THEME_PRESETS } from '../lib/theme-presets'
@@ -287,6 +288,10 @@ function GenerationSection(): React.JSX.Element {
   const [delayPlus, setDelayPlus] = useState(0)
   const [alertSound, setAlertSound] = useState(false)
   const [alertNative, setAlertNative] = useState(false)
+  const saveAlertNative = (on: boolean): void => {
+    setAlertNative(on)
+    void window.nais.invoke('settings:set', { key: 'alert_native', value: on ? '1' : '0' })
+  }
   const promptSplitEnabled = useGenerationStore((s) => s.promptSplitEnabled)
   const setPromptSplitEnabled = useGenerationStore((s) => s.setPromptSplitEnabled)
   const quickGenerationControlsEnabled = useLayoutStore((s) => s.quickGenerationControlsEnabled)
@@ -436,18 +441,55 @@ function GenerationSection(): React.JSX.Element {
       </Row>
       <Row
         label={t('ui.completionNotificationSystem')}
-        hint={t('ui.showAMacosWindowsNotificationWhenAnotherWindowIsFocused')}
+        hint={t(
+          isAndroid
+            ? 'ui.androidCompletionNotificationHint'
+            : 'ui.showAMacosWindowsNotificationWhenAnotherWindowIsFocused'
+        )}
       >
-        <Switch
-          aria-label={t('ui.completionNotificationSystem')}
-          checked={alertNative}
-          onCheckedChange={(v) => {
-            setAlertNative(v)
-            void window.nais.invoke('settings:set', { key: 'alert_native', value: v ? '1' : '0' })
-          }}
-        />
+        {isAndroid ? (
+          <AndroidNotificationSwitch on={alertNative} onChange={saveAlertNative} />
+        ) : (
+          <Switch
+            aria-label={t('ui.completionNotificationSystem')}
+            checked={alertNative}
+            onCheckedChange={saveAlertNative}
+          />
+        )}
       </Row>
     </div>
+  )
+}
+
+/**
+ * The Android app needs the notification permission first: turning the switch on asks for it, and
+ * the switch shows off while it is missing. Once Android stops asking, only its settings can allow it
+ */
+function AndroidNotificationSwitch({
+  on,
+  onChange
+}: {
+  on: boolean
+  onChange: (on: boolean) => void
+}): React.JSX.Element {
+  const t = useT()
+  const { state, request } = useNotifyPermission()
+  return (
+    <Switch
+      aria-label={t('ui.completionNotificationSystem')}
+      checked={on && state === 'granted'}
+      onCheckedChange={async (v) => {
+        if (v && state === 'denied') {
+          // Shows on as soon as the user allows it there and comes back
+          onChange(true)
+          toast(t('ui.androidNotificationsBlocked'), 'info')
+          void window.nais.invoke('notify:openSettings', undefined).catch(() => {})
+          return
+        }
+        if (v && state !== 'granted' && (await request().catch(() => state)) !== 'granted') return
+        onChange(v)
+      }}
+    />
   )
 }
 

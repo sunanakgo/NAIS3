@@ -126,6 +126,10 @@ export const EN = {
   'ui.androidStopGeneration': 'Stop',
   'ui.androidProgressChannel': 'Generation progress',
   'ui.androidDoneChannel': 'Generation finished',
+  'ui.androidCompletionNotificationHint':
+    'Notify when the queue finishes while NAIS3 is in the background',
+  'ui.androidNotificationsBlocked':
+    'Notifications are off for NAIS3. Allow them in Android settings.',
   'ui.browserAccountStorage':
     'Tokens are stored in the development browser profile. Generation uses the selected account.',
   'ui.account1': 'Account 1',
@@ -984,6 +988,15 @@ export const EN = {
   'ui.onboardingImportDone': 'Data imported.',
   'ui.onboardingImportOptional':
     'New to NAIS? Just skip this. You can import any time in Settings → Storage.',
+  'ui.onboardingNotificationsTitle': 'Notifications',
+  'ui.onboardingNotificationsBody':
+    'NAIS3 keeps generating while you use other apps or the screen is off. Notifications show the progress and tell you when the queue finishes.',
+  'ui.onboardingNotificationsAllow': 'Allow notifications',
+  'ui.onboardingNotificationsOn': 'Notifications are on.',
+  'ui.onboardingNotificationsBlocked':
+    'Notifications are off for NAIS3. Turn them on in Android settings, then come back here.',
+  'ui.onboardingNotificationsOptional':
+    'Generation keeps going without them. You can change this any time in Settings → Generate.',
   'ui.onboardingTipsTitle': 'Good to know',
   'ui.onboardingTipCommentTitle': 'Prompt comments',
   'ui.onboardingTipComment':

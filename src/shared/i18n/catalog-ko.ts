@@ -124,6 +124,8 @@ export const KO = {
   'ui.androidStopGeneration': '중지',
   'ui.androidProgressChannel': '생성 진행 상황',
   'ui.androidDoneChannel': '생성 완료',
+  'ui.androidCompletionNotificationHint': 'NAIS3가 백그라운드에 있을 때 큐가 끝나면 알림 표시',
+  'ui.androidNotificationsBlocked': 'NAIS3 알림이 꺼져 있습니다. Android 설정에서 허용해 주세요.',
   'ui.browserAccountStorage':
     '개발용 브라우저 프로필에 토큰을 저장합니다. 생성에는 선택한 계정을 사용합니다.',
   'ui.account1': '계정 1',
@@ -964,6 +966,15 @@ export const KO = {
   'ui.onboardingImportDone': '데이터를 불러왔습니다.',
   'ui.onboardingImportOptional':
     '처음 사용한다면 건너뛰면 됩니다. 설정 → 저장에서 언제든 불러올 수 있습니다.',
+  'ui.onboardingNotificationsTitle': '알림',
+  'ui.onboardingNotificationsBody':
+    '다른 앱을 쓰거나 화면을 꺼도 NAIS3는 계속 생성합니다. 알림으로 진행 상황을 보여 주고 큐가 끝나면 알려 줍니다.',
+  'ui.onboardingNotificationsAllow': '알림 허용',
+  'ui.onboardingNotificationsOn': '알림이 켜졌습니다.',
+  'ui.onboardingNotificationsBlocked':
+    'NAIS3 알림이 꺼져 있습니다. Android 설정에서 켠 뒤 이 화면으로 돌아오세요.',
+  'ui.onboardingNotificationsOptional':
+    '알림이 없어도 생성은 계속됩니다. 설정 → 생성에서 언제든 바꿀 수 있습니다.',
   'ui.onboardingTipsTitle': '알아두면 좋은 것',
   'ui.onboardingTipCommentTitle': '프롬프트 주석',
   'ui.onboardingTipComment': '#로 시작하는 줄은 통째로 주석이라 전송되지 않습니다.',

@@ -8,6 +8,8 @@ import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -24,7 +26,6 @@ import androidx.annotation.RequiresApi;
 import androidx.core.app.NotificationManagerCompat;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
-import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -60,6 +61,8 @@ public class NaisNativePlugin extends Plugin {
     private static final int THUMB_SIZE = 640;
     private static final int THUMB_QUALITY = 90;
     private static final String THUMB_FOLDER = "thumbs";
+    /** Set once Android no longer shows its notification permission dialog (notificationState) */
+    private static final String NOTIFICATIONS_BLOCKED = "notificationsBlocked";
 
     private ActivityResultLauncher<IntentSenderRequest> trashLauncher;
     /** The trash call waiting for the system dialog; one at a time */
@@ -304,6 +307,13 @@ public class NaisNativePlugin extends Plugin {
 
     @PermissionCallback
     private void notificationPermissionAnswered(PluginCall call) {
+        // After a second refusal Android stops showing its dialog, and gives no reason to ask.
+        // The same holds when it answered without a dialog, so a tap that showed nothing turns
+        // into "denied", which leads to the settings
+        boolean blocked =
+            !NotificationManagerCompat.from(getContext()).areNotificationsEnabled() &&
+            !getActivity().shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS);
+        if (blocked) prefs().edit().putBoolean(NOTIFICATIONS_BLOCKED, true).apply();
         notificationPermission(call);
     }
 
@@ -390,14 +400,27 @@ public class NaisNativePlugin extends Plugin {
         return getContext().getApplicationContext();
     }
 
+    /**
+     * Read afresh on every check, since Android takes the permission back from an app left
+     * unused for months. Capacitor's own record of a refusal outlives a grant in the settings
+     * and such a reset, so a refusal is kept here instead and dropped once notifications are on.
+     */
     private String notificationState() {
-        if (NotificationManagerCompat.from(getContext()).areNotificationsEnabled()) return "granted";
+        SharedPreferences prefs = prefs();
+        if (NotificationManagerCompat.from(getContext()).areNotificationsEnabled()) {
+            if (prefs.contains(NOTIFICATIONS_BLOCKED)) prefs.edit().remove(NOTIFICATIONS_BLOCKED).apply();
+            return "granted";
+        }
         // Before Android 13 there is no permission to ask for: notifications were turned off
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return "denied";
-        PermissionState state = getPermissionState("notifications");
-        // GRANTED here means the permission is held but notifications are off in the settings
-        boolean ask = state == PermissionState.PROMPT || state == PermissionState.PROMPT_WITH_RATIONALE;
-        return ask ? "prompt" : "denied";
+        // Held, yet notifications are off in the settings
+        int permission = getContext().checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS);
+        if (permission == PackageManager.PERMISSION_GRANTED) return "denied";
+        return prefs.getBoolean(NOTIFICATIONS_BLOCKED, false) ? "denied" : "prompt";
+    }
+
+    private SharedPreferences prefs() {
+        return getContext().getSharedPreferences("NaisNative", Context.MODE_PRIVATE);
     }
 
     private Uri write(String name, String mime, byte[] bytes) throws IOException {

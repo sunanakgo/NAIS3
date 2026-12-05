@@ -123,6 +123,8 @@ export const ZH_CN = {
   'ui.androidStopGeneration': '停止',
   'ui.androidProgressChannel': '生成进度',
   'ui.androidDoneChannel': '生成完成',
+  'ui.androidCompletionNotificationHint': 'NAIS3 在后台时，队列完成后发送通知',
+  'ui.androidNotificationsBlocked': 'NAIS3 的通知已关闭。请在 Android 设置中允许。',
   'ui.browserAccountStorage': '令牌保存在开发用浏览器配置中。生成时使用所选账号。',
   'ui.account1': '账户 1',
   'ui.account2': '账户 2',
@@ -950,6 +952,14 @@ export const ZH_CN = {
   'ui.onboardingImportTitle': '导入现有数据',
   'ui.onboardingImportDone': '数据已导入。',
   'ui.onboardingImportOptional': '首次使用可直接跳过。之后随时可在 设置 → 存储 中导入。',
+  'ui.onboardingNotificationsTitle': '通知',
+  'ui.onboardingNotificationsBody':
+    '使用其他应用或关闭屏幕时，NAIS3 仍会继续生成。通知会显示进度，并在队列完成时提醒你。',
+  'ui.onboardingNotificationsAllow': '允许通知',
+  'ui.onboardingNotificationsOn': '通知已开启。',
+  'ui.onboardingNotificationsBlocked':
+    'NAIS3 的通知已关闭。请在 Android 设置中开启，然后回到这里。',
+  'ui.onboardingNotificationsOptional': '没有通知也会继续生成。之后随时可在 设置 → 生成 中更改。',
   'ui.onboardingTipsTitle': '实用提示',
   'ui.onboardingTipCommentTitle': '提示词注释',
   'ui.onboardingTipComment': '以 # 开头的整行为注释，不会被发送。',

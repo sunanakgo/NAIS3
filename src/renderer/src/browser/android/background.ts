@@ -18,6 +18,26 @@ let running = false
 let refused = false
 /** What the notification says now; a queue change that leaves it alone sends nothing */
 let shown = ''
+/** askAgain runs once per launch: a reset comes only after months away from the app */
+let askedAgain = false
+
+/**
+ * Android takes the notification permission back from an app left unused for a few months.
+ * Someone who turned completion notifications on is asked again as their first batch starts,
+ * while the app is in front; refusing turns the setting off, as the settings switch does.
+ * When Android will no longer ask ("denied"), nothing pops up: the settings switch shows it.
+ */
+async function askAgain(): Promise<void> {
+  if (askedAgain) return
+  askedAgain = true
+  const { value } = await window.nais.invoke('settings:get', { key: 'alert_native' })
+  if (value !== '1') return
+  if ((await NaisNative.notificationPermission()).state !== 'prompt') return
+  const { state } = await NaisNative.requestNotificationPermission()
+  if (state !== 'granted') {
+    await window.nais.invoke('settings:set', { key: 'alert_native', value: '0' })
+  }
+}
 
 function follow(queue: QueueStatus): void {
   const active = queue.items.filter((item) => isActive(item.state))
@@ -31,6 +51,8 @@ function follow(queue: QueueStatus): void {
     }
     return
   }
+  // A new batch. The dialog waits on a few calls, so the service below is asked to start first
+  if (batch.size === 0) void askAgain().catch(() => {})
   // A cancelled image leaves the count; a finished or failed one counts as done
   for (const item of queue.items) if (item.state === 'cancelled') batch.delete(item.id)
   for (const item of active) batch.add(item.id)

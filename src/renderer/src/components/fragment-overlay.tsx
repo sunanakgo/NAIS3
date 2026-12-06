@@ -206,18 +206,21 @@ export function FragmentOverlay(): React.JSX.Element {
         >
           <FileUp size={13} /> {t('ui.import')}
         </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="gap-1 text-[11.5px]"
-          title={t('ui.exportAllFragmentsZipShareBackup')}
-          onClick={async () => {
-            const n = await exportAll()
-            if (n > 0) toast(t('ui.exportedValueFragments', n), 'success')
-          }}
-        >
-          <FileDown size={13} /> {t('ui.export')}
-        </Button>
+        {/* 브라우저 런타임(안드로이드 포함)엔 ZIP 내보내기가 아직 없다 */}
+        {window.nais.runtime !== 'browser' && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="gap-1 text-[11.5px]"
+            title={t('ui.exportAllFragmentsZipShareBackup')}
+            onClick={async () => {
+              const n = await exportAll()
+              if (n > 0) toast(t('ui.exportedValueFragments', n), 'success')
+            }}
+          >
+            <FileDown size={13} /> {t('ui.export')}
+          </Button>
+        )}
       </div>
 
       <p className="px-1 text-[11px] text-faint">{t('ui.fragmentQuickEditHint')}</p>

@@ -415,13 +415,18 @@ function SceneGrid(): React.JSX.Element {
         <PresetDropdown />
         <CastSelector />
         <div className="mx-1 h-5 w-px bg-line" />
-        <IconBtn icon={<FileDown size={16} />} tip={t('ui.exportJson')} onClick={exportJson} />
-        <IconBtn icon={<FileUp size={16} />} tip={t('ui.importJson')} onClick={importJson} />
-        <IconBtn
-          icon={<FolderArchive size={16} />}
-          tip={t('ui.exportZip')}
-          onClick={() => void exportZip()}
-        />
+        {/* 브라우저 런타임(안드로이드 포함)엔 씬 파일 내보내기·가져오기가 아직 없다 */}
+        {window.nais.runtime !== 'browser' && (
+          <>
+            <IconBtn icon={<FileDown size={16} />} tip={t('ui.exportJson')} onClick={exportJson} />
+            <IconBtn icon={<FileUp size={16} />} tip={t('ui.importJson')} onClick={importJson} />
+            <IconBtn
+              icon={<FolderArchive size={16} />}
+              tip={t('ui.exportZip')}
+              onClick={() => void exportZip()}
+            />
+          </>
+        )}
         <IconBtn
           icon={<Pencil size={16} />}
           tip={t('ui.editMode')}
@@ -696,9 +701,11 @@ function BulkBar(): React.JSX.Element {
         </SelectContent>
       </Select>
 
-      <Button size="sm" variant="ghost" disabled={disabled} onClick={() => void bulkExportZip()}>
-        <FolderArchive size={13} /> ZIP
-      </Button>
+      {window.nais.runtime !== 'browser' && (
+        <Button size="sm" variant="ghost" disabled={disabled} onClick={() => void bulkExportZip()}>
+          <FolderArchive size={13} /> ZIP
+        </Button>
+      )}
       <Button
         size="sm"
         variant="ghost"

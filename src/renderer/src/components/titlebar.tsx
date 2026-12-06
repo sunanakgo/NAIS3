@@ -79,10 +79,11 @@ function UpdateButton(): React.JSX.Element | null {
 /** Anlas 잔액 + 예상 소모(-N). 토큰 미설정(잔액 없음)이면 표시하지 않음 */
 function AnlasChips({
   balance,
-  cost
+  cost = 0
 }: {
   balance: number | null
-  cost: number
+  /** 0이면 소모 칩을 그리지 않는다 */
+  cost?: number
 }): React.JSX.Element | null {
   const t = useT()
   if (balance === null) return null
@@ -345,7 +346,9 @@ export function Titlebar(): React.JSX.Element | null {
     )
   }
 
-  // 휴대폰 — 페이지 탭(아이콘만)과 Anlas, 설정만. 패널은 아래 탭(CompactWorkspace)으로 오간다
+  // 휴대폰 — 페이지 탭(아이콘만)과 Anlas 잔액, 설정만. 패널은 아래 탭(CompactWorkspace)으로 오간다.
+  // V5 게이지와 예상 소모(-N)까지 넣으면 412px 폭에서도 설정 버튼이 밀려나므로, 둘은 생성 버튼
+  // 아래 줄(GenerateCaption)로 옮겼다
   if (compact) {
     return (
       <motion.header
@@ -356,13 +359,9 @@ export function Titlebar(): React.JSX.Element | null {
       >
         <PageNav compact />
         <div className="flex-1" />
-        {/* 좁은 화면에선 Anlas 잔액이 더 중요하다 */}
-        <span className="hidden min-[400px]:contents">
-          <OpusUsageChip />
-        </span>
-        <AnlasChips balance={anlasBalance} cost={anlasCost} />
+        <AnlasChips balance={anlasBalance} />
         <BarButton
-          className="size-10"
+          className="size-10 shrink-0"
           onClick={() => setSettingsOpen(true)}
           aria-label={t('ui.settings')}
         >

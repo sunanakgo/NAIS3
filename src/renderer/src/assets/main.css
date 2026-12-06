@@ -8,6 +8,18 @@
 /* 마우스를 올릴 수 없는 화면 (휴대폰·태블릿). hover로만 드러나는 버튼을 여기서 보이거나 치운다 */
 @custom-variant touch (@media (hover: none));
 
+/* 터치 화면에서만 작은 버튼의 누르는 범위를 사방으로 넓힌다. 겉모양과 배치는 그대로다.
+   요소에 position(relative·absolute)이 있어야 하고, 이웃 버튼과 겹치지 않는 곳에만 쓴다 */
+@utility tap-area {
+  @media (hover: none) {
+    &::after {
+      content: '';
+      position: absolute;
+      inset: -6px -8px;
+    }
+  }
+}
+
 /* 안드로이드 앱은 상태 바·내비게이션 바 뒤까지 그린다 (viewport-fit=cover). Capacitor SystemBars가
    넣어 주는 변수를 먼저 쓴다 — 오래된 WebView는 env() 값이 0으로 나온다 */
 @utility safe-area {

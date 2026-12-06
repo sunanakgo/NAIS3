@@ -30,7 +30,7 @@ import { hasActiveSearchFilter } from '@shared/search-query'
 import type { LibraryImage, LibraryStack } from '@shared/types'
 import { imageUrl, thumbnailFallback } from '../lib/constants'
 import { useT } from '../lib/i18n'
-import { isAndroid } from '../lib/platform'
+import { isAndroid, useCompactLayout } from '../lib/platform'
 import { cn } from '../lib/utils'
 import { askConfirm, askText } from '../stores/dialog-store'
 import { useGenerationStore } from '../stores/generation-store'
@@ -79,7 +79,11 @@ export function LibraryMode(): React.JSX.Element {
   const loading = useLibraryStore((s) => s.loading)
   const loaded = useLibraryStore((s) => s.loaded)
   const currentStack = useLibraryStore((s) => s.currentStack)
-  const columns = useLibraryStore((s) => s.columns)
+  const storedColumns = useLibraryStore((s) => s.columns)
+  const compact = useCompactLayout()
+  // 휴대폰 폭엔 5열이 너무 잘고 툴바도 넘친다: 2~4열만 고르게 하고, 저장된 5열은 4열로 보인다
+  const columns = compact ? Math.min(storedColumns, 4) : storedColumns
+  const columnChoices = compact ? [2, 3, 4] : [2, 3, 4, 5]
   const cardOrientation = useLibraryStore((s) => s.cardOrientation)
   const setCardOrientation = useLibraryStore((s) => s.setCardOrientation)
   const editMode = useLibraryStore((s) => s.editMode)
@@ -335,14 +339,14 @@ export function LibraryMode(): React.JSX.Element {
             aria-label={t('ui.cardColumns')}
             className="flex items-center gap-0.5 rounded-md bg-surface-2 p-0.5"
           >
-            {[2, 3, 4, 5].map((n) => (
+            {columnChoices.map((n) => (
               <button
                 key={n}
                 onClick={() => setColumns(n)}
                 aria-label={t('ui.columnCount', n)}
                 aria-pressed={columns === n}
                 className={cn(
-                  'grid size-6 place-items-center rounded text-[11.5px] font-medium transition-colors',
+                  'grid size-6 place-items-center rounded text-[11.5px] touch:size-8 font-medium transition-colors',
                   columns === n ? 'bg-paper text-ink shadow-sm' : 'text-faint hover:text-ink'
                 )}
               >

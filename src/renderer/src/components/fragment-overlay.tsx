@@ -177,7 +177,7 @@ export function FragmentOverlay(): React.JSX.Element {
         <Button
           size="icon"
           variant="ghost"
-          className="h-7 w-7"
+          className="h-7 w-7 shrink-0"
           title={t('ui.close')}
           onClick={() => setOverlayOpen(false)}
         >
@@ -188,7 +188,7 @@ export function FragmentOverlay(): React.JSX.Element {
         <Button
           size="icon"
           variant="ghost"
-          className="h-7 w-7"
+          className="h-7 w-7 shrink-0"
           title={t('ui.resetSequentialCountersNameStartsFromTheFirstLineAgain')}
           onClick={async () => {
             await resetSequential()

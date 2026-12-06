@@ -458,7 +458,7 @@ export function PromptPanel(): React.JSX.Element {
           <Button
             size="icon"
             variant="ghost"
-            className="h-full w-7 rounded-r-none"
+            className="h-full w-7 rounded-r-none touch:w-10"
             aria-label={t('ui.decreaseBatchCount')}
             onClick={() => setBatchCount(batchCount - 1)}
           >
@@ -479,7 +479,7 @@ export function PromptPanel(): React.JSX.Element {
           <Button
             size="icon"
             variant="ghost"
-            className="h-full w-7 rounded-l-none"
+            className="h-full w-7 rounded-l-none touch:w-10"
             aria-label={t('ui.increaseBatchCount')}
             onClick={() => setBatchCount(batchCount + 1)}
           >
@@ -642,7 +642,7 @@ function CollapseHeader({
     <div className="flex shrink-0 items-center justify-between text-[12px] font-medium text-muted">
       <button
         onClick={onToggle}
-        className="flex items-center gap-1 transition-colors hover:text-ink"
+        className="tap-area relative flex items-center gap-1 transition-colors hover:text-ink"
         title={collapsed ? t('ui.expandValue', t(label)) : t('ui.collapseValue', t(label))}
       >
         <span>{t(label)}</span>
@@ -881,7 +881,7 @@ function SyntaxHelp(): React.JSX.Element {
     <Popover>
       <PopoverTrigger asChild>
         <button
-          className="grid size-5 place-items-center rounded text-faint transition-colors hover:text-ink"
+          className="tap-area relative grid size-5 place-items-center rounded text-faint transition-colors hover:text-ink"
           title={t('ui.promptSyntaxHelp')}
         >
           <Info size={13} />

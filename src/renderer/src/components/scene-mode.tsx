@@ -344,7 +344,7 @@ function SceneGrid(): React.JSX.Element {
   const create = useScenesStore((s) => s.create)
   const editMode = useScenesStore((s) => s.editMode)
   const setEditMode = useScenesStore((s) => s.setEditMode)
-  const columns = useScenesStore((s) => s.columns)
+  const storedColumns = useScenesStore((s) => s.columns)
   const setColumns = useScenesStore((s) => s.setColumns)
   const cardOrientation = useScenesStore((s) => s.cardOrientation)
   const setCardOrientation = useScenesStore((s) => s.setCardOrientation)
@@ -353,6 +353,9 @@ function SceneGrid(): React.JSX.Element {
   const reorder = useScenesStore((s) => s.reorder)
   const t = useT()
   const compact = useCompactLayout()
+  // 휴대폰 폭엔 5열이 너무 잘고 툴바도 넘친다: 2~4열만 고르게 하고, 저장된 5열은 4열로 보인다
+  const columns = compact ? Math.min(storedColumns, 4) : storedColumns
+  const columnChoices = compact ? [2, 3, 4] : [2, 3, 4, 5]
 
   // 스크롤 위치 복원 — 마운트 직후 + 씬 목록이 늦게 로드된 경우 한 번 더
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -483,14 +486,14 @@ function SceneGrid(): React.JSX.Element {
           aria-label={t('ui.cardColumns')}
           className="flex items-center gap-0.5 rounded-md bg-surface-2 p-0.5"
         >
-          {[2, 3, 4, 5].map((n) => (
+          {columnChoices.map((n) => (
             <button
               key={n}
               onClick={() => setColumns(n)}
               aria-label={t('ui.columnCount', n)}
               aria-pressed={columns === n}
               className={cn(
-                'grid h-6 w-6 place-items-center rounded text-[12px] font-medium transition-colors',
+                'grid h-6 w-6 place-items-center rounded text-[12px] touch:size-8 font-medium transition-colors',
                 columns === n ? 'bg-paper text-ink shadow-sm' : 'text-muted hover:text-ink'
               )}
             >

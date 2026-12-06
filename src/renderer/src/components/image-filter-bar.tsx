@@ -70,7 +70,7 @@ export function ImageSearchPill({
       aria-controls={panelId}
       title={t('ui.searchImages')}
       className={cn(
-        'no-drag flex h-6 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11.5px] font-medium transition-colors',
+        'no-drag flex h-6 shrink-0 items-center touch:h-8 gap-1 rounded-full border px-2.5 text-[11.5px] font-medium transition-colors',
         active
           ? 'border-accent/60 bg-accent/10 text-accent-ink'
           : open
@@ -513,7 +513,7 @@ function FilterPopover({
           aria-label={t('ui.searchFilters')}
           title={t('ui.searchFilters')}
           className={cn(
-            'relative grid size-7 shrink-0 place-items-center rounded-md border transition-colors',
+            'relative grid size-7 shrink-0 place-items-center rounded-md border touch:size-8 transition-colors',
             selections > 0
               ? 'border-accent/60 bg-accent/10 text-accent-ink'
               : 'border-line text-muted hover:bg-surface-2 hover:text-ink'

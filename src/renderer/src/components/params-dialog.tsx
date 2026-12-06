@@ -148,6 +148,7 @@ function ParamsDialogBody({
               <Button
                 size="icon"
                 variant={seedLocked ? 'accent' : 'ghost'}
+                className="shrink-0"
                 title={seedLocked ? t('ui.seedLocked') : t('ui.lockSeed')}
                 onClick={() => setSeedLocked(!seedLocked)}
               >
@@ -156,6 +157,7 @@ function ParamsDialogBody({
               <Button
                 size="icon"
                 variant="ghost"
+                className="shrink-0"
                 title={t('ui.randomSeed')}
                 onClick={() => patch({ seed: -1 })}
               >

@@ -11,7 +11,7 @@ export function Slider({
   return (
     <SliderPrimitive.Root
       className={cn(
-        'relative flex w-full touch-none select-none items-center data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50',
+        'relative flex w-full touch-none select-none items-center touch:min-h-8 data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50',
         className
       )}
       {...props}
@@ -22,7 +22,7 @@ export function Slider({
       <SliderPrimitive.Thumb
         aria-label={ariaLabel}
         aria-labelledby={ariaLabelledBy}
-        className="block size-3.5 rounded-full border border-accent bg-paper shadow transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+        className="block size-3.5 touch:size-5 rounded-full border border-accent bg-paper shadow transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
       />
     </SliderPrimitive.Root>
   )

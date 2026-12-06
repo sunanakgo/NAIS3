@@ -65,6 +65,15 @@ replaceOnce(
   ].join('\n')
 )
 
+// Phones stay upright: lying down leaves the compact layout too short for the prompt boxes.
+// Android 16+ ignores this on screens 600dp and wider for apps targeting API 36+, so tablets
+// and unfolded foldables still rotate and get the wide layout
+replaceOnce(
+  manifest,
+  'android:name=".MainActivity"',
+  'android:name=".MainActivity"\n            android:screenOrientation="portrait"'
+)
+
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const parts = /^(\d+)\.(\d+)\.(\d+)$/.exec(version)
 if (!parts) throw new Error(`package.json version ${version} is not MAJOR.MINOR.PATCH`)

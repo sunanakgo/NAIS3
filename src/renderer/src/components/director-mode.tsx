@@ -31,6 +31,7 @@ import {
   type LocalEditKind
 } from '@shared/types'
 import { useT } from '../lib/i18n'
+import { isAndroid } from '../lib/platform'
 import { useArtistTagsStore } from '../stores/artist-tags-store'
 import { askConfirm } from '../stores/dialog-store'
 import { openInDirector, useDirectorStore } from '../stores/director-store'
@@ -429,9 +430,16 @@ export function DirectorMode(): React.JSX.Element {
             onClick={() => fileRef.current?.click()}
           >
             <Upload size={44} strokeWidth={1.2} className="opacity-40" />
-            <p className="text-[14px] font-medium">{t('ui.openOrDragAnImageHere')}</p>
+            {/* 휴대폰엔 끌어다 놓기·우클릭이 없다 */}
+            <p className="text-[14px] font-medium">
+              {t(isAndroid ? 'ui.openAnImageHere' : 'ui.openOrDragAnImageHere')}
+            </p>
             <p className="text-[12px] opacity-60">
-              {t('ui.youCanAlsoRightClickAHistoryImageToSendItHere')}
+              {t(
+                isAndroid
+                  ? 'ui.longPressAHistoryImageToSendItHere'
+                  : 'ui.youCanAlsoRightClickAHistoryImageToSendItHere'
+              )}
             </p>
           </div>
         )}
@@ -518,7 +526,13 @@ export function DirectorMode(): React.JSX.Element {
         <div className="border-t border-line p-3">
           {!source || !selectedTool ? (
             <p className="py-3 text-center text-[12px] text-muted">
-              {t(!source ? 'ui.directorOpenImageFirst' : 'ui.directorSelectTool')}
+              {t(
+                !source
+                  ? 'ui.directorOpenImageFirst'
+                  : isAndroid
+                    ? 'ui.directorSelectToolTouch'
+                    : 'ui.directorSelectTool'
+              )}
             </p>
           ) : (
             <div className="grid gap-2.5">

@@ -10,7 +10,7 @@ import { useCharactersStore } from '../stores/characters-store'
 import { askConfirm } from '../stores/dialog-store'
 import { toast } from '../stores/toast-store'
 import { cn } from '../lib/utils'
-import { isAndroid } from '../lib/platform'
+import { isAndroid, useCompactLayout } from '../lib/platform'
 import { ImageContextMenu } from './image-context-menu'
 import { Lightbox } from './lightbox'
 import { PromptEditor } from './prompt-editor'
@@ -20,6 +20,7 @@ import { useT } from '../lib/i18n'
 
 export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
   const t = useT()
+  const compact = useCompactLayout()
   const select = useScenesStore((s) => s.select)
   const update = useScenesStore((s) => s.update)
   const adjustReserve = useScenesStore((s) => s.adjustReserve)
@@ -306,7 +307,9 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
           <p className="py-10 text-center text-[13px] text-faint">
             {favoritesOnly
               ? t('ui.noFavoritedImages')
-              : t('ui.noImagesGeneratedYetQueueAboveAndPressTheGenerateButtonOnTheLeft')}
+              : compact
+                ? t('ui.noImagesYetGenerateFromThePromptTab')
+                : t('ui.noImagesGeneratedYetQueueAboveAndPressTheGenerateButtonOnTheLeft')}
           </p>
         ) : (
           <div

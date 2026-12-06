@@ -993,9 +993,11 @@ function AccountSection(): React.JSX.Element {
       <div className="min-w-0">
         <p className="text-[13px] text-ink">{t('ui.naiAccount')}</p>
         <p className="mt-0.5 text-[11.5px] text-faint">
-          {window.nais.runtime === 'browser'
-            ? t('ui.browserAccountStorage')
-            : t('ui.tokensAreEncryptedWithTheOsKeychainWhenTheV5GaugeReaches0TheNextfc0344e')}
+          {isAndroid
+            ? t('ui.androidAccountStorage')
+            : window.nais.runtime === 'browser'
+              ? t('ui.browserAccountStorage')
+              : t('ui.tokensAreEncryptedWithTheOsKeychainWhenTheV5GaugeReaches0TheNextfc0344e')}
         </p>
       </div>
 
@@ -1292,6 +1294,9 @@ export function SettingsDialog({
   const [section, setSection] = useState<SectionId>('appearance')
   // 휴대폰 — 왼쪽 목록 대신 엄지 자리(아래)에 가로 탭을 두고 창을 더 길게 쓴다
   const compact = useCompactLayout()
+  // 휴대폰엔 키보드가 없다: 단축키 탭을 빼면 아래 탭 줄도 화면 폭에 들어간다
+  const navItems = compact ? NAV.filter((n) => n.id !== 'shortcuts') : NAV
+  const shown: SectionId = compact && section === 'shortcuts' ? 'appearance' : section
 
   const nav = (
     <nav
@@ -1309,7 +1314,7 @@ export function SettingsDialog({
           compact ? 'mx-auto' : 'flex-col items-stretch'
         )}
       >
-        {NAV.map(({ id, label, icon: Icon }) => (
+        {navItems.map(({ id, label, icon: Icon }) => (
           <TabsTrigger
             key={id}
             value={id}
@@ -1340,7 +1345,7 @@ export function SettingsDialog({
       >
         <DialogTitle className="sr-only">{t('ui.settings')}</DialogTitle>
         <Tabs
-          value={section}
+          value={shown}
           onValueChange={(v) => setSection(v as SectionId)}
           className={cn(
             'flex h-full w-full min-h-0 min-w-0 overflow-hidden',
@@ -1363,7 +1368,7 @@ export function SettingsDialog({
               )}
             >
               <h2 className="text-[14px] font-semibold text-ink">
-                {t(NAV.find((n) => n.id === section)?.label ?? 'ui.settings')}
+                {t(NAV.find((n) => n.id === shown)?.label ?? 'ui.settings')}
               </h2>
             </div>
             <div

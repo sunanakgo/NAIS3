@@ -17,6 +17,7 @@ import { useMemo, useRef, useState } from 'react'
 import type { Fragment } from '@shared/types'
 import { cn } from '../lib/utils'
 import { useT } from '../lib/i18n'
+import { isAndroid } from '../lib/platform'
 import { buildDisplayRows } from '../lib/folder-list'
 import { useFragmentsStore } from '../stores/fragments-store'
 import { toast } from '../stores/toast-store'
@@ -223,7 +224,9 @@ export function FragmentOverlay(): React.JSX.Element {
         )}
       </div>
 
-      <p className="px-1 text-[11px] text-faint">{t('ui.fragmentQuickEditHint')}</p>
+      <p className="px-1 text-[11px] text-faint">
+        {t(isAndroid ? 'ui.fragmentQuickEditHintTouch' : 'ui.fragmentQuickEditHint')}
+      </p>
 
       <div className="flex items-center gap-1.5">
         <div className="relative flex-1">

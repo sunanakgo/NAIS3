@@ -8,7 +8,12 @@ const TIPS: { icon: LucideIcon; title: MessageId; body: MessageId }[] = [
   { icon: Hash, title: 'ui.onboardingTipCommentTitle', body: 'ui.onboardingTipComment' },
   { icon: Puzzle, title: 'ui.onboardingTipFragmentTitle', body: 'ui.onboardingTipFragment' },
   { icon: Users, title: 'ui.onboardingTipCharacterTitle', body: 'ui.onboardingTipCharacter' },
-  { icon: LayoutGrid, title: 'ui.onboardingTipTabsTitle', body: 'ui.onboardingTipTabs' }
+  {
+    icon: LayoutGrid,
+    title: 'ui.onboardingTipTabsTitle',
+    // 안드로이드엔 웹 탭이 없다 (page-nav.tsx)
+    body: isAndroid ? 'ui.onboardingTipTabsAndroid' : 'ui.onboardingTipTabs'
+  }
 ]
 
 export function TipsStep(): React.JSX.Element {

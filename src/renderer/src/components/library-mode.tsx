@@ -30,6 +30,7 @@ import { hasActiveSearchFilter } from '@shared/search-query'
 import type { LibraryImage, LibraryStack } from '@shared/types'
 import { imageUrl, thumbnailFallback } from '../lib/constants'
 import { useT } from '../lib/i18n'
+import { isAndroid } from '../lib/platform'
 import { cn } from '../lib/utils'
 import { askConfirm, askText } from '../stores/dialog-store'
 import { useGenerationStore } from '../stores/generation-store'
@@ -402,9 +403,16 @@ export function LibraryMode(): React.JSX.Element {
           ) : empty ? (
             <div className="flex h-full flex-col items-center justify-center gap-3 text-faint">
               <ImagePlus size={44} strokeWidth={1.2} className="opacity-40" />
-              <p className="text-[14px] font-medium">{t('ui.addOrDragImagesHere')}</p>
+              {/* 휴대폰엔 끌어다 놓기가 없다: 히스토리의 길게 누르기 메뉴로 넣는다 */}
+              <p className="text-[14px] font-medium">
+                {t(isAndroid ? 'ui.addImagesHere' : 'ui.addOrDragImagesHere')}
+              </p>
               <p className="text-[12px] opacity-60">
-                {t('ui.youCanAlsoDropHistoryThumbnailsHere')}
+                {t(
+                  isAndroid
+                    ? 'ui.longPressAHistoryImageToAddItToTheLibrary'
+                    : 'ui.youCanAlsoDropHistoryThumbnailsHere'
+                )}
               </p>
             </div>
           ) : (

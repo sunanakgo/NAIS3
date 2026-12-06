@@ -42,6 +42,7 @@ import { useResolutionsStore } from '../stores/resolutions-store'
 import { askConfirm, askText } from '../stores/dialog-store'
 import { toast } from '../stores/toast-store'
 import { cn } from '../lib/utils'
+import { useCompactLayout } from '../lib/platform'
 import { ReserveCount } from './reserve-count'
 import { SceneCastDialog } from './scene-cast-dialog'
 import { SceneDetail } from './scene-detail'
@@ -351,6 +352,7 @@ function SceneGrid(): React.JSX.Element {
   const clearReserveAll = useScenesStore((s) => s.clearReserveAll)
   const reorder = useScenesStore((s) => s.reorder)
   const t = useT()
+  const compact = useCompactLayout()
 
   // 스크롤 위치 복원 — 마운트 직후 + 씬 목록이 늦게 로드된 경우 한 번 더
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -583,7 +585,12 @@ function SceneGrid(): React.JSX.Element {
         </DndContext>
         {scenes.length === 0 && (
           <p className="mt-6 text-center text-[13px] text-faint">
-            {t('ui.addASceneToSaveItsPromptAndResolutionQueueItWithThenGenerateWithf7ce9b6')}
+            {/* 휴대폰에선 생성 버튼이 왼쪽이 아니라 프롬프트 탭에 있다 */}
+            {t(
+              compact
+                ? 'ui.addASceneThenGenerateFromThePromptTab'
+                : 'ui.addASceneToSaveItsPromptAndResolutionQueueItWithThenGenerateWithf7ce9b6'
+            )}
           </p>
         )}
       </div>

@@ -26,6 +26,7 @@ export const EN = {
   'ui.fragmentContent': 'Fragment content',
   'ui.expandFragmentEditor': 'Expand editor',
   'ui.fragmentQuickEditHint': 'Double-click <fragment name> in any prompt to edit it directly.',
+  'ui.fragmentQuickEditHintTouch': 'Double-tap <fragment name> in any prompt to edit it directly.',
   'ui.fragmentEditorAutoSave': 'Changes are saved automatically.',
   'ui.naisBackup': 'NAIS backup',
   'ui.exportLegacyJson': 'Export legacy JSON',
@@ -94,6 +95,7 @@ export const EN = {
   'ui.v5CharacterPositionEditor': 'V5 character position editor',
   'ui.characterPositionInstructions':
     'Hover a numbered marker and drag it into place. Focus a marker and use the arrow keys to move by 0.1%, or 1% with Shift.',
+  'ui.characterPositionInstructionsTouch': 'Press and drag a numbered marker into place.',
   'ui.characterPositionCanvas': 'Character position canvas',
   'ui.characterPositionMarker': '{0} position: X {1}, Y {2}',
   'ui.expandPositionEditor': 'Expand position editor',
@@ -132,6 +134,8 @@ export const EN = {
     'Notifications are off for NAIS3. Allow them in Android settings.',
   'ui.browserAccountStorage':
     'Tokens are stored in the development browser profile. Generation uses the selected account.',
+  'ui.androidAccountStorage':
+    'Tokens are stored only on this device. Generation uses the selected account.',
   'ui.account1': 'Account 1',
   'ui.account2': 'Account 2',
   'ui.account3': 'Account 3',
@@ -174,6 +178,8 @@ export const EN = {
   'ui.addScene': 'Add scene',
   'ui.addASceneToSaveItsPromptAndResolutionQueueItWithThenGenerateWithf7ce9b6':
     'Add a scene to save its prompt and resolution, queue it with +, then generate with the button on the left.',
+  'ui.addASceneThenGenerateFromThePromptTab':
+    'Add a scene to save its prompt and resolution, queue it with +, then generate with the button in the Prompt tab.',
   'ui.valueSelected': '{0} selected',
   'ui.selectAll': 'Select all',
   'ui.clear': 'Clear',
@@ -466,6 +472,9 @@ export const EN = {
   'ui.addImages': 'Add images',
   'ui.addOrDragImagesHere': 'Add or drag images here',
   'ui.youCanAlsoDropHistoryThumbnailsHere': 'You can also drop history thumbnails here',
+  'ui.addImagesHere': 'Add images here',
+  'ui.longPressAHistoryImageToAddItToTheLibrary':
+    'You can also press and hold a history image to add it to the library',
   'ui.unstack': 'Unstack',
   'ui.unstackValueTheImagesAreNotDeletedAndReturnToUncategorized':
     'Unstack "{0}". The images are not deleted and return to uncategorized.',
@@ -508,6 +517,8 @@ export const EN = {
   'ui.noFavoritedImages': 'No favorited images.',
   'ui.noImagesGeneratedYetQueueAboveAndPressTheGenerateButtonOnTheLeft':
     'No images generated yet. Queue (+) above and press the Generate button on the left.',
+  'ui.noImagesYetGenerateFromThePromptTab':
+    'No images generated yet. Queue (+) above and press the Generate button in the Prompt tab.',
   'ui.generating': 'Generating…',
   'ui.loading': 'Loading…',
   'ui.manageCasts.5271e10': 'Manage Casts',
@@ -600,6 +611,9 @@ export const EN = {
   'ui.openOrDragAnImageHere': 'Open or drag an image here',
   'ui.youCanAlsoRightClickAHistoryImageToSendItHere':
     'You can also right-click a history image to send it here',
+  'ui.openAnImageHere': 'Tap to open an image',
+  'ui.longPressAHistoryImageToSendItHere':
+    'You can also press and hold a history image to send it here',
   'ui.processing': 'Processing…',
   'ui.dropHereToReplaceThisImage': 'Drop here to replace this image',
   'ui.openANewImageInDirectorTools': 'Open a new image in Director Tools',
@@ -688,10 +702,11 @@ export const EN = {
   'ui.directorOpenEditor': 'Open editor',
   'ui.directorAnalyze': 'Analyze',
   'ui.directorSelectTool': 'Pick a tool (double-click to run it right away)',
+  'ui.directorSelectToolTouch': 'Pick a tool (double-tap to run it right away)',
   'ui.directorOpenImageFirst': 'Open an image first',
   'ui.directorInstantRun': 'Run director tools instantly',
   'ui.directorInstantRunHint':
-    'A single click runs the tool (off: pick a tool, then press the button)',
+    'A single tap or click runs the tool (off: pick a tool, then press the button)',
   'ui.back': 'Back',
   'ui.forward': 'Forward',
   'ui.reload': 'Reload',
@@ -1009,6 +1024,8 @@ export const EN = {
   'ui.onboardingTipTabsTitle': 'Top tabs',
   'ui.onboardingTipTabs':
     'Switch to Scene, Director, Library and Web. Hide unused tabs in Settings → Appearance → Visible Tabs.',
+  'ui.onboardingTipTabsAndroid':
+    'Switch to Scene, Director and Library. Hide unused tabs in Settings → Appearance → Visible Tabs.',
   'ui.onboardingTipGenerate': 'Press {0} to generate right away.',
   'ui.onboardingTipLongPress': 'Press and hold an image to send, copy or delete it.',
   'ui.onboardingAppearanceTitle': 'Choose your look',

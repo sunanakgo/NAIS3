@@ -40,7 +40,9 @@ export function RecoverableBackups(): React.JSX.Element {
   return (
     <div className="mt-1 border-t border-line pt-3">
       <p className="text-[13px] text-ink">{t('ui.recoverableBackups')}</p>
-      <p className="mt-0.5 text-[11.5px] text-faint">{t('ui.recoverableBackupsHint')}</p>
+      <p className="mt-0.5 break-keep wrap-break-word text-[11.5px] text-faint">
+        {t('ui.recoverableBackupsHint')}
+      </p>
       {list === null ? (
         <p className="mt-2 text-[12px] text-muted">{t('ui.loading')}</p>
       ) : 'error' in list ? (

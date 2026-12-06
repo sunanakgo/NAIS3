@@ -405,7 +405,7 @@ export function LibraryMode(): React.JSX.Element {
               </Button>
             </div>
           ) : empty ? (
-            <div className="flex h-full flex-col items-center justify-center gap-3 text-faint">
+            <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-balance break-keep text-faint">
               <ImagePlus size={44} strokeWidth={1.2} className="opacity-40" />
               {/* 휴대폰엔 끌어다 놓기가 없다: 히스토리의 길게 누르기 메뉴로 넣는다 */}
               <p className="text-[14px] font-medium">

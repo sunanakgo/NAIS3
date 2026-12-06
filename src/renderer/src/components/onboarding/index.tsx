@@ -236,7 +236,8 @@ export function Onboarding(): React.JSX.Element {
             <section
               aria-label={t('ui.onboardingWelcomeTitle')}
               className={cn(
-                'relative isolate flex h-full w-full flex-col',
+                // 좁은 휴대폰 폭에서도 한국어 낱말이 중간에 끊기지 않게, 모든 단계가 물려받는다
+                'relative isolate flex h-full w-full flex-col break-keep wrap-break-word',
                 !compact && 'max-h-[720px] max-w-[880px] rounded-2xl'
               )}
               style={compact ? undefined : { zoom }}

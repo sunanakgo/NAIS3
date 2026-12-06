@@ -183,7 +183,7 @@ export function FragmentOverlay(): React.JSX.Element {
         >
           <X size={15} />
         </Button>
-        <span className="text-[13px] font-medium">{t('ui.fragmentPrompts')}</span>
+        <span className="break-keep text-[13px] font-medium">{t('ui.fragmentPrompts')}</span>
         <span className="font-mono text-[10.5px] text-faint">{items.length}</span>
         <Button
           size="icon"

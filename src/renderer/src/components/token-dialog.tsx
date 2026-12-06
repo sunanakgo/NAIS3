@@ -85,7 +85,9 @@ function Row({
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-2 py-2.5">
       <div className="min-w-0 flex-1 basis-32">
         <p className="text-[13px] text-ink">{label}</p>
-        {hint && <p className="mt-0.5 text-[11.5px] text-faint">{hint}</p>}
+        {hint && (
+          <p className="mt-0.5 break-keep wrap-break-word text-[11.5px] text-faint">{hint}</p>
+        )}
       </div>
       <div className="ml-auto max-w-full shrink-0 [&>*]:max-w-full">{children}</div>
     </div>
@@ -717,7 +719,7 @@ function StorageSection(): React.JSX.Element {
 
       <div className="mt-1 border-t border-line pt-3">
         <p className="text-[13px] text-ink">{t('ui.dataBackup')}</p>
-        <p className="mt-0.5 text-[11.5px] text-faint">
+        <p className="mt-0.5 break-keep wrap-break-word text-[11.5px] text-faint">
           {isAndroid
             ? t('ui.androidWorkspaceBackup')
             : window.nais.runtime === 'browser'
@@ -992,7 +994,7 @@ function AccountSection(): React.JSX.Element {
     <div className="flex min-h-full min-w-0 flex-col gap-3 overflow-x-hidden">
       <div className="min-w-0">
         <p className="text-[13px] text-ink">{t('ui.naiAccount')}</p>
-        <p className="mt-0.5 text-[11.5px] text-faint">
+        <p className="mt-0.5 break-keep wrap-break-word text-[11.5px] text-faint">
           {isAndroid
             ? t('ui.androidAccountStorage')
             : window.nais.runtime === 'browser'

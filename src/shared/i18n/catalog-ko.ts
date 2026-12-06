@@ -987,6 +987,7 @@ export const KO = {
   'ui.onboardingTipTabs':
     '씬·디렉터·라이브러리·웹으로 이동합니다. 안 쓰는 탭은 설정 → 모양 → 표시할 탭에서 숨길 수 있습니다.',
   'ui.onboardingTipGenerate': '{0} 키로 바로 생성할 수 있습니다.',
+  'ui.onboardingTipLongPress': '이미지를 길게 누르면 보내기·복사·삭제 메뉴가 열립니다.',
   'ui.onboardingAppearanceTitle': '모양 선택',
   'ui.onboardingPromptTitle': '프롬프트 입력 방식',
   'ui.onboardingPromptSingle': '한 칸',

@@ -2,6 +2,7 @@ import { History, Trash2 } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { hasActiveSearchFilter } from '@shared/search-query'
 import { thumbnailFallback } from '../lib/constants'
+import { isAndroid } from '../lib/platform'
 import { cn } from '../lib/utils'
 import { useT } from '../lib/i18n'
 import { KindBadge } from '../lib/kind-icon'
@@ -170,8 +171,8 @@ export function HistoryPanel(): React.JSX.Element {
                         className="size-full object-cover"
                         loading="lazy"
                         {...thumbnailFallback(item.filePath)}
-                        // 프리뷰로 드래그해서 메타데이터 열기
-                        draggable
+                        // 프리뷰로 드래그해서 메타데이터 열기. 안드로이드는 끈다: 터치 끌기가 길게 눌러 여는 메뉴를 가로챈다
+                        draggable={!isAndroid}
                         onDragStart={(e) => {
                           e.dataTransfer.setData('nais/file-path', item.filePath)
                           e.dataTransfer.effectAllowed = 'copy'

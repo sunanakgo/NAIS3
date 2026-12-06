@@ -10,6 +10,7 @@ import { useCharactersStore } from '../stores/characters-store'
 import { askConfirm } from '../stores/dialog-store'
 import { toast } from '../stores/toast-store'
 import { cn } from '../lib/utils'
+import { isAndroid } from '../lib/platform'
 import { ImageContextMenu } from './image-context-menu'
 import { Lightbox } from './lightbox'
 import { PromptEditor } from './prompt-editor'
@@ -350,8 +351,8 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
                     src={imageUrl(img.filePath)}
                     className="h-full w-full cursor-pointer object-cover"
                     loading="lazy"
-                    // 라이브러리/프리뷰로 드래그해서 추가 (히스토리 썸네일과 동일)
-                    draggable
+                    // 라이브러리/프리뷰로 드래그해서 추가 (히스토리 썸네일과 동일, 안드로이드는 끈다)
+                    draggable={!isAndroid}
                     onDragStart={(e) => {
                       e.dataTransfer.setData('nais/file-path', img.filePath)
                       e.dataTransfer.effectAllowed = 'copy'

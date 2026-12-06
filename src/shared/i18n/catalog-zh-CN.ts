@@ -971,6 +971,7 @@ export const ZH_CN = {
   'ui.onboardingTipTabs':
     '切换到场景、导演、资料库和网页。不用的标签页可以在 设置 → 外观 → 显示的标签 中隐藏。',
   'ui.onboardingTipGenerate': '按 {0} 即可直接生成。',
+  'ui.onboardingTipLongPress': '长按图片即可打开发送、复制、删除等菜单。',
   'ui.onboardingAppearanceTitle': '选择外观',
   'ui.onboardingPromptTitle': '提示词布局',
   'ui.onboardingPromptSingle': '一个框',

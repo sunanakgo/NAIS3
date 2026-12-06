@@ -1010,6 +1010,7 @@ export const EN = {
   'ui.onboardingTipTabs':
     'Switch to Scene, Director, Library and Web. Hide unused tabs in Settings → Appearance → Visible Tabs.',
   'ui.onboardingTipGenerate': 'Press {0} to generate right away.',
+  'ui.onboardingTipLongPress': 'Press and hold an image to send, copy or delete it.',
   'ui.onboardingAppearanceTitle': 'Choose your look',
   'ui.onboardingPromptTitle': 'Prompt Layout',
   'ui.onboardingPromptSingle': 'One box',

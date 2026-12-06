@@ -123,3 +123,30 @@ it('keeps zooming when plus is clicked twice quickly', async () => {
   )
   expect(div.textContent).toContain('100%')
 })
+
+it('pans with one finger only while the image is zoomed in', async () => {
+  const div = await renderStage()
+  const viewport = div.firstElementChild!
+  const frame = viewport.querySelector<HTMLElement>('.will-change-transform')!
+  const swipe = async (): Promise<void> => {
+    const touch = (type: string, x: number): PointerEvent =>
+      new PointerEvent(type, {
+        pointerId: 7,
+        pointerType: 'touch',
+        clientX: x,
+        clientY: 10,
+        bubbles: true
+      })
+    await act(async () => {
+      viewport.dispatchEvent(touch('pointerdown', 10))
+      viewport.dispatchEvent(touch('pointermove', 50))
+      viewport.dispatchEvent(touch('pointerup', 50))
+    })
+  }
+  await swipe()
+  expect(frame.style.transform).toContain('translate3d(0px, 0px,')
+  const plus = div.querySelector('button[title="확대"]') as HTMLButtonElement
+  await act(async () => plus.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })))
+  await swipe()
+  expect(frame.style.transform).toContain('translate3d(40px, 0px,')
+})

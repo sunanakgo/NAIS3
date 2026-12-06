@@ -6,6 +6,7 @@ import { Slider } from './ui/slider'
 import { Input } from './ui/input'
 import { MASK_PAINT_RGB } from '../lib/color'
 import { useT } from '../lib/i18n'
+import { isAndroid } from '../lib/platform'
 
 type View = { scale: number; x: number; y: number }
 
@@ -363,7 +364,9 @@ export function MaskEditor({
               {t('ui.inpaintMoveView')}
             </Button>
           </div>
-          <p className="text-center text-[11px] text-muted">{t('ui.inpaintNavigationHint')}</p>
+          <p className="text-center text-[11px] text-muted">
+            {t(isAndroid ? 'ui.inpaintNavigationHintTouch' : 'ui.inpaintNavigationHint')}
+          </p>
 
           <div className="flex w-full flex-wrap items-center gap-2">
             <Button

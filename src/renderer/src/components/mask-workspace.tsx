@@ -89,7 +89,7 @@ export function MaskWorkspace({
     movePan,
     endPan,
     panning
-  } = useImageViewport(width, height, 24)
+  } = useImageViewport(width, height, 24, { onPinchStart: cancelDrawing })
   const dataCanvas = useRef<HTMLCanvasElement | null>(null)
   const maskCanvasRef = useRef<HTMLCanvasElement>(null)
   const cursorCanvasRef = useRef<HTMLCanvasElement>(null)
@@ -404,6 +404,18 @@ export function MaskWorkspace({
     }
     scheduleCursor(point)
   }
+  // 두 번째 손가락이 닿으면 핀치 확대로 넘어간다: 첫 손가락으로 그리던 획·사각형은 버린다
+  function cancelDrawing(): void {
+    if (drawingPointer.current === null) return
+    drawingPointer.current = null
+    activeRectangle.current = null
+    if (activeStroke.current) {
+      activeStroke.current = null
+      replayHistory()
+    }
+    cancelPendingCursor()
+    cursorCanvasRef.current?.getContext('2d')?.clearRect(0, 0, width, height)
+  }
   function onPointerEnd(event: ReactPointerEvent<HTMLCanvasElement>): void {
     endPan(event)
     if (drawingPointer.current !== event.pointerId) return
@@ -447,7 +459,7 @@ export function MaskWorkspace({
     <div className={cn('relative min-h-0 overflow-hidden bg-paper', className)}>
       <div
         ref={viewportRef}
-        className={cn('absolute inset-0 overflow-hidden', panning && 'cursor-grabbing')}
+        className={cn('absolute inset-0 touch-none overflow-hidden', panning && 'cursor-grabbing')}
       >
         <div className="absolute will-change-transform" style={frameStyle}>
           <img

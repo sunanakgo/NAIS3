@@ -18,10 +18,21 @@ interface ViewTransform {
   pan: Point
 }
 
+interface TouchGesture {
+  pinch: { distance: number; mid: Point; zoom: number; pan: Point } | null
+  drag: { pointerId: number; pointer: Point; pan: Point } | null
+}
+
+/**
+ * 이미지 확대·이동. 마우스는 휠·가운데 버튼·스페이스+끌기, 터치는 두 손가락 핀치·끌기다.
+ * `oneFingerPan`이면 한 손가락 끌기로도 옮긴다 (그리기 도구가 없는 화면용).
+ * `onPinchStart`는 두 번째 손가락이 닿을 때 불린다: 첫 손가락으로 하던 일을 거두는 자리다
+ */
 export function useImageViewport(
   width: number,
   height: number,
-  padding = 16
+  padding = 16,
+  { oneFingerPan = false, onPinchStart }: { oneFingerPan?: boolean; onPinchStart?: () => void } = {}
 ): {
   viewportRef: React.RefObject<HTMLDivElement | null>
   frameStyle: CSSProperties
@@ -49,6 +60,13 @@ export function useImageViewport(
   const [panning, setPanning] = useState(false)
   const panStart = useRef<{ pointer: Point; pan: Point; pointerId: number } | null>(null)
   const spaceHeld = useRef(false)
+  // 터치 제스처는 네이티브 리스너가 다루므로, 렌더 사이의 최신 값을 ref로 넘겨 준다
+  const transformRef = useRef(transform)
+  const onPinchStartRef = useRef(onPinchStart)
+  useLayoutEffect(() => {
+    transformRef.current = transform
+    onPinchStartRef.current = onPinchStart
+  })
 
   useLayoutEffect(() => {
     const element = viewportRef.current
@@ -133,6 +151,102 @@ export function useImageViewport(
     viewport.addEventListener('wheel', onWheel, { passive: false })
     return () => viewport.removeEventListener('wheel', onWheel)
   }, [imageKey])
+
+  // 터치: 캡처 단계에서 먼저 받아, 핀치·끌기 중엔 안쪽 캔버스(그리기)로 이벤트를 넘기지 않는다
+  useEffect(() => {
+    const viewport = viewportRef.current
+    if (!viewport) return
+    const touches = new Map<number, Point>()
+    const gesture: TouchGesture = { pinch: null, drag: null }
+    const fromCenter = (point: Point): Point => {
+      const rect = viewport.getBoundingClientRect()
+      return { x: point.x - rect.left - rect.width / 2, y: point.y - rect.top - rect.height / 2 }
+    }
+    const twoFingers = (): { distance: number; mid: Point } => {
+      const [a, b] = [...touches.values()]
+      return {
+        distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+        mid: fromCenter({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
+      }
+    }
+    const startDrag = (pointerId: number): void => {
+      const pointer = touches.get(pointerId)
+      if (pointer) gesture.drag = { pointerId, pointer, pan: transformRef.current.pan }
+    }
+    const onDown = (event: PointerEvent): void => {
+      if (event.pointerType !== 'touch') return
+      touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      if (touches.size === 1) {
+        // 화면 위에 띄운 버튼을 누를 때는 이미지를 끌지 않는다
+        const onControl = (event.target as Element | null)?.closest(
+          'button, input, [role="slider"]'
+        )
+        if (oneFingerPan && !onControl) startDrag(event.pointerId)
+        return
+      }
+      event.stopPropagation()
+      if (touches.size !== 2) return
+      gesture.drag = null
+      const { zoom, pan } = transformRef.current
+      gesture.pinch = { ...twoFingers(), zoom, pan }
+      onPinchStartRef.current?.()
+    }
+    const onMove = (event: PointerEvent): void => {
+      if (!touches.has(event.pointerId)) return
+      touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      const { pinch, drag } = gesture
+      if (pinch && touches.size === 2) {
+        event.stopPropagation()
+        const { distance, mid } = twoFingers()
+        const zoom = Math.min(
+          MAX_ZOOM,
+          Math.max(MIN_ZOOM, (pinch.zoom * distance) / pinch.distance)
+        )
+        const anchored = zoomAroundPoint(pinch.pan, pinch.zoom, zoom, pinch.mid)
+        setStoredTransform({
+          key: imageKey,
+          zoom,
+          pan:
+            zoom <= 1
+              ? { x: 0, y: 0 }
+              : { x: anchored.x + mid.x - pinch.mid.x, y: anchored.y + mid.y - pinch.mid.y }
+        })
+      } else if (drag?.pointerId === event.pointerId) {
+        // 확대하지 않은 이미지는 핀치처럼 가운데에 둔다: 한 손가락으로 밀어내지 않는다
+        const { zoom } = transformRef.current
+        if (zoom <= 1) return
+        event.stopPropagation()
+        setStoredTransform({
+          key: imageKey,
+          zoom,
+          pan: {
+            x: drag.pan.x + event.clientX - drag.pointer.x,
+            y: drag.pan.y + event.clientY - drag.pointer.y
+          }
+        })
+      }
+    }
+    const onEnd = (event: PointerEvent): void => {
+      if (!touches.delete(event.pointerId)) return
+      if (gesture.pinch && touches.size < 2) {
+        gesture.pinch = null
+        // 남은 손가락은 그 자리에서 이어 끈다 (그리기 화면에선 아무 일도 하지 않는다)
+        const [rest] = touches.keys()
+        if (oneFingerPan && rest !== undefined) startDrag(rest)
+      }
+      if (gesture.drag?.pointerId === event.pointerId) gesture.drag = null
+    }
+    viewport.addEventListener('pointerdown', onDown, true)
+    viewport.addEventListener('pointermove', onMove, true)
+    viewport.addEventListener('pointerup', onEnd, true)
+    viewport.addEventListener('pointercancel', onEnd, true)
+    return () => {
+      viewport.removeEventListener('pointerdown', onDown, true)
+      viewport.removeEventListener('pointermove', onMove, true)
+      viewport.removeEventListener('pointerup', onEnd, true)
+      viewport.removeEventListener('pointercancel', onEnd, true)
+    }
+  }, [imageKey, oneFingerPan])
 
   function beginPan(event: ReactPointerEvent): boolean {
     if (event.button !== 1 && !(event.button === 0 && spaceHeld.current)) return false

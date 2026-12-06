@@ -699,6 +699,7 @@ export const ZH_CN = {
   'ui.inpaintFitToView': '适应窗口',
   'ui.inpaintMoveView': '移动画布',
   'ui.inpaintNavigationHint': '滚轮：缩放 · 空格 + 拖动 / 鼠标中键：平移',
+  'ui.inpaintNavigationHintTouch': '放大镜按钮：缩放 · 打开“移动画布”后拖动：平移',
   'ui.inpaintBrushSize': '画笔直径',
   'ui.reset': '重置',
   'ui.saved': '已保存',

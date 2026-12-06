@@ -1,12 +1,4 @@
-import {
-  closestCenter,
-  DndContext,
-  PointerSensor,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-  type DragStartEvent
-} from '@dnd-kit/core'
+import { closestCenter, DndContext, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core'
 import { restrictToVerticalAxis } from '@dnd-kit/modifiers'
 import {
   rectSortingStrategy,
@@ -19,6 +11,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { memo, useState, type CSSProperties } from 'react'
 import { FOLDER_COLORS, type ListFolder } from '@shared/types'
 import { useT } from '../lib/i18n'
+import { DRAGGABLE_TOUCH, useDragSensors } from '../lib/drag-sensors'
 import { cn } from '../lib/utils'
 import { DIVIDER_KEY, rowKey, type DisplayRow, type FolderListItem } from '../lib/folder-list'
 import {
@@ -80,7 +73,7 @@ function GridItem({
     <div
       ref={sortable.setNodeRef}
       style={dndStyle(sortable, true)}
-      className={cn('touch-none', sortable.isDragging && 'z-20 opacity-70')}
+      className={cn(DRAGGABLE_TOUCH, sortable.isDragging && 'z-20 opacity-70')}
       {...(disabled ? {} : sortable.attributes)}
       {...(disabled ? {} : sortable.listeners)}
     >
@@ -176,6 +169,7 @@ function FolderRowInner({
                   className="h-7 w-7 p-0"
                   title={t('ui.folderColor')}
                   onPointerDown={(e) => e.stopPropagation()}
+                  data-no-drag
                 >
                   <Palette size={13} />
                 </Button>
@@ -439,7 +433,8 @@ export function FolderListView<T extends FolderListItem>({
   renderKey?: unknown
 }): React.JSX.Element {
   const grid = renderTile != null && columns != null
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
+  // 휴대폰에선 손가락으로 끌지 않는다: 쓸면 스크롤, 길게 누르면 항목·폴더 메뉴
+  const sensors = useDragSensors(5, false)
   // 폴더 드래그 중엔 소속 카드를 임시로 접는다 — "따라오는지 애매한" UX 제거
   const [draggingFolderId, setDraggingFolderId] = useState<number | null>(null)
 

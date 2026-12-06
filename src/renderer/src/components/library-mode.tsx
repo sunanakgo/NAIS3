@@ -1,10 +1,7 @@
 import {
   DndContext,
   DragOverlay,
-  PointerSensor,
   useDroppable,
-  useSensor,
-  useSensors,
   type DragEndEvent,
   type DragStartEvent
 } from '@dnd-kit/core'
@@ -30,6 +27,7 @@ import { hasActiveSearchFilter } from '@shared/search-query'
 import type { LibraryImage, LibraryStack } from '@shared/types'
 import { imageUrl, thumbnailFallback } from '../lib/constants'
 import { useT } from '../lib/i18n'
+import { DRAGGABLE_TOUCH, useDragSensors } from '../lib/drag-sensors'
 import { isAndroid, useCompactLayout } from '../lib/platform'
 import { cn } from '../lib/utils'
 import { askConfirm, askText } from '../stores/dialog-store'
@@ -127,8 +125,9 @@ export function LibraryMode(): React.JSX.Element {
   const [lightboxIdx, setLightboxIdx] = useState(-1)
   const sentinelRef = useRef<HTMLDivElement>(null)
 
-  // 드래그 재정렬 (5px 이동해야 시작 — 클릭과 구분). DragOverlay 클론 방식은 씬 그리드와 동일
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
+  // 드래그 재정렬 (5px 이동해야 시작 — 클릭과 구분). DragOverlay 클론 방식은 씬 그리드와 동일.
+  // 휴대폰에선 편집 모드에서만 손가락으로 집는다: 평소엔 쓸면 스크롤, 길게 누르면 메뉴
+  const sensors = useDragSensors(5, editMode)
   const [dragImg, setDragImg] = useState<LibraryImage | null>(null)
   const onDragStart = (e: DragStartEvent): void => {
     setDragImg(images.find((i) => `img-${i.id}` === e.active.id) ?? null)
@@ -661,13 +660,21 @@ function ImageCard({
 }): React.JSX.Element {
   const sortable = useSortable({ id: `img-${img.id}`, disabled: sortDisabled })
   return (
-    <ImageContextMenu filePath={img.filePath} onDelete={onDelete} hideLibraryAdd extra={menuExtra}>
+    <ImageContextMenu
+      filePath={img.filePath}
+      onDelete={onDelete}
+      hideLibraryAdd
+      extra={menuExtra}
+      // 휴대폰 편집 모드에선 길게 누르기가 카드를 집는다. 일괄 작업은 아래 막대에 있다
+      disabled={isAndroid && editMode}
+    >
       <div
         ref={sortable.setNodeRef}
         {...sortable.attributes}
         {...sortable.listeners}
         className={cn(
-          'group relative cursor-pointer touch-none overflow-hidden rounded-lg border bg-surface-2 transition',
+          'group relative cursor-pointer overflow-hidden rounded-lg border bg-surface-2 transition',
+          DRAGGABLE_TOUCH,
           editMode && checked ? 'border-accent ring-2 ring-accent/40' : 'border-line'
         )}
         style={{ aspectRatio: CARD_ASPECT[orientation], ...dndStyle(sortable) }}

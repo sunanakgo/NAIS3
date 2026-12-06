@@ -24,9 +24,6 @@ import {
   closestCenter,
   DndContext,
   DragOverlay,
-  PointerSensor,
-  useSensor,
-  useSensors,
   type DragEndEvent,
   type DragStartEvent
 } from '@dnd-kit/core'
@@ -42,7 +39,8 @@ import { useResolutionsStore } from '../stores/resolutions-store'
 import { askConfirm, askText } from '../stores/dialog-store'
 import { toast } from '../stores/toast-store'
 import { cn } from '../lib/utils'
-import { useCompactLayout } from '../lib/platform'
+import { DRAGGABLE_TOUCH, useDragSensors } from '../lib/drag-sensors'
+import { isAndroid, useCompactLayout } from '../lib/platform'
 import { ReserveCount } from './reserve-count'
 import { SceneCastDialog } from './scene-cast-dialog'
 import { SceneDetail } from './scene-detail'
@@ -369,7 +367,8 @@ function SceneGrid(): React.JSX.Element {
 
   // 드래그 재정렬 (5px 이동해야 시작 — 클릭과 구분).
   // DragOverlay 사용: 드래그 중엔 가벼운 클론이 커서를 따라가고 원본은 숨겨 프레임 저하 방지
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
+  // 휴대폰에선 편집 모드에서만 손가락으로 집는다: 평소엔 쓸면 스크롤, 길게 누르면 메뉴
+  const sensors = useDragSensors(5, editMode)
   const [dragScene, setDragScene] = useState<Scene | null>(null)
   const onDragStart = (e: DragStartEvent): void => {
     setDragScene(scenes.find((s) => `scene-${s.id}` === e.active.id) ?? null)
@@ -873,13 +872,15 @@ const SceneCard = memo(function SceneCard({
 
   return (
     <ContextMenu>
-      <ContextMenuTrigger asChild>
+      {/* 휴대폰 편집 모드에선 길게 누르기가 카드를 집는다. 일괄 작업은 위 막대에 있다 */}
+      <ContextMenuTrigger asChild disabled={isAndroid && editMode}>
         <div
           ref={sortable.setNodeRef}
           {...sortable.attributes}
           {...sortable.listeners}
           className={cn(
-            'group relative touch-none overflow-hidden rounded-lg border bg-surface-2 transition',
+            'group relative overflow-hidden rounded-lg border bg-surface-2 transition',
+            DRAGGABLE_TOUCH,
             editMode && checked ? 'border-accent ring-2 ring-accent/40' : 'border-line',
             sortable.isDragging && 'shadow-xl'
           )}
@@ -972,6 +973,7 @@ const SceneCard = memo(function SceneCard({
                   aria-label={t('ui.namedMenu', scene.name)}
                   onClick={(e) => e.stopPropagation()}
                   onPointerDown={(e) => e.stopPropagation()}
+                  data-no-drag
                 >
                   <MoreVertical size={14} />
                 </button>
@@ -1026,6 +1028,7 @@ const SceneCard = memo(function SceneCard({
                 className="flex shrink-0 items-center gap-0.5 rounded-full bg-black/55 p-0.5"
                 onClick={(e) => e.stopPropagation()}
                 onPointerDown={(e) => e.stopPropagation()}
+                data-no-drag
               >
                 <button
                   className="grid size-5 place-items-center rounded-full text-white hover:bg-white/20 disabled:opacity-30"

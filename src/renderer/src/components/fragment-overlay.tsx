@@ -103,6 +103,7 @@ export function FragmentOverlay(): React.JSX.Element {
           title={t('ui.rename')}
           aria-label={t('ui.rename')}
           onPointerDown={(e) => e.stopPropagation()}
+          data-no-drag
           onClick={() => setRenamingId(fragment.id)}
         >
           <Pencil size={13} />

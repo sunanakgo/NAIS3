@@ -364,15 +364,16 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
                       'absolute left-1 top-1 grid size-6 place-items-center rounded-full backdrop-blur transition',
                       img.favorite
                         ? 'bg-favorite/90 text-black'
-                        : 'bg-black/40 text-white opacity-0 group-hover:opacity-100'
+                        : 'bg-black/40 text-white opacity-0 group-hover:opacity-100 touch:opacity-100'
                     )}
                     onClick={() => void toggleFavorite(img.id)}
                     title={t('ui.favorites')}
                   >
                     <Star size={13} fill={img.favorite ? 'currentColor' : 'none'} />
                   </button>
+                  {/* 터치에선 숨긴다: 길게 눌러 여는 메뉴로만 지운다 */}
                   <button
-                    className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/40 text-white opacity-0 backdrop-blur transition hover:bg-danger hover:text-on-danger group-hover:opacity-100"
+                    className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/40 text-white opacity-0 backdrop-blur transition hover:bg-danger hover:text-on-danger group-hover:opacity-100 touch:hidden"
                     onClick={() => void deleteImage(img.id)}
                     title={t('ui.delete')}
                   >

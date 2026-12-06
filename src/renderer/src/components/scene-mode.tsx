@@ -128,7 +128,7 @@ function PresetDropdown(): React.JSX.Element {
                     <span className="truncate">{p.name}</span>
                   </div>
                   <button
-                    className="shrink-0 rounded p-1 text-faint opacity-0 hover:text-ink group-hover:opacity-100"
+                    className="shrink-0 rounded p-1 text-faint opacity-0 hover:text-ink group-hover:opacity-100 touch:opacity-100"
                     onClick={async () => {
                       const name = await askText(t('ui.presetName'), p.name)
                       if (name) void renamePreset(p.id, name)
@@ -140,7 +140,7 @@ function PresetDropdown(): React.JSX.Element {
                   </button>
                   {presets.length > 1 && (
                     <button
-                      className="shrink-0 rounded p-1 text-faint opacity-0 hover:text-danger-ink group-hover:opacity-100"
+                      className="shrink-0 rounded p-1 text-faint opacity-0 hover:text-danger-ink group-hover:opacity-100 touch:opacity-100"
                       onClick={async () => {
                         if (
                           await askConfirm(t('ui.deletePreset'), {
@@ -262,7 +262,7 @@ function CastSelector(): React.JSX.Element {
                     </span>
                   </div>
                   <button
-                    className="shrink-0 rounded p-1 text-faint opacity-0 hover:text-danger-ink group-hover:opacity-100"
+                    className="shrink-0 rounded p-1 text-faint opacity-0 hover:text-danger-ink group-hover:opacity-100 touch:opacity-100"
                     onClick={async () => {
                       if (
                         await askConfirm(t('ui.deleteCast'), {
@@ -951,7 +951,7 @@ const SceneCard = memo(function SceneCard({
             <Popover>
               <PopoverTrigger asChild>
                 <button
-                  className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-black/55 text-white opacity-0 transition hover:bg-black/70 group-hover:opacity-100"
+                  className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-black/55 text-white opacity-0 transition hover:bg-black/70 group-hover:opacity-100 touch:opacity-100"
                   aria-label={t('ui.namedMenu', scene.name)}
                   onClick={(e) => e.stopPropagation()}
                   onPointerDown={(e) => e.stopPropagation()}

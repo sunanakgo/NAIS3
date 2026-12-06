@@ -158,7 +158,7 @@ function FolderRowInner({
             </button>
           )}
           {/* opacity로 숨김(display 아님) — 팝오버 열 때 트리거가 언마운트돼 앵커를 잃는 문제 방지 */}
-          <div className="flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+          <div className="flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 touch:opacity-100">
             <Button
               size="sm"
               variant="ghost"

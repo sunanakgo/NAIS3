@@ -5,6 +5,8 @@
 /* 낮은 창 높이 (온보딩처럼 세로로 긴 화면을 줄일 때) */
 @custom-variant short (@media (max-height: 820px));
 @custom-variant shorter (@media (max-height: 720px));
+/* 마우스를 올릴 수 없는 화면 (휴대폰·태블릿). hover로만 드러나는 버튼을 여기서 보이거나 치운다 */
+@custom-variant touch (@media (hover: none));
 
 /* 안드로이드 앱은 상태 바·내비게이션 바 뒤까지 그린다 (viewport-fit=cover). Capacitor SystemBars가
    넣어 주는 변수를 먼저 쓴다 — 오래된 WebView는 env() 값이 0으로 나온다 */

@@ -142,7 +142,7 @@ export const PromptPresetBar = memo(function PromptPresetBar(): React.JSX.Elemen
                     <span className="truncate">{p.name}</span>
                   </div>
                   <button
-                    className="shrink-0 rounded p-1 text-faint opacity-0 hover:text-ink focus-visible:opacity-100 group-hover:opacity-100"
+                    className="shrink-0 rounded p-1 text-faint opacity-0 hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 touch:opacity-100"
                     onClick={async () => {
                       const name = await askText(t('ui.presetName'), p.name)
                       if (name) void update(p.id, { name })
@@ -152,7 +152,7 @@ export const PromptPresetBar = memo(function PromptPresetBar(): React.JSX.Elemen
                     <Pencil size={12} />
                   </button>
                   <button
-                    className="shrink-0 rounded p-1 text-faint opacity-0 hover:text-ink focus-visible:opacity-100 group-hover:opacity-100"
+                    className="shrink-0 rounded p-1 text-faint opacity-0 hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 touch:opacity-100"
                     onClick={() => void duplicatePreset(p.id)}
                     title={t('ui.duplicate')}
                     aria-label={t('ui.duplicate')}
@@ -160,7 +160,7 @@ export const PromptPresetBar = memo(function PromptPresetBar(): React.JSX.Elemen
                     <Copy size={12} />
                   </button>
                   <button
-                    className="shrink-0 rounded p-1 text-faint opacity-0 hover:text-danger-ink focus-visible:opacity-100 group-hover:opacity-100"
+                    className="shrink-0 rounded p-1 text-faint opacity-0 hover:text-danger-ink focus-visible:opacity-100 group-hover:opacity-100 touch:opacity-100"
                     onClick={async () => {
                       if (await askConfirm(t('ui.deletePresetValue', p.name), { danger: true }))
                         void remove(p.id)

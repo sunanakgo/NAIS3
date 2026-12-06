@@ -180,10 +180,10 @@ export function HistoryPanel(): React.JSX.Element {
                       />
                     )}
                     <KindBadge kind={item.kind} />
-                    {/* 호버 삭제 — 기록만 삭제 (파일 보존) */}
+                    {/* 호버 삭제 — 기록만 삭제 (파일 보존). 터치에선 숨긴다: 썸네일 모서리를 잘못 눌러 지우지 않게, 길게 눌러 여는 메뉴로만 */}
                     <span
                       role="button"
-                      className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/45 text-white opacity-0 backdrop-blur transition hover:bg-danger hover:text-on-danger group-hover:opacity-100"
+                      className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/45 text-white opacity-0 backdrop-blur transition hover:bg-danger hover:text-on-danger group-hover:opacity-100 touch:hidden"
                       title={t('ui.removeFromHistoryFilePreserved')}
                       onClick={(e) => {
                         e.stopPropagation()

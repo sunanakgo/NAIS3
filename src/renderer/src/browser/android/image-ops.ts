@@ -1,3 +1,4 @@
+import { expandMaskBlocks, maskBlockGrid } from '@shared/inpaint-mask'
 import { directorReferenceBucket, referenceCanvasSize } from '@shared/precise-reference'
 import type { GatewayImageOps } from '../../../../gateway/routes'
 
@@ -82,6 +83,39 @@ async function prepareReference(image: Buffer, mode: 'canvas' | 'bucket'): Promi
   return output.toString('base64')
 }
 
+/** The desktop app's mask normalization (src/main/images/inpaint-mask.ts) on a canvas */
+async function normalizeMask(maskBase64: string, width: number, height: number): Promise<string> {
+  const bitmap = await decode(Buffer.from(maskBase64.replace(/^data:[^,]+,/, ''), 'base64'))
+  const grid = maskBlockGrid(width, height)
+  const small = surface(grid.width, grid.height)
+  try {
+    // On black, as sharp's flatten, then averaged down to one pixel per block
+    small.context.fillStyle = '#000000'
+    small.context.fillRect(0, 0, grid.width, grid.height)
+    small.context.drawImage(bitmap, 0, 0, grid.width, grid.height)
+  } finally {
+    bitmap.close()
+  }
+  const pixels = small.context.getImageData(0, 0, grid.width, grid.height).data
+  // One brightness per block, weighted as sharp's greyscale
+  const grey = new Uint8Array(grid.width * grid.height)
+  for (let i = 0; i < grey.length; i++) {
+    const p = i * 4
+    grey[i] = Math.round(0.2126 * pixels[p] + 0.7152 * pixels[p + 1] + 0.0722 * pixels[p + 2])
+  }
+  const full = surface(width, height)
+  full.context.putImageData(
+    new ImageData(
+      new Uint8ClampedArray(expandMaskBlocks(grey, 1, width, height, 4)),
+      width,
+      height
+    ),
+    0,
+    0
+  )
+  return (await png(full.canvas)).toString('base64')
+}
+
 export const canvasImageOps: GatewayImageOps = {
   size: async (image) => {
     const bitmap = await decode(image)
@@ -90,6 +124,13 @@ export const canvasImageOps: GatewayImageOps = {
     return size
   },
   prepareReference,
+  resize: (image, width, height) =>
+    redraw(
+      image,
+      () => ({ width, height }),
+      (context, bitmap) => context.drawImage(bitmap, 0, 0, width, height)
+    ),
+  normalizeMask,
   freeBgCodec: {
     // Flatten on white before upload, as on desktop: no hidden RGB under transparent
     // pixels and no metadata reach the third-party Space

@@ -4,6 +4,7 @@ import { resolve } from 'path'
 import sharp from 'sharp'
 import type { Plugin } from 'vite'
 import { freeBgImageCodec } from '../main/images/background-removal'
+import { normalizeInpaintMask } from '../main/images/inpaint-mask'
 import { prepareReferenceImage } from '../main/refs/reference-image'
 import { countWithQwenTokenizer, loadQwenTokenizer } from '../main/nai/qwen-tokenizer-core'
 import { buildT5Vocab, countT5Tokens, type T5TokenizerDef } from '../main/nai/t5-tokenizer-core'
@@ -33,6 +34,10 @@ const route = createGatewayRouter({
       return { width: metadata.width ?? 0, height: metadata.height ?? 0 }
     },
     prepareReference: (image, mode) => prepareReferenceImage(sharp, image, mode),
+    resize: (image, width, height) =>
+      sharp(image).resize(width, height, { fit: 'fill' }).png().toBuffer(),
+    normalizeMask: (maskBase64, width, height) =>
+      normalizeInpaintMask(sharp, maskBase64, width, height),
     freeBgCodec: freeBgImageCodec(sharp)
   },
   resources: {

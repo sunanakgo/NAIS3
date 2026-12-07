@@ -15,6 +15,7 @@ import {
 import { ENDPOINTS } from '../main/nai/endpoints'
 import { upscaleRequest } from '../main/nai/upscale-request'
 import { inpaintingModelFor, isV5Model, modelCapabilities } from '../shared/nai-models'
+import { snapNaiResolution } from '../shared/nai-resolution'
 import { referencesSentFor, referenceTypeForModel } from '../shared/precise-reference'
 import { parseSubscriptionResponse, type NaiSubscriptionResponse } from '../shared/subscription'
 import type { TagEntry } from '../shared/tag-search'
@@ -29,6 +30,10 @@ export interface GatewayImageOps {
   size: (image: Buffer) => Promise<{ width: number; height: number }>
   /** Precise Reference preprocessing for the model's reference format, as base64 PNG */
   prepareReference: (image: Buffer, mode: 'canvas' | 'bucket') => Promise<string>
+  /** Stretches the image to exactly width×height, as PNG (sharp's fit: 'fill') */
+  resize: (image: Buffer, width: number, height: number) => Promise<Buffer>
+  /** The inpaint mask as NAI expects it: opaque black and white on 8×8 blocks, as base64 PNG */
+  normalizeMask: (maskBase64: string, width: number, height: number) => Promise<string>
   freeBgCodec: Required<Pick<FreeBgRemovalOptions, 'prepare' | 'decode'>>
 }
 
@@ -176,7 +181,24 @@ export function createGatewayRouter(host: GatewayHost): GatewayRouter {
     if (path === 'generate') {
       const token = String(body.token ?? '')
       let request = body.request as GenerationRequest
-      const source = request.source
+      let source = request.source
+      // As the desktop app does (src/main/index.ts): NAI answers 400 unless width and height are
+      // multiples of 64, so an i2i source of any other size is snapped and stretched to fit
+      if (source) {
+        const snapped = snapNaiResolution(request.width, request.height)
+        if (snapped.width !== request.width || snapped.height !== request.height) {
+          const resized = await images.resize(
+            Buffer.from(source.imageBase64, 'base64'),
+            snapped.width,
+            snapped.height
+          )
+          source = { ...source, imageBase64: resized.toString('base64') }
+          request = { ...request, width: snapped.width, height: snapped.height }
+        }
+      }
+      const maskBase64 = source?.maskBase64
+        ? await images.normalizeMask(source.maskBase64, request.width, request.height)
+        : undefined
       const preparedVibes = await prepareVibes(
         token,
         request.model,
@@ -201,10 +223,10 @@ export function createGatewayRouter(host: GatewayHost): GatewayRouter {
               i2i: {
                 strength: source.strength,
                 noise: source.noise,
-                extraNoiseSeed: request.seed - 1,
+                extraNoiseSeed: Math.max(0, request.seed - 1),
                 colorCorrect: false,
                 imageBase64: source.imageBase64,
-                ...(source.maskBase64 ? { maskBase64: source.maskBase64 } : {})
+                ...(maskBase64 ? { maskBase64 } : {})
               }
             }
           : {}),

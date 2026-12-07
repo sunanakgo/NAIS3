@@ -10,6 +10,7 @@ import { getSetting, markOnboardingPending } from './db/settings'
 import { preprocessRequest } from './fragments/request'
 import { effectiveSteps, inpaintingModelFor, modelCapabilities } from '../shared/nai-models'
 import { snapNaiResolution } from '../shared/nai-resolution'
+import { normalizeInpaintMask } from './images/inpaint-mask'
 import { fragmentSource } from './fragments/repo'
 import {
   getMemoryImage,
@@ -258,7 +259,7 @@ const startup = app.whenReady().then(async () => {
       }
     }
     const normalizedMaskBase64 = source?.maskBase64
-      ? await normalizeInpaintMask(source.maskBase64, request.width, request.height)
+      ? await normalizeInpaintMask(sharp, source.maskBase64, request.width, request.height)
       : undefined
     if (source?.maskBase64 && !request.model.includes('inpainting')) {
       // TODO(fixture): 인페인트 실캡처로 모델 스위칭 여부 확정 필요 (웹 enum에 -inpainting 존재)
@@ -402,50 +403,3 @@ app.on('window-all-closed', () => {
 app.on('quit', () => {
   closeDb()
 })
-
-/**
- * NAI 인페인트 마스크 정규화 (NAIS2 검증):
- * 원본(소스 이미지) 해상도로 순수 이진화(흰=재생성). 서버가 이 마스크로 깨끗이 합성한다.
- * 클라이언트 합성/erode/blur 불필요 — 오히려 경계 심을 만든다.
- */
-async function normalizeInpaintMask(
-  maskBase64: string,
-  width: number,
-  height: number
-): Promise<string> {
-  // 마스크를 1/8로 축소 후 8배 확대(nearest) → 8×8 잠재 블록에 정렬.
-  // 1px 경계는 latent 다운스케일 시 애매한 픽셀을 만들어 seam/노이즈를 유발하므로 8px로 스냅한다.
-  const mw = Math.max(1, Math.round(width / 8))
-  const mh = Math.max(1, Math.round(height / 8))
-
-  // 원본 마스크를 이진화 → 1/8 축소 (블록에 흰색이 조금이라도 있으면 흰색으로: 평균 후 낮은 threshold)
-  const small = await sharp(Buffer.from(stripDataUrl(maskBase64), 'base64'))
-    .flatten({ background: '#000000' })
-    .greyscale()
-    .resize(mw, mh, { fit: 'fill' }) // 평균 다운스케일
-    .raw()
-    .toBuffer()
-
-  // 8배 확대 + RGB 흑백 (NAI는 RGB 마스크 기대). 블록 평균 > 25면 흰색
-  const rgb = Buffer.alloc(width * height * 3)
-  for (let y = 0; y < height; y++) {
-    const sy = Math.min(mh - 1, Math.floor(y / 8))
-    for (let x = 0; x < width; x++) {
-      const sx = Math.min(mw - 1, Math.floor(x / 8))
-      const v = small[sy * mw + sx] > 25 ? 255 : 0
-      const dst = (y * width + x) * 3
-      rgb[dst] = v
-      rgb[dst + 1] = v
-      rgb[dst + 2] = v
-    }
-  }
-
-  const png = await sharp(rgb, { raw: { width, height, channels: 3 } })
-    .png({ compressionLevel: 0 })
-    .toBuffer()
-  return png.toString('base64')
-}
-
-function stripDataUrl(base64: string): string {
-  return base64.replace(/^data:[^,]+,/, '')
-}

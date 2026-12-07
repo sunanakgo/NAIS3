@@ -96,7 +96,7 @@ jobs:
           trap 'rm -f "$keystore"' EXIT
 
           if [[ -n "${ANDROID_KEYSTORE_BASE64}" ]]; then
-            name="NAIS3-${version}-android"
+            name="NAIS3-${version}-android-beta"
             printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
             # PKCS12 keystores (keytool's default) use one password for both
             if [[ -z "${ANDROID_KEY_PASSWORD}" ]]; then
@@ -106,7 +106,7 @@ jobs:
             # Without the release key, sign with a key made for this run so the APK still
             # installs. Android will not update one install with an APK signed by another key.
             echo "::warning::Release signing secrets are missing; the APK is signed with a one-off test key."
-            name="NAIS3-${version}-android-testkey"
+            name="NAIS3-${version}-android-beta-testkey"
             export ANDROID_KEYSTORE_PASSWORD="$(openssl rand -hex 24)"
             export ANDROID_KEY_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
             export ANDROID_KEY_ALIAS=nais3-test

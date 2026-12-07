@@ -83,7 +83,10 @@ if (minor > 999 || patch > 999) throw new Error(`Version ${version} does not fit
 const versionCode = major * 1_000_000 + minor * 1_000 + patch
 const gradle = join(app, 'build.gradle')
 replaceOnce(gradle, 'versionCode 1\n', `versionCode ${versionCode}\n`)
-replaceOnce(gradle, 'versionName "1.0"', `versionName "${version}"`)
+// The Android app is still a beta: the name says so next to the desktop version, and the code
+// stays comparable. vite.android.config.ts shows the same name in settings, and android.yml
+// puts "android-beta" in the APK file name
+replaceOnce(gradle, 'versionName "1.0"', `versionName "${version} (Android Beta)"`)
 
 // Launcher icons. The adaptive icon's foreground is the icon's rounded square at 80 of 108 dp,
 // so the 72 dp the launcher shows is all square and the mark stays inside the 66 dp safe zone.

@@ -88,8 +88,9 @@ async function gateway<T>(route: string, body: unknown, signal?: AbortSignal): P
     signal
   })
   const result = (await response.json()) as T & { error?: string }
-  if (!response.ok || result.error)
-    throw new Error(result.error ?? `Gateway error ${response.status}`)
+  // Only a failed request throws: an `error` field in a 200 answer is the route's result,
+  // as the desktop IPC handlers return it
+  if (!response.ok) throw new Error(result.error ?? `Gateway error ${response.status}`)
   return result
 }
 

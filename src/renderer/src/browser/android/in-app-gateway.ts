@@ -86,7 +86,10 @@ const spaceFetch: typeof fetch = async (input, init) => {
 
 const route = createGatewayRouter({ images: canvasImageOps, resources, spaceFetch })
 
-/** Same contract as the development gateway's HTTP route: an `error` field is thrown */
+/**
+ * Same contract as the development gateway's HTTP route: a route that throws rejects,
+ * while a returned `error` field (an invalid token, no artist tags) is a result
+ */
 export async function inAppGateway<T>(
   path: string,
   body: unknown,
@@ -95,7 +98,5 @@ export async function inAppGateway<T>(
   signal?.throwIfAborted()
   // The HTTP gateway receives a JSON copy; pass the same here so both see equal input
   const copy = JSON.parse(JSON.stringify(body ?? {})) as Record<string, unknown>
-  const result = (await route(path, copy, signal)) as T & { error?: string }
-  if (result && typeof result === 'object' && result.error) throw new Error(result.error)
-  return result
+  return (await route(path, copy, signal)) as T
 }

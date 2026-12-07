@@ -59,7 +59,7 @@ export function AccountStep({ done, onDone }: StepProps): React.JSX.Element {
     try {
       result = await window.nais.invoke('nai:addAccount', { token: draft.trim() })
     } catch (err) {
-      // 통신 실패, 또는 브라우저 gateway가 잘못된 토큰 응답을 예외로 바꾼 경우
+      // 통신 실패: 잘못된 토큰은 예외가 아니라 valid: false 결과로 온다
       setStatus('fail')
       setError(err instanceof Error && err.message ? err.message : t('ui.tokenValidationFailed'))
       return

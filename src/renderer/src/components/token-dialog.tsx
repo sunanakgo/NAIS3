@@ -741,11 +741,16 @@ function ShortcutsSection(): React.JSX.Element {
   const setBinding = useShortcutsStore((s) => s.setBinding)
   const resetDefaults = useShortcutsStore((s) => s.resetDefaults)
 
+  // 탭 전환이나 설정창 닫힘으로 언마운트될 때 녹화 상태가 남아 전역 단축키가 막히지 않게 정리
+  useEffect(() => () => setRecording(null), [setRecording])
+
   // 녹화 중 키 입력을 캡처
   useEffect(() => {
     if (!recording) return
     const onKey = (e: KeyboardEvent): void => {
       e.preventDefault()
+      e.stopPropagation()
+      if (e.repeat) return
       if (e.key === 'Escape') {
         setRecording(null)
         return
@@ -770,9 +775,12 @@ function ShortcutsSection(): React.JSX.Element {
           <div key={action} className="flex items-center justify-between gap-4 py-2.5">
             <span className="text-[13px] text-ink">{t(SHORTCUT_LABELS[action])}</span>
             <button
+              type="button"
+              aria-pressed={recording === action}
+              aria-label={`${t(SHORTCUT_LABELS[action])}: ${recording === action ? t('ui.pressKeys') : formatCombo(bindings[action])}`}
               onClick={() => setRecording(recording === action ? null : action)}
               className={cn(
-                'min-w-24 rounded-md border px-3 py-1 text-center font-mono text-[12px] transition-colors',
+                'min-w-24 rounded-md border px-3 py-1 text-center font-mono text-[12px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/40',
                 recording === action
                   ? 'border-accent bg-accent/10 text-accent-ink'
                   : 'border-line bg-surface-2/60 text-muted hover:text-ink'

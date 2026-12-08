@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useT } from '../lib/i18n'
 import { useDialogStore } from '../stores/dialog-store'
 import { Button } from './ui/button'
-import { Dialog, DialogContent, DialogTitle } from './ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog'
 
 /** askText/askConfirm 요청을 실제로 렌더하는 호스트 — App에 1회 배치 */
 export function TextPromptHost(): React.JSX.Element {
@@ -19,24 +19,36 @@ function TextPrompt(): React.JSX.Element {
   const req = useDialogStore((s) => s.textPrompt)
   const resolve = useDialogStore((s) => s._resolve)
   const [value, setValue] = useState('')
+  const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    if (req) setValue(req.value)
+    if (!req) return
+    setValue(req.value)
+    if (req.value) {
+      queueMicrotask(() => inputRef.current?.select())
+    }
   }, [req])
 
   return (
     <Dialog open={!!req} onOpenChange={(o) => !o && resolve(null)}>
-      <DialogContent className="max-w-[380px] p-5">
-        <DialogTitle className="mb-3">{req?.title}</DialogTitle>
+      <DialogContent aria-describedby={undefined} className="max-w-[380px] p-5">
+        <DialogTitle className="mb-3 pr-8">{req?.title}</DialogTitle>
         <input
+          ref={inputRef}
           autoFocus
-          className="w-full rounded-md border border-line bg-paper px-3 py-2 text-[14px] outline-none focus:border-accent"
+          aria-label={req?.title}
+          className="w-full rounded-md border border-line bg-paper px-3 py-2 text-[14px] outline-none focus:border-accent focus-visible:ring-2 focus-visible:ring-accent/40"
           value={value}
           placeholder={req?.placeholder}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return
             if (e.key === 'Enter' && value.trim()) resolve(value.trim())
-            else if (e.key === 'Escape') resolve(null)
+            else if (e.key === 'Escape') {
+              e.preventDefault()
+              e.stopPropagation()
+              resolve(null)
+            }
           }}
         />
         <div className="mt-4 flex justify-end gap-2">
@@ -59,20 +71,23 @@ function ConfirmPrompt(): React.JSX.Element {
 
   return (
     <Dialog open={!!req} onOpenChange={(o) => !o && resolve(false)}>
-      <DialogContent className="max-w-[400px] p-5">
-        <DialogTitle className="mb-2">{req?.title}</DialogTitle>
+      <DialogContent
+        {...(req?.message ? {} : { 'aria-describedby': undefined })}
+        className="max-w-[400px] p-5"
+      >
+        <DialogTitle className="mb-2 pr-8">{req?.title}</DialogTitle>
         {req?.message && (
-          <p className="whitespace-pre-line text-[13px] leading-relaxed text-muted">
+          <DialogDescription className="whitespace-pre-line text-[13px] leading-relaxed text-muted">
             {req.message}
-          </p>
+          </DialogDescription>
         )}
         <div className="mt-5 flex justify-end gap-2">
-          <Button variant="ghost" onClick={() => resolve(false)}>
+          <Button variant="ghost" autoFocus={!!req?.danger} onClick={() => resolve(false)}>
             {t('ui.no')}
           </Button>
           <Button
             variant={req?.danger ? 'danger' : 'accent'}
-            autoFocus
+            autoFocus={!req?.danger}
             onClick={() => resolve(true)}
           >
             {req?.confirmLabel}

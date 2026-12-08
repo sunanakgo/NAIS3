@@ -23,6 +23,8 @@ interface ConfirmReq {
 interface DialogState {
   textPrompt: TextPromptReq | null
   confirm: ConfirmReq | null
+  _textQueue: TextPromptReq[]
+  _confirmQueue: ConfirmReq[]
   askText: (title: string, defaultValue?: string, placeholder?: string) => Promise<string | null>
   askConfirm: (
     title: string,
@@ -35,29 +37,43 @@ interface DialogState {
 export const useDialogStore = create<DialogState>((set, get) => ({
   textPrompt: null,
   confirm: null,
+  _textQueue: [],
+  _confirmQueue: [],
   askText: (title, defaultValue = '', placeholder) =>
     new Promise((resolve) => {
-      set({ textPrompt: { title, value: defaultValue, placeholder, resolve } })
+      const req: TextPromptReq = { title, value: defaultValue, placeholder, resolve }
+      if (get().textPrompt) {
+        set((s) => ({ _textQueue: [...s._textQueue, req] }))
+      } else {
+        set({ textPrompt: req })
+      }
     }),
   askConfirm: (title, opts) =>
     new Promise((resolve) => {
-      set({
-        confirm: {
-          title,
-          message: opts?.message,
-          confirmLabel: opts?.confirmLabel ?? t('ui.ok'),
-          danger: opts?.danger ?? false,
-          resolve
-        }
-      })
+      const req: ConfirmReq = {
+        title,
+        message: opts?.message,
+        confirmLabel: opts?.confirmLabel ?? t('ui.ok'),
+        danger: opts?.danger ?? false,
+        resolve
+      }
+      if (get().confirm) {
+        set((s) => ({ _confirmQueue: [...s._confirmQueue, req] }))
+      } else {
+        set({ confirm: req })
+      }
     }),
   _resolve: (value) => {
-    get().textPrompt?.resolve(value)
-    set({ textPrompt: null })
+    const { textPrompt, _textQueue } = get()
+    const [next = null, ...rest] = _textQueue
+    set({ textPrompt: next, _textQueue: rest })
+    textPrompt?.resolve(value)
   },
   _resolveConfirm: (ok) => {
-    get().confirm?.resolve(ok)
-    set({ confirm: null })
+    const { confirm, _confirmQueue } = get()
+    const [next = null, ...rest] = _confirmQueue
+    set({ confirm: next, _confirmQueue: rest })
+    confirm?.resolve(ok)
   }
 }))
 

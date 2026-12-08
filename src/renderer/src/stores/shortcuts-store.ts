@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { MessageId } from '@shared/i18n'
+import { modelCapabilities } from '@shared/nai-models'
 import { t } from '../lib/i18n'
 import { useCharactersStore } from './characters-store'
 import { useFragmentsStore } from './fragments-store'
@@ -7,6 +8,7 @@ import { useGenerationStore } from './generation-store'
 import { useLayoutStore } from './layout-store'
 import { useCharRefsStore, useVibesStore } from './refs-store'
 import { useScenesStore } from './scenes-store'
+import { useSidePageStore } from './side-page-store'
 import { toast } from './toast-store'
 
 export type ShortcutAction =
@@ -58,26 +60,55 @@ const DEFAULTS: Record<ShortcutAction, string> = {
 
 const isMac = typeof navigator !== 'undefined' && navigator.platform.toLowerCase().includes('mac')
 
+const IGNORED_KEYS = new Set([
+  'Meta',
+  'Control',
+  'Shift',
+  'Alt',
+  'Dead',
+  'Process',
+  'Unidentified',
+  ''
+])
+
+function normalizeSavedCombo(combo: string): string {
+  if (combo === ' ') return 'Space'
+  if (combo.endsWith('+ ')) return `${combo.slice(0, -1)}Space`
+  return combo
+}
+
 /** KeyboardEvent → 정규화 콤보 문자열 (예: "Mod+Enter") */
 export function comboFromEvent(e: KeyboardEvent): string | null {
-  const mod = ['Meta', 'Control', 'Shift', 'Alt']
-  if (mod.includes(e.key)) return null // 수정자만 눌린 상태는 무시
+  if (e.isComposing || IGNORED_KEYS.has(e.key)) return null
   const parts: string[] = []
   if (e.metaKey || e.ctrlKey) parts.push('Mod')
   if (e.shiftKey) parts.push('Shift')
   if (e.altKey) parts.push('Alt')
-  parts.push(e.key.length === 1 ? e.key.toUpperCase() : e.key)
+  const key = e.key === ' ' ? 'Space' : e.key.length === 1 ? e.key.toUpperCase() : e.key
+  parts.push(key)
   return parts.join('+')
 }
 
-/** 표시용 (⌘/Ctrl, ↵ 등) */
+/** 표시용 (⌘/Ctrl, ↵ 등). '+' 키와 Space도 손실 없이 표시한다. */
 export function formatCombo(combo: string): string {
-  return combo
-    .replace('Mod', isMac ? '⌘' : 'Ctrl')
-    .replace('Enter', '↵')
-    .replace('Shift', '⇧')
-    .replace('Alt', isMac ? '⌥' : 'Alt')
-    .split('+')
+  const tokens: string[] = []
+  let rest = combo
+  for (const prefix of ['Mod+', 'Shift+', 'Alt+'] as const) {
+    if (rest.startsWith(prefix)) {
+      tokens.push(prefix.slice(0, -1))
+      rest = rest.slice(prefix.length)
+    }
+  }
+  if (rest) tokens.push(rest)
+  return tokens
+    .map((tok) => {
+      if (tok === 'Mod') return isMac ? '⌘' : 'Ctrl'
+      if (tok === 'Shift') return '⇧'
+      if (tok === 'Alt') return isMac ? '⌥' : 'Alt'
+      if (tok === 'Enter') return '↵'
+      if (tok === ' ' || tok === 'Space') return 'Space'
+      return tok
+    })
     .join(' ')
 }
 
@@ -116,10 +147,10 @@ function runAction(action: ShortcutAction): void {
       layout.setCenterMode('main')
       break
     case 'modeScene':
-      layout.setCenterMode('scene')
+      if (!layout.hiddenPages.includes('scene')) layout.setCenterMode('scene')
       break
     case 'modeDirector':
-      layout.setCenterMode('director')
+      if (!layout.hiddenPages.includes('director')) layout.setCenterMode('director')
       break
     case 'openCharacter':
       toggleOverlay('char')
@@ -134,7 +165,12 @@ function runAction(action: ShortcutAction): void {
       toggleOverlay('cref')
       break
     case 'openParams':
-      window.dispatchEvent(new CustomEvent('shortcut:openParams'))
+      if (!layout.leftOpen) {
+        layout.toggleLeft()
+        layout.setParamsOpen(true)
+      } else {
+        layout.setParamsOpen(!layout.paramsOpen)
+      }
       break
     case 'resetFragmentCounters':
       void useFragmentsStore
@@ -146,6 +182,11 @@ function runAction(action: ShortcutAction): void {
 }
 
 function toggleOverlay(target: 'char' | 'frag' | 'vibe' | 'cref'): void {
+  const caps = modelCapabilities(useGenerationStore.getState().request.model)
+  if ((target === 'vibe' && !caps.vibes) || (target === 'cref' && !caps.characterReferences)) {
+    toast(t('ui.notYetSupportedByTheSelectedModel'), 'info')
+    return
+  }
   const layout = useLayoutStore.getState()
   if (!layout.leftOpen) layout.toggleLeft()
   const chars = useCharactersStore.getState()
@@ -175,12 +216,20 @@ export const useShortcutsStore = create<ShortcutsState>((set, get) => ({
   recording: null,
   setRecording: (recording) => set({ recording }),
   setBinding: (a, combo) => {
-    const bindings = { ...get().bindings, [a]: combo }
+    const current = get().bindings
+    const conflict = (Object.entries(current) as [ShortcutAction, string][]).find(
+      ([action, existing]) => action !== a && existing === combo
+    )
+    if (conflict) {
+      toast(t('ui.shortcutAlreadyInUse', t(SHORTCUT_LABELS[conflict[0]])), 'error')
+      return
+    }
+    const bindings = { ...current, [a]: combo }
     set({ bindings, recording: null })
     void window.nais.invoke('settings:set', { key: 'shortcuts', value: JSON.stringify(bindings) })
   },
   resetDefaults: () => {
-    set({ bindings: { ...DEFAULTS } })
+    set({ bindings: { ...DEFAULTS }, recording: null })
     void window.nais.invoke('settings:set', {
       key: 'shortcuts',
       value: JSON.stringify(DEFAULTS)
@@ -190,7 +239,12 @@ export const useShortcutsStore = create<ShortcutsState>((set, get) => ({
     const { value } = await window.nais.invoke('settings:get', { key: 'shortcuts' })
     if (value) {
       try {
-        set({ bindings: { ...DEFAULTS, ...JSON.parse(value) } })
+        const parsed = JSON.parse(value) as Partial<Record<ShortcutAction, string>>
+        const normalized: Partial<Record<ShortcutAction, string>> = {}
+        for (const [k, v] of Object.entries(parsed)) {
+          if (typeof v === 'string') normalized[k as ShortcutAction] = normalizeSavedCombo(v)
+        }
+        set({ bindings: { ...DEFAULTS, ...normalized } })
       } catch {
         /* 무시 */
       }
@@ -201,11 +255,16 @@ export const useShortcutsStore = create<ShortcutsState>((set, get) => ({
 /** 전역 키다운 핸들러 — App에서 1회 바인딩 */
 export function bindShortcuts(): () => void {
   const handler = (e: KeyboardEvent): void => {
+    if (e.defaultPrevented || e.repeat || e.isComposing) return
     const st = useShortcutsStore.getState()
     // 단축키 녹화 중이면 여기서 처리하지 않음 (설정 UI가 직접 캡처)
     if (st.recording) return
-    // 온보딩 화면 뒤에서 생성·탭 전환이 일어나지 않게
-    if (useLayoutStore.getState().onboardingOpen) return
+    // 온보딩·설정·사이드 페이지·인페인트·모달 뒤에서 생성·탭 전환이 일어나지 않게
+    const layout = useLayoutStore.getState()
+    if (layout.onboardingOpen || layout.settingsOpen) return
+    if (useSidePageStore.getState().page) return
+    if (useGenerationStore.getState().inpaintTarget) return
+    if (typeof document !== 'undefined' && document.querySelector('[role="dialog"]')) return
     const combo = comboFromEvent(e)
     if (!combo) return
     const entry = (Object.entries(st.bindings) as [ShortcutAction, string][]).find(

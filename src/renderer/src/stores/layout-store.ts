@@ -7,6 +7,7 @@ interface LayoutState {
   leftOpen: boolean
   rightOpen: boolean
   settingsOpen: boolean
+  paramsOpen: boolean
   centerMode: CenterMode
   /** 좌측 사이드바 폭 (드래그로 조절, 영속) */
   sidebarWidth: number
@@ -20,6 +21,7 @@ interface LayoutState {
   toggleLeft: () => void
   toggleRight: () => void
   setSettingsOpen: (open: boolean) => void
+  setParamsOpen: (open: boolean) => void
   setCenterMode: (mode: CenterMode) => void
   setSidebarWidth: (w: number) => void
   setPageHidden: (page: CenterMode, hidden: boolean) => void
@@ -39,6 +41,7 @@ export const useLayoutStore = create<LayoutState>((set, get) => ({
   leftOpen: true,
   rightOpen: true,
   settingsOpen: false,
+  paramsOpen: false,
   centerMode: 'main',
   sidebarWidth: Math.min(
     SIDEBAR_MAX,
@@ -83,6 +86,7 @@ export const useLayoutStore = create<LayoutState>((set, get) => ({
     persist('ui_right_open', rightOpen)
   },
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
+  setParamsOpen: (paramsOpen) => set({ paramsOpen }),
   onboardingOpen: false,
   onboardingFinished: false,
   finishOnboarding: () => {

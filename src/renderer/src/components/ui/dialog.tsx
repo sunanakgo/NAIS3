@@ -1,6 +1,7 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
 import type { ComponentProps } from 'react'
+import { useT } from '../../lib/i18n'
 import { cn } from '../../lib/utils'
 import { hasActiveSelectPopup } from './select'
 
@@ -8,21 +9,30 @@ export const Dialog = DialogPrimitive.Root
 export const DialogTrigger = DialogPrimitive.Trigger
 export const DialogClose = DialogPrimitive.Close
 
+function hasOpenInteractivePopper(): boolean {
+  for (const el of document.querySelectorAll('[data-radix-popper-content-wrapper]')) {
+    if (!el.querySelector('[role="tooltip"]')) return true
+  }
+  return false
+}
+
 function hasOpenNestedPopup(): boolean {
   return Boolean(
     hasActiveSelectPopup() ||
-    document.querySelector('[data-radix-popper-content-wrapper]') ||
+    hasOpenInteractivePopper() ||
     document.querySelector('[data-radix-select-content]') ||
     document.querySelector('[role="listbox"][data-state="open"]')
   )
 }
 
 function isNestedPopupInteraction(target: HTMLElement | null): boolean {
+  const popper = target?.closest('[data-radix-popper-content-wrapper]')
   return Boolean(
     hasOpenNestedPopup() ||
-    target?.closest('[data-radix-popper-content-wrapper]') ||
+    (popper && !popper.querySelector('[role="tooltip"]')) ||
     target?.closest('[data-radix-select-content]') ||
-    target?.closest('[role="listbox"][data-state="open"]')
+    target?.closest('[role="listbox"][data-state="open"]') ||
+    target?.closest('[data-prompt-suggestions]')
   )
 }
 
@@ -31,6 +41,7 @@ export function DialogContent({
   children,
   ...props
 }: ComponentProps<typeof DialogPrimitive.Content>) {
+  const t = useT()
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm" />
@@ -40,8 +51,8 @@ export function DialogContent({
           className
         )}
         {...props}
-        // Let nested popups such as Select close themselves before the dialog
-        // sees the same outside interaction as a dismiss request.
+        // Let nested popups such as Select, Popover, and portaled prompt completions close
+        // themselves before the dialog sees the same outside interaction as a dismiss request.
         onPointerDownOutside={(e) => {
           const target = e.target as HTMLElement | null
           if (isNestedPopupInteraction(target)) {
@@ -66,11 +77,22 @@ export function DialogContent({
           }
           props.onInteractOutside?.(e)
         }}
+        onEscapeKeyDown={(e) => {
+          const content = e.currentTarget as HTMLElement | null
+          if (
+            document.querySelector('[data-prompt-suggestions="active"]') ||
+            content?.querySelector('[data-prompt-find]')
+          ) {
+            e.preventDefault()
+            return
+          }
+          props.onEscapeKeyDown?.(e)
+        }}
       >
         {children}
         <DialogPrimitive.Close
-          aria-label="Close"
-          className="absolute right-2.5 top-2.5 z-10 grid size-7 place-items-center rounded-md bg-surface/90 text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+          aria-label={t('ui.close')}
+          className="absolute right-2.5 top-2.5 z-10 grid size-7 place-items-center rounded-md bg-surface/90 text-muted outline-none transition-colors hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40"
         >
           <X size={16} />
         </DialogPrimitive.Close>

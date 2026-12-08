@@ -1018,5 +1018,6 @@ export const EN = {
   'ui.searchIndexingHint': 'Older images are still being indexed, so some results may be missing',
   'ui.searchDragSortDisabled': 'Drag sorting is off while filtering',
   'ui.searchSyntaxHint':
-    'Use -word to exclude, "quotes" for phrases, and artist: char: seed: model: kind: for fields'
+    'Use -word to exclude, "quotes" for phrases, and artist: char: seed: model: kind: for fields',
+  'ui.shortcutAlreadyInUse': 'Shortcut already assigned to "{0}"'
 } as const satisfies MessageCatalog

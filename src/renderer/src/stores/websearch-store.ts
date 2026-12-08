@@ -1,26 +1,12 @@
 import { create } from 'zustand'
-import { t, useLanguageStore } from '../lib/i18n'
+import { defaultQuickLinks, HOME_URL, type QuickLink } from '../lib/websearch-url'
 
 /** 웹 검색(인앱 브라우저) — 퀵링크/줌/마지막 URL persist */
 
-export interface QuickLink {
-  name: string
-  url: string
-}
-
-export const HOME_URL = 'https://hijiribe.donmai.us'
-
+// 모듈 초기화 때는 언어 설정이 아직 없다. 기본 링크 이름은
+// 표시할 때 localizeQuickLink가 현재 언어로 바꾸므로 여기서는 고정해도 된다
 function defaultLinks(): QuickLink[] {
-  const lang = useLanguageStore.getState().lang
-  const sl = lang === 'ko' ? 'ko' : lang === 'zh-CN' ? 'zh-CN' : 'auto'
-  return [
-    { name: 'Danbooru', url: HOME_URL },
-    { name: 'novelai.app', url: 'https://novelai.app' },
-    {
-      name: t('ui.googleTranslate'),
-      url: `https://translate.google.com/?sl=${sl}&tl=en&op=translate`
-    }
-  ]
+  return defaultQuickLinks('ko')
 }
 
 function clampZoom(value: number): number {

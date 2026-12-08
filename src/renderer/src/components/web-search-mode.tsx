@@ -10,12 +10,13 @@ import {
   X
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { useT } from '../lib/i18n'
+import { useLanguageStore, useT } from '../lib/i18n'
 import { PAGE_NAV_ANIMATION_MS } from './page-nav'
 import { cn } from '../lib/utils'
 import { askText } from '../stores/dialog-store'
 import { toast } from '../stores/toast-store'
-import { HOME_URL, useWebSearchStore } from '../stores/websearch-store'
+import { HOME_URL, localizeQuickLink, toUrl } from '../lib/websearch-url'
+import { useWebSearchStore } from '../stores/websearch-store'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
 
@@ -46,15 +47,10 @@ interface WebviewElement extends HTMLElement {
   setAudioMuted(muted: boolean): void
 }
 
-const DOMAIN_RE = /^(localhost|([a-z0-9-]+\.)+[a-z]{2,})(:\d+)?(\/.*)?$/i
-
-/** 주소창 입력 → URL (스킴 없으면 https, TLD 도메인이 아니면 단부루 태그 검색 — `c.c.` 같은 점 태그 보호) */
-function toUrl(input: string): string {
-  const t = input.trim()
-  if (!t) return HOME_URL
-  if (/^https?:\/\//i.test(t)) return t
-  if (!t.includes(' ') && DOMAIN_RE.test(t)) return `https://${t}`
-  return `${HOME_URL}/posts?tags=${encodeURIComponent(t)}`
+/** 오류 배너 — `url`은 실패한 주소(다시 시도할 곳). 렌더러가 죽은 경우처럼 모르면 null */
+interface LoadError {
+  message: string
+  url: string | null
 }
 
 function safeCall(fn: () => void): void {
@@ -71,6 +67,7 @@ function safeCall(fn: () => void): void {
  */
 export function WebSearchMode({ active }: { active: boolean }): React.JSX.Element {
   const t = useT()
+  const lang = useLanguageStore((s) => s.lang)
   const isBrowser = window.nais.runtime === 'browser'
   const url = useWebSearchStore((s) => s.url)
   const zoom = useWebSearchStore((s) => s.zoom)
@@ -88,7 +85,7 @@ export function WebSearchMode({ active }: { active: boolean }): React.JSX.Elemen
   const [canBack, setCanBack] = useState(false)
   const [canForward, setCanForward] = useState(false)
   const [loading, setLoading] = useState(false)
-  const [loadError, setLoadError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<LoadError | null>(null)
   const [editLinks, setEditLinks] = useState(false)
   // <webview>는 상단 탭 pill 애니메이션이 끝나고 store 하이드레이션이 완료된 뒤에 붙인다
   const [settled, setSettled] = useState(false)
@@ -153,11 +150,15 @@ export function WebSearchMode({ active }: { active: boolean }): React.JSX.Elemen
       // -3 (ERR_ABORTED)은 사용자의 중지·리다이렉트이므로 오류 배너를 띄우지 않는다
       if (e.errorCode === -3 || e.isMainFrame === false) return
       setLoading(false)
-      setLoadError(e.errorDescription || t('ui.pageLoadFailed'))
+      // 페이지 안 링크가 실패하면 저장된 url은 아직 이전 페이지다 — 실패한 주소를 기억해 둔다
+      setLoadError({
+        message: e.errorDescription || t('ui.pageLoadFailed'),
+        url: e.validatedURL || null
+      })
     }
     const onGone = (): void => {
       setLoading(false)
-      setLoadError(t('ui.pageLoadFailed'))
+      setLoadError({ message: t('ui.pageLoadFailed'), url: null })
     }
     wv.addEventListener('did-navigate', onNavigate)
     wv.addEventListener('did-navigate-in-page', onNavigate)
@@ -186,7 +187,10 @@ export function WebSearchMode({ active }: { active: boolean }): React.JSX.Elemen
   }, [active, ready])
 
   function navigate(to: string): void {
-    const target = toUrl(to)
+    loadTarget(toUrl(to))
+  }
+  /** 이미 완성된 URL을 그대로 연다 (주소창 해석 없이) */
+  function loadTarget(target: string): void {
     setInputUrl(target)
     setUrl(target)
     setLoadError(null)
@@ -291,28 +295,32 @@ export function WebSearchMode({ active }: { active: boolean }): React.JSX.Elemen
       {/* 퀵링크 바 — 링크가 많아져도 + Add / Edit 버튼이 잘리지 않도록 좌측만 가로 스크롤 */}
       <div className="flex items-center gap-1 border-b border-line px-2 py-1.5">
         <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto px-0.5 py-1.5 no-scrollbar">
-          {quickLinks.map((link, i) => (
-            <span key={`${link.url}-${i}`} className="group relative shrink-0">
-              <button
-                type="button"
-                className="whitespace-nowrap rounded-full border border-line bg-surface-2/60 px-2.5 py-1 text-[12px] text-muted outline-none transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40"
-                onClick={() => navigate(link.url)}
-              >
-                {link.name}
-              </button>
-              {editLinks && (
+          {quickLinks.map((stored, i) => {
+            // 기본 번역 링크는 저장 당시가 아니라 지금 언어로 표시
+            const link = localizeQuickLink(stored, lang)
+            return (
+              <span key={`${link.url}-${i}`} className="group relative shrink-0">
                 <button
                   type="button"
-                  aria-label={`${t('ui.delete')} ${link.name}`}
-                  className="absolute -right-1 -top-1 grid size-4 place-items-center rounded-full bg-danger text-on-danger outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
-                  title={`${t('ui.delete')} ${link.name}`}
-                  onClick={() => removeQuickLink(i)}
+                  className="whitespace-nowrap rounded-full border border-line bg-surface-2/60 px-2.5 py-1 text-[12px] text-muted outline-none transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40"
+                  onClick={() => navigate(link.url)}
                 >
-                  <X size={10} />
+                  {link.name}
                 </button>
-              )}
-            </span>
-          ))}
+                {editLinks && (
+                  <button
+                    type="button"
+                    aria-label={`${t('ui.delete')} ${link.name}`}
+                    className="absolute -right-1 -top-1 grid size-4 place-items-center rounded-full bg-danger text-on-danger outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+                    title={`${t('ui.delete')} ${link.name}`}
+                    onClick={() => removeQuickLink(i)}
+                  >
+                    <X size={10} />
+                  </button>
+                )}
+              </span>
+            )
+          })}
         </div>
         <Button
           size="sm"
@@ -365,15 +373,10 @@ export function WebSearchMode({ active }: { active: boolean }): React.JSX.Elemen
           >
             <AlertCircle size={28} className="text-danger-ink" />
             <p className="text-[13px] font-medium text-ink">{t('ui.pageLoadFailed')}</p>
-            <p className="max-w-md break-all font-mono text-[11.5px] text-muted">{loadError}</p>
-            <Button
-              size="sm"
-              variant="default"
-              onClick={() => {
-                setLoadError(null)
-                navigate(url)
-              }}
-            >
+            <p className="max-w-md break-all font-mono text-[11.5px] text-muted">
+              {loadError.message}
+            </p>
+            <Button size="sm" variant="default" onClick={() => loadTarget(loadError.url ?? url)}>
               <RotateCw size={13} /> {t('ui.retry')}
             </Button>
           </div>

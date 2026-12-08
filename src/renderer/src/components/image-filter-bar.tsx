@@ -359,6 +359,7 @@ export function ImageSearchPanel({
               onClick={() => {
                 setDraft('')
                 commitQuery('')
+                inputRef.current?.focus()
               }}
             >
               <X size={12} />
@@ -491,19 +492,26 @@ function FilterPopover({
     }
     setCharacterDraft('')
   }
+  const [seedError, setSeedError] = useState(false)
   // 바뀐 때만 반영한다 — 칸을 지나가기만 해도(blur) 목록을 처음부터 다시 불러오지 않게
   const commitSeed = (): void => {
     const value = seedDraft.trim()
     const current = filter.seed ?? null
     if (!value) {
+      setSeedError(false)
       if (current !== null) update({ seed: null })
       return
     }
     const seed = Number(value)
-    if (Number.isInteger(seed) && seed >= 0 && seed <= 4294967295 && seed !== current) {
-      update({ seed })
+    if (Number.isInteger(seed) && seed >= 0 && seed <= 4294967295) {
+      setSeedError(false)
+      if (seed !== current) update({ seed })
+    } else {
+      setSeedError(true)
     }
   }
+  const topArtistValues = new Set((facets?.topArtists ?? []).map((a) => a.value))
+  const customArtists = (filter.artists ?? []).filter((a) => !topArtistValues.has(a))
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -567,8 +575,17 @@ function FilterPopover({
             onChange={setArtistDraft}
             onAdd={addArtist}
             label={t('ui.searchArtists')}
+            addLabel={t('ui.add')}
             placeholder="artist:…"
           />
+          {customArtists.map((artist) => (
+            <ToggleChip
+              key={`custom-${artist}`}
+              label={artist}
+              pressed
+              onClick={() => update({ artists: toggled(filter.artists, artist) })}
+            />
+          ))}
           {(facets?.topArtists ?? []).map((artist) => (
             <ToggleChip
               key={artist.value}
@@ -586,7 +603,16 @@ function FilterPopover({
             onChange={setCharacterDraft}
             onAdd={addCharacter}
             label={t('ui.searchCharacter')}
+            addLabel={t('ui.add')}
           />
+          {(filter.characters ?? []).map((character) => (
+            <ToggleChip
+              key={character}
+              label={character}
+              pressed
+              onClick={() => update({ characters: toggled(filter.characters, character) })}
+            />
+          ))}
         </Section>
 
         <Section title={t('ui.searchSeed')}>
@@ -594,13 +620,25 @@ function FilterPopover({
             inputMode="numeric"
             value={seedDraft}
             aria-label={t('ui.searchSeed')}
-            className="h-7 w-full rounded-md border border-line bg-paper px-2 font-mono text-[12px] text-ink outline-none focus:border-accent/50"
-            onChange={(e) => setSeedDraft(e.target.value.replace(/\D/g, ''))}
+            aria-invalid={seedError || undefined}
+            className={cn(
+              'h-7 w-full rounded-md border bg-paper px-2 font-mono text-[12px] text-ink outline-none',
+              seedError ? 'border-danger' : 'border-line focus:border-accent/50'
+            )}
+            onChange={(e) => {
+              setSeedDraft(e.target.value.replace(/\D/g, ''))
+              setSeedError(false)
+            }}
             onBlur={commitSeed}
             onKeyDown={(e) => {
               if (e.key === 'Enter') commitSeed()
             }}
           />
+          {seedError && (
+            <p className="w-full text-[11px] text-danger-ink" role="alert">
+              {t('ui.seedOutOfRange')}
+            </p>
+          )}
         </Section>
 
         <Section title={t('ui.searchDate')}>
@@ -631,12 +669,13 @@ function FilterPopover({
             ] as const
           ).map(([days, label]) => {
             const range = recentLocalDays(days)
+            const active = fromDate === range.from && toDate === range.to
             return (
               <ToggleChip
                 key={days}
                 label={t(label)}
-                pressed={fromDate === range.from && toDate === range.to}
-                onClick={() => setDates(range.from, range.to)}
+                pressed={active}
+                onClick={() => (active ? setDates('', '') : setDates(range.from, range.to))}
               />
             )
           })}
@@ -663,6 +702,10 @@ function FilterPopover({
           type="button"
           className="h-7 rounded-md border border-line text-[12px] text-muted transition-colors hover:bg-surface-2 hover:text-ink"
           onClick={() => {
+            setArtistDraft('')
+            setCharacterDraft('')
+            setSeedDraft('')
+            setSeedError(false)
             onReset()
             setOpen(false)
           }}
@@ -727,32 +770,42 @@ function TextAdd({
   onChange,
   onAdd,
   label,
+  addLabel,
   placeholder
 }: {
   value: string
   onChange: (value: string) => void
   onAdd: () => void
   label: string
+  addLabel: string
   placeholder?: string
 }): React.JSX.Element {
   return (
-    <input
-      value={value}
-      aria-label={label}
-      placeholder={placeholder}
-      spellCheck={false}
-      className="h-7 w-full rounded-md border border-line bg-paper px-2 text-[12px] text-ink outline-none placeholder:text-faint focus:border-accent/50"
-      onChange={(e) => onChange(e.target.value)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-          e.preventDefault()
-          onAdd()
-        }
-      }}
-      onBlur={() => {
-        if (value.trim()) onAdd()
-      }}
-    />
+    <div className="flex w-full items-center gap-1">
+      <input
+        value={value}
+        aria-label={label}
+        placeholder={placeholder}
+        spellCheck={false}
+        className="h-7 min-w-0 flex-1 rounded-md border border-line bg-paper px-2 text-[12px] text-ink outline-none placeholder:text-faint focus:border-accent/50"
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+            e.preventDefault()
+            onAdd()
+          }
+        }}
+      />
+      <button
+        type="button"
+        disabled={!value.trim()}
+        aria-label={addLabel}
+        onClick={onAdd}
+        className="h-7 shrink-0 rounded-md border border-line bg-surface-2/60 px-2 text-[11px] text-muted transition-colors hover:text-ink disabled:opacity-40"
+      >
+        +
+      </button>
+    </div>
   )
 }
 

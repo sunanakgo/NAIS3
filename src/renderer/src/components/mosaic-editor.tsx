@@ -2,6 +2,7 @@ import { Brush, Eraser, Grid3x3, Loader2, Redo2, RotateCcw, Undo2 } from 'lucide
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useT } from '../lib/i18n'
 import { useImageData } from '../lib/image-data'
+import { hasOpenModal } from '../lib/modal-guard'
 import { intSetting, useStoredSetting } from '../lib/stored-setting'
 import { cn } from '../lib/utils'
 import { askConfirm } from '../stores/dialog-store'
@@ -212,7 +213,7 @@ export function MosaicEditorPage({
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.defaultPrevented) return
-      if (document.querySelector('[role="dialog"]')) return
+      if (hasOpenModal()) return
       const target = e.target as HTMLElement | null
       if (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable)
         return

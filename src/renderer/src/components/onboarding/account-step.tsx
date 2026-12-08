@@ -69,13 +69,12 @@ export function AccountStep({ done, onDone, onBusyChange }: StepProps): React.JS
       let result: IpcInvokeMap['nai:addAccount']['res']
       try {
         result = await window.nais.invoke('nai:addAccount', { token: draft.trim() })
-      } catch (err) {
-        // 통신 실패, 또는 브라우저 gateway가 잘못된 토큰 응답을 예외로 바꾼 경우
+      } catch {
+        // 통신 실패, 또는 브라우저 gateway가 잘못된 토큰 응답을 예외로 바꾼 경우 — 예외 원문은
+        // "Error invoking remote method ..." 같은 내부 문구라 번역된 안내로 바꿔 보여 준다
         if (mountedRef.current) {
           setStatus('fail')
-          setError(
-            err instanceof Error && err.message ? err.message : t('ui.tokenValidationFailed')
-          )
+          setError(t('ui.tokenValidationFailed'))
         }
         return
       }

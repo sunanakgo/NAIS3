@@ -978,9 +978,10 @@ function AccountSection(): React.JSX.Element {
         setStatus('fail')
         setMessage(result.error ?? t('ui.tokenValidationFailed'))
       }
-    } catch (err) {
+    } catch {
+      // 예외 원문은 IPC 내부 문구("Error invoking remote method ...")라 번역된 안내만 보여 준다
       setStatus('fail')
-      setMessage(err instanceof Error && err.message ? err.message : t('ui.tokenValidationFailed'))
+      setMessage(t('ui.tokenValidationFailed'))
     }
   }
 

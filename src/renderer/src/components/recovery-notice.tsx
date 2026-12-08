@@ -16,19 +16,22 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dial
 /**
  * 작업 공간이 비었는데 앱 내부 백업에 데이터가 남아 있으면 시작할 때 한 번 알린다.
  * 닫으면 그 백업으로는 다시 띄우지 않고(메인이 기억), 설정의 백업 목록에서 언제든 복원할 수 있다.
- * 새 설치 온보딩 중에는 띄우지 않는다 — 온보딩의 불러오기 단계가 같은 백업을 보여 준다
+ * 온보딩으로 시작한 실행에서는 온보딩이 끝난 뒤에도 띄우지 않는다 — 온보딩의 불러오기 단계가
+ * 같은 백업을 이미 보여 준다
  */
 export function RecoveryNotice({ ready }: { ready: boolean }): React.JSX.Element {
   const t = useT()
-  const onboardingOpen = useLayoutStore((s) => s.onboardingOpen)
   const [backup, setBackup] = useState<RecoverableBackup | null>(null)
   const [busy, setBusy] = useState(false)
   const [restarting, setRestarting] = useState(false)
   const checked = useRef(false)
 
   useEffect(() => {
-    if (!ready || onboardingOpen || checked.current) return
+    if (!ready || checked.current) return
     checked.current = true
+    // 확인할 때 온보딩이 열려 있으면 이번 실행에서는 띄우지 않는다 — 온보딩이 끝난 직후에 다시
+    // 같은 백업을 묻지 않도록 상태를 구독하지 않고 이 시점의 값만 본다
+    if (useLayoutStore.getState().onboardingOpen) return
     let alive = true
     void window.nais
       .invoke('backup:recoveryNotice', undefined)
@@ -39,7 +42,7 @@ export function RecoveryNotice({ ready }: { ready: boolean }): React.JSX.Element
     return () => {
       alive = false
     }
-  }, [ready, onboardingOpen])
+  }, [ready])
 
   const dismiss = (): void => {
     if (!backup || busy || restarting) return
@@ -47,13 +50,8 @@ export function RecoveryNotice({ ready }: { ready: boolean }): React.JSX.Element
     setBackup(null)
   }
 
-  const closeTemporarily = (): void => {
-    if (busy || restarting) return
-    setBackup(null)
-  }
-
   return (
-    <Dialog open={!!backup} onOpenChange={(open) => !open && closeTemporarily()}>
+    <Dialog open={!!backup} onOpenChange={(open) => !open && dismiss()}>
       <DialogContent className="max-w-[440px] p-5" hideClose={busy || restarting}>
         {backup && (
           <>

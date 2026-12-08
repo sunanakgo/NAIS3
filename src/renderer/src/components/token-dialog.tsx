@@ -27,6 +27,7 @@ import {
   opusUsagePurchasedPercent
 } from '@shared/anlas'
 import { normalizeDailyAnlasCap } from '@shared/anlas-guard'
+import { isPrereleaseVersion, type UpdateChannel } from '@shared/app-version'
 import { isLang, LANGUAGES, SUPPORTED_LANGUAGES, type MessageId } from '@shared/i18n'
 import type { NaiAccountInfo, NaiTokenStoreLockReason } from '@shared/types'
 import { ZOOM_FACTORS } from '@shared/zoom'
@@ -1373,6 +1374,8 @@ function AboutSection(): React.JSX.Element {
         )}
       </div>
 
+      {window.nais.runtime !== 'browser' && <UpdateChannelRow version={version} />}
+
       <div className="mt-3 flex gap-2">
         <button
           onClick={() => window.open('https://discord.gg/bFxP5Qvaz', '_blank')}
@@ -1387,6 +1390,56 @@ function AboutSection(): React.JSX.Element {
           <PatreonIcon /> Patreon
         </button>
       </div>
+    </div>
+  )
+}
+
+/**
+ * 정식·나이틀리 업데이트 채널. 나이틀리로 바꿀 때, 그리고 나이틀리 빌드에서 정식으로 바꿀 때 확인한다 —
+ * 나이틀리는 받기 전에 DB를 백업하고, 정식으로 돌아가도 더 낮은 버전은 받지 않아 지금 빌드보다 새 정식이
+ * 나올 때까지 그대로 쓴다 (main/updater.ts, shared/app-version.ts channelOffers)
+ */
+function UpdateChannelRow({ version }: { version: string }): React.JSX.Element {
+  const t = useT()
+  const [channel, setChannel] = useState<UpdateChannel | null>(null)
+
+  useEffect(() => {
+    void window.nais.invoke('update:getChannel', undefined).then((r) => setChannel(r.channel))
+  }, [])
+
+  const change = async (value: string): Promise<void> => {
+    const next: UpdateChannel = value === 'nightly' ? 'nightly' : 'stable'
+    if (next === channel) return
+    if (next === 'nightly') {
+      const ok = await askConfirm(t('ui.updateChannelNightlyConfirmTitle'), {
+        message: t('ui.updateChannelNightlyConfirmMessage'),
+        confirmLabel: t('ui.updateChannelNightly')
+      })
+      if (!ok) return
+    } else if (isPrereleaseVersion(version)) {
+      const ok = await askConfirm(t('ui.updateChannelStableConfirmTitle'), {
+        message: t('ui.updateChannelStableConfirmMessage', version),
+        confirmLabel: t('ui.updateChannelStable')
+      })
+      if (!ok) return
+    }
+    await window.nais.invoke('update:setChannel', { channel: next })
+    setChannel(next)
+  }
+
+  return (
+    <div className="mt-2">
+      <Row label={t('ui.updateChannel')} hint={t('ui.updateChannelHint')}>
+        <Select value={channel ?? undefined} onValueChange={(v) => void change(v)}>
+          <SelectTrigger className="w-28" aria-label={t('ui.updateChannel')} disabled={!channel}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="stable">{t('ui.updateChannelStable')}</SelectItem>
+            <SelectItem value="nightly">{t('ui.updateChannelNightly')}</SelectItem>
+          </SelectContent>
+        </Select>
+      </Row>
     </div>
   )
 }

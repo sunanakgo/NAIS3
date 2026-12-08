@@ -29,7 +29,24 @@ export type MigrationWorkerMessage =
   // 언어 값은 검증 전 그대로 — i18n 카탈로그를 워커 번들에 넣지 않는다
   | { type: 'opened'; pending: boolean; uiLanguage: unknown }
   | { type: 'done' }
-  | { type: 'error'; message: string }
+  | { type: 'error'; message: string; code?: typeof NEWER_DATABASE }
+
+const NEWER_DATABASE = 'newer-database'
+
+/**
+ * 더 새 버전 앱(예: 나이틀리)이 올린 스키마를 이 앱이 열려 했다. 시작 단계(index.ts)는 이 오류일 때
+ * 그냥 종료하지 않고 이 앱이 열 수 있는 백업으로 되돌리기를 권한다
+ */
+export class NewerDatabaseError extends Error {
+  readonly code = NEWER_DATABASE
+}
+
+export function isNewerDatabaseError(error: unknown): boolean {
+  return (
+    error instanceof NewerDatabaseError ||
+    (error instanceof Error && (error as { code?: unknown }).code === NEWER_DATABASE)
+  )
+}
 
 export function openDatabase(path: string, options?: Database.Options): Database.Database {
   const db = new Database(path, options)
@@ -98,7 +115,7 @@ export function migrate(db: Database.Database, backupDir: string, upgradeBackupD
 function assertSupportedVersion(version: number, target: number): void {
   // 다운그레이드된 앱이 미래 버전 DB를 여는 상황 — 조용히 진행하면 데이터가 깨진다
   if (version > target) {
-    throw new Error(
+    throw new NewerDatabaseError(
       `DB version ${version} is newer than app supports (${target}). ` +
         'NAIS3를 최신 버전으로 업데이트하세요.'
     )

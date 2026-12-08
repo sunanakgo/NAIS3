@@ -167,7 +167,7 @@ import {
   listRecoverableBackups,
   restoreRecoverableBackup
 } from './backup/recovery'
-import { startUpdateDownload } from './updater'
+import { getUpdateChannel, setUpdateChannel, startUpdateDownload } from './updater'
 import { countPromptTokens } from './nai/token-counter'
 import {
   addRefImages,
@@ -442,6 +442,11 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
 
   handle('update:start', () => {
     startUpdateDownload()
+  })
+  handle('update:getChannel', () => ({ channel: getUpdateChannel() }))
+  handle('update:setChannel', ({ channel }) => {
+    // 렌더러 값은 그대로 믿지 않는다 — 알 수 없는 값은 정식
+    setUpdateChannel(channel === 'nightly' ? 'nightly' : 'stable')
   })
 
   handle('backup:export', async () => {

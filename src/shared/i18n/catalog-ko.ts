@@ -44,6 +44,7 @@ export const KO = {
   'ui.recoveryKindImport': '가져오기 전',
   'ui.recoveryKindRestore': '복원 전',
   'ui.recoveryKindAuto': '자동 백업',
+  'ui.recoveryKindNightly': '나이틀리 업데이트 전',
   'ui.recoveryNoticeTitle': '이전 데이터가 담긴 백업을 찾았습니다',
   'ui.recoveryNoticeBody':
     '지금 작업 공간은 비어 있지만, 앱이 {0}에 남긴 백업({1})에는 데이터가 있습니다. 이 백업으로 되돌릴 수 있습니다.',
@@ -354,6 +355,19 @@ export const KO = {
   'ui.downloadingUpdateValue': '업데이트 다운로드 중 {0}%…',
   'ui.installingUpdateRestartingSoon': '업데이트 설치 — 곧 재시작됩니다',
   'ui.youReOnTheLatestVersion': '최신 버전입니다',
+  'ui.updateChannel': '업데이트 채널',
+  'ui.updateChannelHint':
+    '나이틀리는 매일 새로 빌드됩니다. 나이틀리를 받기 전에는 데이터를 백업합니다. 정식으로 돌아가면 지금 빌드보다 새 정식이 나올 때까지 지금 빌드를 그대로 씁니다.',
+  'ui.updateChannelStable': '정식',
+  'ui.updateChannelNightly': '나이틀리',
+  'ui.updateChannelNightlyConfirmTitle': '나이틀리 업데이트를 받을까요?',
+  'ui.updateChannelNightlyConfirmMessage':
+    '나이틀리에는 아직 시험 중인 변경이 들어 있어 불안정할 수 있습니다. 나이틀리를 받을 때마다 먼저 데이터베이스를 백업합니다. NAIS3는 더 낮은 버전을 설치하지 않으므로, 정식으로 돌아가면 지금 나이틀리보다 새 정식이 나올 때까지 나이틀리 빌드를 그대로 씁니다. 그 정식은 나이틀리가 바꾼 데이터를 열 수 있습니다.',
+  'ui.updateChannelStableConfirmTitle': '정식 업데이트로 바꿀까요?',
+  'ui.updateChannelStableConfirmMessage':
+    '앞으로 나이틀리는 받지 않습니다. NAIS3는 더 낮은 버전을 설치하지 않으므로 지금 빌드({0})를 그대로 쓰다가, 이 빌드보다 새 정식이 나오면 바로 받습니다.',
+  'ui.nightlyUpdateBackupFailedValue':
+    '나이틀리를 받기 전에 데이터를 백업하지 못해 업데이트하지 않았습니다 ({0})',
   'ui.generateGenerateScenes': '생성 / 씬 생성',
   'ui.togglePromptPanel': '프롬프트 패널 토글',
   'ui.toggleHistoryPanel': '히스토리 패널 토글',
@@ -894,6 +908,13 @@ export const KO = {
   'ui.emotion': '표정',
   'ui.declutter.85446fc': '정리+',
   'ui.nais3DatabaseError': 'NAIS3 데이터베이스 오류',
+  'ui.downgradeRestoreMessage':
+    '이 버전으로는 데이터베이스를 열 수 없습니다. 더 새로운 버전(나이틀리 등)이 바꾼 데이터입니다. 이 버전으로 열 수 있는 가장 최근 백업으로 되돌릴까요?',
+  'ui.downgradeRestoreDetailValue':
+    '백업 시각: {0} (DB v{1})\n지금 데이터베이스는 지우지 않고 backups/pre-restore에 보관합니다.',
+  'ui.downgradeRestoreButton': '백업으로 되돌리기',
+  'ui.downgradeRestoreQuit': '되돌리지 않기',
+  'ui.downgradeRestoreFailedValue': '백업으로 되돌리지 못했습니다: {0}',
   'ui.updatingTheDatabase': '데이터베이스 업데이트 중…',
   'ui.thisCanTakeAFewMinutesWithManyImagesNais3OpensWhenItIsDone':
     '이미지가 많으면 몇 분 걸릴 수 있습니다. 끝나면 NAIS3가 열립니다.',

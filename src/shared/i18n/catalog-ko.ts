@@ -527,6 +527,8 @@ export const KO = {
   'ui.vibes': '바이브',
   'ui.reference': '레퍼런스',
   'ui.generationParameters': '생성 파라미터',
+  'ui.copyToken': '토큰 복사',
+  'ui.deleteFailed': '삭제하지 못했습니다: {0}',
   'ui.queueScenesWithBeforeGenerating': '씬에 예약(+)을 걸어야 생성할 수 있습니다',
   'ui.generateValueQueuedImagesAcrossAllPresetsInPresetOrder':
     '모든 프리셋의 예약 {0}장 생성 (프리셋 순서대로)',

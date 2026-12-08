@@ -22,7 +22,7 @@ export function LanguageStep(): React.JSX.Element {
             <ChoiceLabel selected={selected} className="text-[16px]">
               <span lang={code}>{LANGUAGES[code].label}</span>
             </ChoiceLabel>
-            {selected && <CheckCircle2 size={20} className="text-accent" aria-hidden />}
+            {selected && <CheckCircle2 size={20} className="text-accent-ink" aria-hidden />}
           </div>
         </div>
       )}

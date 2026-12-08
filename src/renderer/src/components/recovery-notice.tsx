@@ -9,6 +9,7 @@ import {
 } from '../lib/backup-recovery'
 import { useT } from '../lib/i18n'
 import { useLayoutStore } from '../stores/layout-store'
+import { toast } from '../stores/toast-store'
 import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog'
 
@@ -19,14 +20,15 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dial
  */
 export function RecoveryNotice({ ready }: { ready: boolean }): React.JSX.Element {
   const t = useT()
+  const onboardingOpen = useLayoutStore((s) => s.onboardingOpen)
   const [backup, setBackup] = useState<RecoverableBackup | null>(null)
+  const [busy, setBusy] = useState(false)
   const [restarting, setRestarting] = useState(false)
   const checked = useRef(false)
 
   useEffect(() => {
-    if (!ready || checked.current) return
+    if (!ready || onboardingOpen || checked.current) return
     checked.current = true
-    if (useLayoutStore.getState().onboardingOpen) return
     let alive = true
     void window.nais
       .invoke('backup:recoveryNotice', undefined)
@@ -37,17 +39,22 @@ export function RecoveryNotice({ ready }: { ready: boolean }): React.JSX.Element
     return () => {
       alive = false
     }
-  }, [ready])
+  }, [ready, onboardingOpen])
 
   const dismiss = (): void => {
-    if (!backup || restarting) return
+    if (!backup || busy || restarting) return
     void window.nais.invoke('backup:dismissRecoveryNotice', { id: backup.id }).catch(() => {})
     setBackup(null)
   }
 
+  const closeTemporarily = (): void => {
+    if (busy || restarting) return
+    setBackup(null)
+  }
+
   return (
-    <Dialog open={!!backup} onOpenChange={(open) => !open && dismiss()}>
-      <DialogContent className="max-w-[440px] p-5">
+    <Dialog open={!!backup} onOpenChange={(open) => !open && closeTemporarily()}>
+      <DialogContent className="max-w-[440px] p-5" hideClose={busy || restarting}>
         {backup && (
           <>
             <div className="mb-2.5 flex items-center gap-2.5 pr-8">
@@ -70,15 +77,31 @@ export function RecoveryNotice({ ready }: { ready: boolean }): React.JSX.Element
               {t('ui.recoveryNoticeHint', t('ui.storage'))}
             </p>
             <div className="mt-5 flex justify-end gap-2">
-              <Button variant="ghost" disabled={restarting} onClick={dismiss}>
+              <Button variant="ghost" disabled={busy || restarting} onClick={dismiss}>
                 {t('ui.recoveryNoticeLater')}
               </Button>
               <Button
                 variant="accent"
                 autoFocus
-                disabled={restarting}
+                disabled={busy || restarting}
                 onClick={async () => {
-                  if (await restoreRecoverableBackup(backup)) setRestarting(true)
+                  if (busy || restarting) return
+                  setBusy(true)
+                  try {
+                    if (await restoreRecoverableBackup(backup)) {
+                      setRestarting(true)
+                      return
+                    }
+                  } catch (err) {
+                    toast(
+                      t(
+                        'ui.recoveryRestoreFailed',
+                        err instanceof Error ? err.message : String(err)
+                      ),
+                      'error'
+                    )
+                  }
+                  setBusy(false)
                 }}
               >
                 {restarting ? t('ui.recoveryRestartingShort') : t('ui.restoreThisBackup')}

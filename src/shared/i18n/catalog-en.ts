@@ -537,6 +537,8 @@ export const EN = {
   'ui.vibes': 'Vibes',
   'ui.reference': 'Reference',
   'ui.generationParameters': 'Generation Parameters',
+  'ui.copyToken': 'Copy token',
+  'ui.deleteFailed': 'Failed to delete: {0}',
   'ui.queueScenesWithBeforeGenerating': 'Queue scenes with (+) before generating',
   'ui.generateValueQueuedImagesAcrossAllPresetsInPresetOrder':
     'Generate {0} queued {0|image|images} across all presets (in preset order)',

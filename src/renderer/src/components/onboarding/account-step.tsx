@@ -1,5 +1,5 @@
-import { ExternalLink, KeyRound } from 'lucide-react'
-import { useCallback, useEffect, useId, useState } from 'react'
+import { ExternalLink, Eye, EyeOff, KeyRound } from 'lucide-react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { IpcInvokeMap, NaiTokenStoreLockReason } from '@shared/types'
 import { useT } from '../../lib/i18n'
 import { cn } from '../../lib/utils'
@@ -17,11 +17,20 @@ const TOKEN_STEPS = [
   'ui.onboardingTokenStep3'
 ] as const
 
-export function AccountStep({ done, onDone }: StepProps): React.JSX.Element {
+export function AccountStep({ done, onDone, onBusyChange }: StepProps): React.JSX.Element {
   const t = useT()
   const [draft, setDraft] = useState('')
+  const [showToken, setShowToken] = useState(false)
   const [status, setStatus] = useState<'idle' | 'checking' | 'fail'>('idle')
   const [error, setError] = useState('')
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
   // 연결된 계정 라벨 (이전 단계에서 돌아왔거나 백업에 계정이 있던 경우 포함)
   const [connected, setConnected] = useState<string[]>([])
   // 저장된 토큰이 있지만 읽을 수 없는 이유 — 이 동안은 새 토큰을 받지 않는다
@@ -55,32 +64,42 @@ export function AccountStep({ done, onDone }: StepProps): React.JSX.Element {
   async function connect(): Promise<void> {
     if (!draft.trim() || status === 'checking' || lockReason) return
     setStatus('checking')
-    let result: IpcInvokeMap['nai:addAccount']['res']
+    onBusyChange(true)
     try {
-      result = await window.nais.invoke('nai:addAccount', { token: draft.trim() })
-    } catch (err) {
-      // 통신 실패, 또는 브라우저 gateway가 잘못된 토큰 응답을 예외로 바꾼 경우
-      setStatus('fail')
-      setError(err instanceof Error && err.message ? err.message : t('ui.tokenValidationFailed'))
-      return
+      let result: IpcInvokeMap['nai:addAccount']['res']
+      try {
+        result = await window.nais.invoke('nai:addAccount', { token: draft.trim() })
+      } catch {
+        // 통신 실패, 또는 브라우저 gateway가 잘못된 토큰 응답을 예외로 바꾼 경우 — 예외 원문은
+        // "Error invoking remote method ..." 같은 내부 문구라 번역된 안내로 바꿔 보여 준다
+        if (mountedRef.current) {
+          setStatus('fail')
+          setError(t('ui.tokenValidationFailed'))
+        }
+        return
+      }
+      if (!mountedRef.current) return
+      if (!result.valid) {
+        setStatus('fail')
+        setError(result.error ?? t('ui.tokenValidationFailed'))
+        return
+      }
+      setStatus('idle')
+      setDraft('')
+      setShowToken(false)
+      if (result.subscription) {
+        useGenerationStore.getState().setSubscriptionTier(result.subscription.tier)
+      }
+      void useGenerationStore
+        .getState()
+        .refreshAnlas()
+        .catch(() => undefined)
+      setJustConnected(true)
+      const { label } = result
+      if (label) setConnected((labels) => (labels.includes(label) ? labels : [...labels, label]))
+    } finally {
+      onBusyChange(false)
     }
-    if (!result.valid) {
-      setStatus('fail')
-      setError(result.error ?? t('ui.tokenValidationFailed'))
-      return
-    }
-    setStatus('idle')
-    setDraft('')
-    if (result.subscription) {
-      useGenerationStore.getState().setSubscriptionTier(result.subscription.tier)
-    }
-    void useGenerationStore
-      .getState()
-      .refreshAnlas()
-      .catch(() => undefined)
-    setJustConnected(true)
-    const { label } = result
-    if (label) setConnected((labels) => (labels.includes(label) ? labels : [...labels, label]))
   }
 
   if (linked) {
@@ -112,7 +131,7 @@ export function AccountStep({ done, onDone }: StepProps): React.JSX.Element {
               <button
                 type="button"
                 className="inline-flex shrink-0 items-center gap-1 text-accent-ink underline-offset-2 hover:underline"
-                onClick={() => window.open(NOVELAI_URL, '_blank')}
+                onClick={() => window.open(NOVELAI_URL, '_blank', 'noopener,noreferrer')}
               >
                 novelai.net <ExternalLink size={13} />
               </button>
@@ -135,7 +154,8 @@ export function AccountStep({ done, onDone }: StepProps): React.JSX.Element {
             className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-faint"
           />
           <Input
-            className="h-12 pl-10 font-mono text-[15px]"
+            type={showToken ? 'text' : 'password'}
+            className="h-12 pl-10 pr-10 font-mono text-[15px]"
             value={draft}
             placeholder="pst-..."
             autoComplete="off"
@@ -150,6 +170,16 @@ export function AccountStep({ done, onDone }: StepProps): React.JSX.Element {
             }}
             onKeyDown={(e) => e.key === 'Enter' && void connect()}
           />
+          <button
+            type="button"
+            disabled={lockReason !== null}
+            aria-label={showToken ? t('ui.hideToken') : t('ui.showToken')}
+            title={showToken ? t('ui.hideToken') : t('ui.showToken')}
+            onClick={() => setShowToken((v) => !v)}
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1.5 text-faint outline-none transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40 disabled:pointer-events-none disabled:opacity-50"
+          >
+            {showToken ? <EyeOff size={16} /> : <Eye size={16} />}
+          </button>
         </div>
         <Button
           size="lg"

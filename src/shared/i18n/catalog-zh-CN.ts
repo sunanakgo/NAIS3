@@ -542,6 +542,8 @@ export const ZH_CN = {
   'ui.vibes': '氛围传递',
   'ui.reference': '精确参考',
   'ui.generationParameters': '生成参数',
+  'ui.copyToken': '复制令牌',
+  'ui.deleteFailed': '删除失败：{0}',
   'ui.queueScenesWithBeforeGenerating': '请先为场景添加预约(+)，才能生成',
   'ui.generateValueQueuedImagesAcrossAllPresetsInPresetOrder':
     '按预设顺序生成全部预设中预约的 {0} 张',

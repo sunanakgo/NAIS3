@@ -38,9 +38,10 @@ function isNestedPopupInteraction(target: HTMLElement | null): boolean {
 
 export function DialogContent({
   className,
+  hideClose,
   children,
   ...props
-}: ComponentProps<typeof DialogPrimitive.Content>) {
+}: ComponentProps<typeof DialogPrimitive.Content> & { hideClose?: boolean }) {
   const t = useT()
   return (
     <DialogPrimitive.Portal>
@@ -92,12 +93,14 @@ export function DialogContent({
         }}
       >
         {children}
-        <DialogPrimitive.Close
-          aria-label={t('ui.close')}
-          className="absolute right-2.5 top-2.5 z-10 grid size-7 place-items-center rounded-md bg-surface/90 text-muted outline-none transition-colors hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40"
-        >
-          <X size={16} />
-        </DialogPrimitive.Close>
+        {!hideClose && (
+          <DialogPrimitive.Close
+            aria-label={t('ui.close')}
+            className="absolute right-2.5 top-2.5 z-10 grid size-7 place-items-center rounded-md bg-surface/90 text-muted outline-none transition-colors hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40"
+          >
+            <X size={16} />
+          </DialogPrimitive.Close>
+        )}
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   )

@@ -1,5 +1,6 @@
 import { ArrowLeft, Download, type LucideIcon } from 'lucide-react'
-import { useEffect } from 'react'
+import { useIsPresent } from 'motion/react'
+import { useEffect, useState } from 'react'
 import { useT } from '../lib/i18n'
 import { toast } from '../stores/toast-store'
 import { Button } from './ui/button'
@@ -43,9 +44,11 @@ export function ToolPage({
   children?: React.ReactNode
 }): React.JSX.Element {
   const t = useT()
+  const present = useIsPresent()
 
-  // Esc로 돌아가기. 다른 곳이 먼저 처리했거나 위에 대화상자(설정 등)가 떠 있으면 그쪽 몫
+  // Esc로 돌아가기. 퇴장 애니메이션 중이거나 위에 대화상자가 떠 있으면 무시
   useEffect(() => {
+    if (!present) return
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape' || e.defaultPrevented) return
       if (document.querySelector('[role="dialog"]')) return
@@ -53,7 +56,7 @@ export function ToolPage({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onBack])
+  }, [present, onBack])
 
   return (
     <div className="flex h-full min-h-0 gap-3">
@@ -218,6 +221,7 @@ export function ToolPageActions({
   onCancel: () => void
 }): React.JSX.Element {
   const t = useT()
+  const [saving, setSaving] = useState(false)
   return (
     <>
       <Button
@@ -236,14 +240,24 @@ export function ToolPageActions({
         <Button
           variant="ghost"
           className="gap-1"
-          disabled={disabled}
+          disabled={disabled || saving}
           title={downloadTitle}
-          onClick={() => {
+          onClick={async () => {
+            if (saving) return
             const base64 = exportResult()
             if (!base64) return
-            void window.nais
-              .invoke('images:saveBase64As', { base64, defaultName: fileName })
-              .then(({ saved }) => saved && toast(t('ui.saved'), 'success'))
+            setSaving(true)
+            try {
+              const { saved } = await window.nais.invoke('images:saveBase64As', {
+                base64,
+                defaultName: fileName
+              })
+              if (saved) toast(t('ui.saved'), 'success')
+            } catch {
+              toast(t('ui.saveFailed'), 'error')
+            } finally {
+              setSaving(false)
+            }
           }}
         >
           <Download size={13} /> {t('ui.download')}

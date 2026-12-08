@@ -695,6 +695,8 @@ export const EN = {
   'ui.directorAnalyze': 'Analyze',
   'ui.directorSelectTool': 'Pick a tool (double-click to run it right away)',
   'ui.directorOpenImageFirst': 'Open an image first',
+  'ui.directorResultSavedToHistoryOnly':
+    'The image changed while processing, so the result was saved to History only',
   'ui.directorInstantRun': 'Run director tools instantly',
   'ui.directorInstantRunHint':
     'A single click runs the tool (off: pick a tool, then press the button)',

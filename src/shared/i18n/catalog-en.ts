@@ -428,6 +428,11 @@ export const EN = {
   'ui.referenceTypeOutfit': 'Outfit',
   'ui.referenceTypeDelta': 'Delta',
   'ui.preferSameOutfit': 'Prefer same outfit',
+  'ui.invalidUrl': 'Please enter a valid URL',
+  'ui.pageLoadFailed': 'Failed to load page',
+  'ui.stopLoading': 'Stop loading',
+  'ui.retry': 'Retry',
+  'ui.browserWebSearchUnavailable': 'In-app web search is only available in the desktop app',
   'ui.outfitReferenceUnsupported':
     "This model doesn't support Outfit references, so this one is skipped when generating.",
   'ui.encodesOnGenerate2AnlasCachedAfterward': 'Encodes on generate (2 Anlas, cached afterward)',

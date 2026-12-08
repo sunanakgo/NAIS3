@@ -1,9 +1,20 @@
-import { ArrowLeft, ArrowRight, Home, Loader2, Minus, Plus, RotateCw, X } from 'lucide-react'
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  Home,
+  Loader2,
+  Minus,
+  Plus,
+  RotateCw,
+  X
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useT } from '../lib/i18n'
 import { PAGE_NAV_ANIMATION_MS } from './page-nav'
 import { cn } from '../lib/utils'
 import { askText } from '../stores/dialog-store'
+import { toast } from '../stores/toast-store'
 import { HOME_URL, useWebSearchStore } from '../stores/websearch-store'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
@@ -14,12 +25,20 @@ import { Input } from './ui/input'
  * 세션은 persist:websearch 파티션으로 앱과 격리 (로그인 유지, 쿠키 분리).
  */
 
+interface WebviewFailEvent extends Event {
+  errorCode: number
+  errorDescription: string
+  validatedURL: string
+  isMainFrame: boolean
+}
+
 // <webview> JSX 타입은 React에 내장 — 메서드(Electron WebviewTag)만 최소로 선언
 interface WebviewElement extends HTMLElement {
   loadURL(url: string): Promise<void>
   goBack(): void
   goForward(): void
   reload(): void
+  stop(): void
   canGoBack(): boolean
   canGoForward(): boolean
   setZoomFactor(factor: number): void
@@ -27,13 +46,23 @@ interface WebviewElement extends HTMLElement {
   setAudioMuted(muted: boolean): void
 }
 
-/** 주소창 입력 → URL (스킴 없으면 https, 도메인 형태가 아니면 단부루 태그 검색) */
+const DOMAIN_RE = /^(localhost|([a-z0-9-]+\.)+[a-z]{2,})(:\d+)?(\/.*)?$/i
+
+/** 주소창 입력 → URL (스킴 없으면 https, TLD 도메인이 아니면 단부루 태그 검색 — `c.c.` 같은 점 태그 보호) */
 function toUrl(input: string): string {
   const t = input.trim()
   if (!t) return HOME_URL
   if (/^https?:\/\//i.test(t)) return t
-  if (t.includes('.') && !t.includes(' ')) return `https://${t}`
-  return `${HOME_URL}/posts?tags=${encodeURIComponent(t.replace(/\s+/g, '_'))}`
+  if (!t.includes(' ') && DOMAIN_RE.test(t)) return `https://${t}`
+  return `${HOME_URL}/posts?tags=${encodeURIComponent(t)}`
+}
+
+function safeCall(fn: () => void): void {
+  try {
+    fn()
+  } catch {
+    /* dom-ready 전 webview 호출 예외 무시 */
+  }
 }
 
 /**
@@ -42,6 +71,7 @@ function toUrl(input: string): string {
  */
 export function WebSearchMode({ active }: { active: boolean }): React.JSX.Element {
   const t = useT()
+  const isBrowser = window.nais.runtime === 'browser'
   const url = useWebSearchStore((s) => s.url)
   const zoom = useWebSearchStore((s) => s.zoom)
   const quickLinks = useWebSearchStore((s) => s.quickLinks)
@@ -52,15 +82,18 @@ export function WebSearchMode({ active }: { active: boolean }): React.JSX.Elemen
   const removeQuickLink = useWebSearchStore((s) => s.removeQuickLink)
 
   const webviewRef = useRef<WebviewElement | null>(null)
+  const inputRef = useRef<HTMLInputElement | null>(null)
   const activeRef = useRef(active)
   const [inputUrl, setInputUrl] = useState(url)
   const [canBack, setCanBack] = useState(false)
   const [canForward, setCanForward] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [editLinks, setEditLinks] = useState(false)
-  // <webview>는 상단 탭 pill 애니메이션이 끝난 뒤에 붙인다. 게스트 WebContents·렌더러 프로세스
-  // 생성과 첫 페이지 로딩이 CPU/GPU를 독차지해서, 같이 돌리면 컴포지터 애니메이션까지 끊긴다
+  // <webview>는 상단 탭 pill 애니메이션이 끝나고 store 하이드레이션이 완료된 뒤에 붙인다
   const [settled, setSettled] = useState(false)
+  const ready = settled && loaded && !isBrowser
+
   useEffect(() => {
     const timer = window.setTimeout(() => setSettled(true), PAGE_NAV_ANIMATION_MS)
     return () => clearTimeout(timer)
@@ -70,155 +103,281 @@ export function WebSearchMode({ active }: { active: boolean }): React.JSX.Elemen
     if (!loaded) void useWebSearchStore.getState().hydrate()
   }, [loaded])
 
-  // webview 이벤트 — 주소창/뒤로·앞으로/로딩 동기화 + 마지막 URL persist
+  // 하이드레이션으로 복원된 마지막 URL을 주소창에 동기화
+  useEffect(() => {
+    if (loaded) setInputUrl(url)
+  }, [loaded, url])
+
+  // Mod+L 주소창 포커스 + 전체 선택
+  useEffect(() => {
+    if (!active || isBrowser) return
+    const onKey = (e: KeyboardEvent): void => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.code === 'KeyL') {
+        if (document.querySelector('[role="dialog"]')) return
+        e.preventDefault()
+        inputRef.current?.focus()
+        inputRef.current?.select()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [active, isBrowser])
+
+  // webview 이벤트 — 주소창/뒤로·앞으로/로딩/오류 동기화 + 마지막 URL persist
   useEffect(() => {
     const wv = webviewRef.current
-    if (!wv) return
+    if (!wv || !ready) return
     const onNavigate = (): void => {
-      const current = wv.getURL()
-      setInputUrl(current)
-      setCanBack(wv.canGoBack())
-      setCanForward(wv.canGoForward())
-      setUrl(current)
+      safeCall(() => {
+        const current = wv.getURL()
+        setInputUrl(current)
+        setCanBack(wv.canGoBack())
+        setCanForward(wv.canGoForward())
+        setLoadError(null)
+        setUrl(current)
+      })
     }
-    const onStart = (): void => setLoading(true)
+    const onStart = (): void => {
+      setLoading(true)
+      setLoadError(null)
+    }
     const onStop = (): void => setLoading(false)
     const onDomReady = (): void => {
-      wv.setZoomFactor(useWebSearchStore.getState().zoom)
-      wv.setAudioMuted(!activeRef.current)
+      safeCall(() => {
+        wv.setZoomFactor(useWebSearchStore.getState().zoom)
+        wv.setAudioMuted(!activeRef.current)
+      })
+    }
+    const onFailLoad = (event: Event): void => {
+      const e = event as WebviewFailEvent
+      // -3 (ERR_ABORTED)은 사용자의 중지·리다이렉트이므로 오류 배너를 띄우지 않는다
+      if (e.errorCode === -3 || e.isMainFrame === false) return
+      setLoading(false)
+      setLoadError(e.errorDescription || t('ui.pageLoadFailed'))
+    }
+    const onGone = (): void => {
+      setLoading(false)
+      setLoadError(t('ui.pageLoadFailed'))
     }
     wv.addEventListener('did-navigate', onNavigate)
     wv.addEventListener('did-navigate-in-page', onNavigate)
     wv.addEventListener('did-start-loading', onStart)
     wv.addEventListener('did-stop-loading', onStop)
     wv.addEventListener('dom-ready', onDomReady)
+    wv.addEventListener('did-fail-load', onFailLoad)
+    wv.addEventListener('render-process-gone', onGone)
     return () => {
       wv.removeEventListener('did-navigate', onNavigate)
       wv.removeEventListener('did-navigate-in-page', onNavigate)
       wv.removeEventListener('did-start-loading', onStart)
       wv.removeEventListener('did-stop-loading', onStop)
       wv.removeEventListener('dom-ready', onDomReady)
+      wv.removeEventListener('did-fail-load', onFailLoad)
+      wv.removeEventListener('render-process-gone', onGone)
     }
-    // webview는 늦게 붙으므로 붙은 뒤에 다시 묶는다
-  }, [setUrl, settled])
+  }, [setUrl, ready, t])
 
   useEffect(() => {
     activeRef.current = active
     const wv = webviewRef.current
-    if (!wv || !settled) return
+    if (!wv || !ready) return
     if (!active) wv.blur()
-    // dom-ready 전에는 webContents가 없어 호출하면 throw — 그때는 onDomReady가 맞춘다
-    try {
-      wv.setAudioMuted(!active)
-    } catch {
-      /* 아직 준비 전 */
-    }
-  }, [active, settled])
+    safeCall(() => wv.setAudioMuted(!active))
+  }, [active, ready])
 
   function navigate(to: string): void {
-    void webviewRef.current?.loadURL(toUrl(to))
+    const target = toUrl(to)
+    setInputUrl(target)
+    setUrl(target)
+    setLoadError(null)
+    const wv = webviewRef.current
+    if (!wv) return
+    safeCall(() => {
+      void wv.loadURL(target).catch(() => {
+        /* did-fail-load에서 안내 */
+      })
+    })
   }
   function changeZoom(next: number): void {
-    setZoom(next)
-    webviewRef.current?.setZoomFactor(Math.min(3, Math.max(0.25, next)))
+    const clamped = Math.min(3, Math.max(0.25, Math.round(next * 100) / 100))
+    setZoom(clamped)
+    safeCall(() => webviewRef.current?.setZoomFactor(clamped))
   }
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-surface">
       {/* 주소창 + 네비게이션 */}
       <div className="flex items-center gap-1 border-b border-line px-2 py-1.5">
-        <NavBtn tip={t('ui.back')} disabled={!canBack} onClick={() => webviewRef.current?.goBack()}>
+        <NavBtn
+          tip={t('ui.back')}
+          disabled={isBrowser || !canBack}
+          onClick={() => safeCall(() => webviewRef.current?.goBack())}
+        >
           <ArrowLeft size={15} />
         </NavBtn>
         <NavBtn
           tip={t('ui.forward')}
-          disabled={!canForward}
-          onClick={() => webviewRef.current?.goForward()}
+          disabled={isBrowser || !canForward}
+          onClick={() => safeCall(() => webviewRef.current?.goForward())}
         >
           <ArrowRight size={15} />
         </NavBtn>
-        <NavBtn tip={t('ui.reload')} onClick={() => webviewRef.current?.reload()}>
-          {loading ? <Loader2 size={15} className="animate-spin" /> : <RotateCw size={15} />}
+        <NavBtn
+          tip={loading ? t('ui.stopLoading') : t('ui.reload')}
+          disabled={isBrowser}
+          onClick={() =>
+            safeCall(() => (loading ? webviewRef.current?.stop() : webviewRef.current?.reload()))
+          }
+        >
+          {loading ? (
+            <Loader2 size={15} className="animate-spin motion-reduce:animate-none" />
+          ) : (
+            <RotateCw size={15} />
+          )}
         </NavBtn>
-        <NavBtn tip={t('ui.homeDanbooru')} onClick={() => navigate(HOME_URL)}>
+        <NavBtn
+          tip={t('ui.homeDanbooru')}
+          disabled={isBrowser}
+          onClick={() => navigate(HOME_URL)}
+        >
           <Home size={15} />
         </NavBtn>
         <Input
+          ref={inputRef}
+          aria-label={t('ui.urlOrTagSearchNonDomainsSearchDanbooruTags')}
           className="h-8 flex-1 font-mono text-[12px]"
           value={inputUrl}
+          disabled={isBrowser}
           placeholder={t('ui.urlOrTagSearchNonDomainsSearchDanbooruTags')}
           onChange={(e) => setInputUrl(e.target.value)}
+          onFocus={(e) => e.currentTarget.select()}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') navigate(inputUrl)
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) navigate(inputUrl)
+            else if (e.key === 'Escape') {
+              setInputUrl(url)
+              e.currentTarget.blur()
+            }
           }}
         />
         {/* 줌 */}
-        <div className="flex items-center gap-0.5 rounded-md bg-surface-2 p-0.5">
-          <NavBtn tip={t('ui.zoomOut')} onClick={() => changeZoom(zoom - 0.1)}>
+        <div className="flex shrink-0 items-center gap-0.5 rounded-md bg-surface-2 p-0.5">
+          <NavBtn
+            tip={t('ui.zoomOut')}
+            disabled={isBrowser || zoom <= 0.25}
+            onClick={() => changeZoom(zoom - 0.1)}
+          >
             <Minus size={13} />
           </NavBtn>
           <button
-            className="min-w-11 text-center font-mono text-[11px] text-muted hover:text-ink"
+            type="button"
+            disabled={isBrowser}
+            aria-label={`${t('ui.resetTo100')} (${Math.round(zoom * 100)}%)`}
+            className="min-w-11 rounded text-center font-mono text-[11px] tabular-nums text-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-35"
             title={t('ui.resetTo100')}
             onClick={() => changeZoom(1)}
           >
             {Math.round(zoom * 100)}%
           </button>
-          <NavBtn tip={t('ui.zoomIn')} onClick={() => changeZoom(zoom + 0.1)}>
+          <NavBtn
+            tip={t('ui.zoomIn')}
+            disabled={isBrowser || zoom >= 3}
+            onClick={() => changeZoom(zoom + 0.1)}
+          >
             <Plus size={13} />
           </NavBtn>
         </div>
       </div>
 
-      {/* 퀵링크 바 */}
+      {/* 퀵링크 바 — 링크가 많아져도 + Add / Edit 버튼이 잘리지 않도록 좌측만 가로 스크롤 */}
       <div className="flex items-center gap-1 border-b border-line px-2 py-1.5">
-        {quickLinks.map((link, i) => (
-          <span key={`${link.url}-${i}`} className="group relative">
-            <button
-              className="rounded-full border border-line bg-surface-2/60 px-2.5 py-1 text-[12px] text-muted transition-colors hover:text-ink"
-              onClick={() => navigate(link.url)}
-            >
-              {link.name}
-            </button>
-            {editLinks && (
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto px-0.5 py-1.5 no-scrollbar">
+          {quickLinks.map((link, i) => (
+            <span key={`${link.url}-${i}`} className="group relative shrink-0">
               <button
-                className="absolute -right-1 -top-1 grid size-4 place-items-center rounded-full bg-danger text-on-danger"
-                title={t('ui.delete')}
-                onClick={() => removeQuickLink(i)}
+                type="button"
+                className="whitespace-nowrap rounded-full border border-line bg-surface-2/60 px-2.5 py-1 text-[12px] text-muted outline-none transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40"
+                onClick={() => navigate(link.url)}
               >
-                <X size={10} />
+                {link.name}
               </button>
-            )}
-          </span>
-        ))}
+              {editLinks && (
+                <button
+                  type="button"
+                  aria-label={`${t('ui.delete')} ${link.name}`}
+                  className="absolute -right-1 -top-1 grid size-4 place-items-center rounded-full bg-danger text-on-danger outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+                  title={`${t('ui.delete')} ${link.name}`}
+                  onClick={() => removeQuickLink(i)}
+                >
+                  <X size={10} />
+                </button>
+              )}
+            </span>
+          ))}
+        </div>
         <Button
           size="sm"
           variant="ghost"
-          className="h-7 gap-1 px-2 text-[12px]"
+          className="h-7 shrink-0 gap-1 px-2 text-[12px]"
           onClick={async () => {
             const input = await askText(t('ui.addQuickLink'), '', t('ui.httpsOrADomain'))
             if (!input?.trim()) return
             const linkUrl = toUrl(input)
-            const name = await askText(t('ui.quickLinkName'), new URL(linkUrl).hostname)
+            let hostname: string
+            try {
+              hostname = new URL(linkUrl).hostname
+            } catch {
+              toast(t('ui.invalidUrl'), 'error')
+              return
+            }
+            const name = await askText(t('ui.quickLinkName'), hostname)
             if (name) addQuickLink({ name, url: linkUrl })
           }}
         >
           <Plus size={13} /> {t('ui.add')}
         </Button>
-        <div className="flex-1" />
         <Button
           size="sm"
           variant="ghost"
-          className={cn('h-7 px-2 text-[12px]', editLinks && 'text-accent-ink')}
+          className={cn('h-7 shrink-0 px-2 text-[12px]', editLinks && 'text-accent-ink')}
           onClick={() => setEditLinks(!editLinks)}
         >
           {editLinks ? t('ui.done') : t('ui.edit')}
         </Button>
       </div>
 
-      {/* 브라우저 — <webview>는 그냥 DOM 요소라 레이아웃/모달과 충돌 없음 */}
-      <div className="min-h-0 flex-1 bg-white">
-        {settled && <Webview webviewRef={webviewRef} />}
+      {/* 브라우저 — 다크 테마 백색 번쩍임을 막기 위해 bg-paper 사용 */}
+      <div className="relative min-h-0 flex-1 bg-paper">
+        {isBrowser ? (
+          <div className="flex h-full items-center justify-center px-6 text-center text-[13px] text-muted">
+            {t('ui.browserWebSearchUnavailable')}
+          </div>
+        ) : ready ? (
+          <Webview webviewRef={webviewRef} />
+        ) : (
+          <div className="flex h-full items-center justify-center text-muted">
+            <Loader2 size={22} className="animate-spin motion-reduce:animate-none" />
+          </div>
+        )}
+        {loadError && !isBrowser && (
+          <div
+            role="alert"
+            className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-paper/95 px-6 text-center"
+          >
+            <AlertCircle size={28} className="text-danger-ink" />
+            <p className="text-[13px] font-medium text-ink">{t('ui.pageLoadFailed')}</p>
+            <p className="max-w-md break-all font-mono text-[11.5px] text-muted">{loadError}</p>
+            <Button
+              size="sm"
+              variant="default"
+              onClick={() => {
+                setLoadError(null)
+                navigate(url)
+              }}
+            >
+              <RotateCw size={13} /> {t('ui.retry')}
+            </Button>
+          </div>
+        )}
       </div>
     </div>
   )
@@ -257,10 +416,12 @@ function NavBtn({
 }): React.JSX.Element {
   return (
     <button
+      type="button"
+      aria-label={tip}
       title={tip}
       disabled={disabled}
       onClick={onClick}
-      className="grid size-8 place-items-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-ink disabled:opacity-35"
+      className="grid size-8 shrink-0 place-items-center rounded-md text-muted outline-none transition-colors hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-35"
     >
       {children}
     </button>

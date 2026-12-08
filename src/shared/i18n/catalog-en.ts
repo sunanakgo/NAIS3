@@ -104,6 +104,11 @@ export const EN = {
   'ui.positionGuideGrid': 'Grid',
   'ui.positionGridColumns': 'Columns',
   'ui.positionGridRows': 'Rows',
+  'ui.copyFailed': 'Failed to copy to clipboard',
+  'ui.imageFilesOnly': 'Only image files are supported',
+  'ui.fileReadFailed': 'Failed to read file',
+  'ui.saveFailed': 'Failed to save file',
+  'ui.discardUnsavedChanges': 'Discard unsaved changes and close?',
   'ui.finishPositionEditing': 'Done',
   'ui.positionGridCount': 'Number of {0}',
   'ui.decreaseBatchCount': 'Decrease batch count',
@@ -1018,5 +1023,6 @@ export const EN = {
   'ui.searchIndexingHint': 'Older images are still being indexed, so some results may be missing',
   'ui.searchDragSortDisabled': 'Drag sorting is off while filtering',
   'ui.searchSyntaxHint':
-    'Use -word to exclude, "quotes" for phrases, and artist: char: seed: model: kind: for fields'
+    'Use -word to exclude, "quotes" for phrases, and artist: char: seed: model: kind: for fields',
+  'ui.shortcutAlreadyInUse': 'Shortcut already assigned to "{0}"'
 } as const satisfies MessageCatalog

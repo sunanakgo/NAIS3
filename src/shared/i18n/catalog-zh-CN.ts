@@ -101,6 +101,11 @@ export const ZH_CN = {
   'ui.positionGuideGrid': '网格',
   'ui.positionGridColumns': '列',
   'ui.positionGridRows': '行',
+  'ui.copyFailed': '复制到剪贴板失败',
+  'ui.imageFilesOnly': '仅支持图片文件',
+  'ui.fileReadFailed': '读取文件失败',
+  'ui.saveFailed': '保存失败',
+  'ui.discardUnsavedChanges': '要放弃未保存的更改并关闭吗？',
   'ui.finishPositionEditing': '完成位置编辑',
   'ui.positionGridCount': '{0}数',
   'ui.decreaseBatchCount': '减少批次数量',
@@ -981,5 +986,6 @@ export const ZH_CN = {
   'ui.searchIndexing': '正在索引 {0}%',
   'ui.searchIndexingHint': '正在为旧图片建立索引，部分结果可能暂未显示',
   'ui.searchDragSortDisabled': '筛选时无法拖动排序',
-  'ui.searchSyntaxHint': '用 -词 排除，"引号" 匹配短语，artist: char: seed: model: kind: 指定字段'
+  'ui.searchSyntaxHint': '用 -词 排除，"引号" 匹配短语，artist: char: seed: model: kind: 指定字段',
+  'ui.shortcutAlreadyInUse': '该快捷键已分配给“{0}”'
 } satisfies MessageCatalog

@@ -102,6 +102,11 @@ export const KO = {
   'ui.positionGuideGrid': '격자',
   'ui.positionGridColumns': '열',
   'ui.positionGridRows': '행',
+  'ui.copyFailed': '클립보드 복사에 실패했습니다',
+  'ui.imageFilesOnly': '이미지 파일만 넣을 수 있습니다',
+  'ui.fileReadFailed': '파일을 읽지 못했습니다',
+  'ui.saveFailed': '저장에 실패했습니다',
+  'ui.discardUnsavedChanges': '저장하지 않은 변경 내용을 버리고 닫을까요?',
   'ui.finishPositionEditing': '위치 편집 완료',
   'ui.positionGridCount': '{0} 개수',
   'ui.decreaseBatchCount': '배치 수 감소',
@@ -997,7 +1002,8 @@ export const KO = {
   'ui.searchIndexingHint': '예전 이미지를 색인하는 중이라 일부 결과가 아직 빠져 있을 수 있음',
   'ui.searchDragSortDisabled': '필터 중에는 끌어서 정렬할 수 없음',
   'ui.searchSyntaxHint':
-    '-단어로 빼기, "따옴표"로 구절, artist: char: seed: model: kind: 로 항목 지정'
+    '-단어로 빼기, "따옴표"로 구절, artist: char: seed: model: kind: 로 항목 지정',
+  'ui.shortcutAlreadyInUse': '이미 "{0}"에 지정된 단축키입니다'
 } as const
 
 export type MessageId = keyof typeof KO

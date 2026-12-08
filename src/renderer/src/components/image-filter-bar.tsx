@@ -462,8 +462,11 @@ function FilterPopover({
 
   useEffect(() => {
     // 팝오버를 열 때·칩으로 시드를 뺐을 때 입력란을 필터 값에 맞춘다
+    if (!open) return
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (open) setSeedDraft(typeof filter.seed === 'number' ? String(filter.seed) : '')
+    setSeedDraft(typeof filter.seed === 'number' ? String(filter.seed) : '')
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSeedError(false)
   }, [open, filter.seed])
 
   const modelCounts = new Map((facets?.models ?? []).map((m) => [m.value, m.count]))

@@ -130,7 +130,8 @@ function makeRefsStore<T extends { id: number; folderId: number | null }>(ns: st
       )
     },
     duplicate: async (id) => {
-      await flushPatch(id)
+      // 저장 못 한 수정이 있어도 복제는 진행한다 (load도 같은 이유로 allSettled)
+      await flushPatch(id).catch(() => undefined)
       await window.nais.invoke(ch.duplicate, { id })
       await get().load()
     },

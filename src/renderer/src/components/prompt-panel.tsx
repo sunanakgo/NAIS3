@@ -468,17 +468,12 @@ export function PromptPanel(): React.JSX.Element {
         >
           <SlidersHorizontal size={16} />
         </Button>
-        <div
-          className={
-            'flex h-10 items-center rounded-md border border-line bg-paper' +
-            (isScene ? ' opacity-50' : '')
-          }
-        >
+        <div className="flex h-10 items-center rounded-md border border-line bg-paper">
           <Button
             size="icon"
             variant="ghost"
             className="h-full w-7 rounded-r-none"
-            disabled={isScene || batchCount <= 1}
+            disabled={batchCount <= 1}
             aria-label={t('ui.decreaseBatchCount')}
             onClick={() => {
               setBatchDraft(null)
@@ -491,7 +486,6 @@ export function PromptPanel(): React.JSX.Element {
           <input
             className="w-8 bg-transparent text-center font-mono text-[13px] text-ink outline-none disabled:cursor-not-allowed"
             value={batchDraft ?? String(batchCount)}
-            disabled={isScene}
             aria-label={t('ui.batchCount')}
             inputMode="numeric"
             onChange={(e) => {
@@ -517,7 +511,7 @@ export function PromptPanel(): React.JSX.Element {
             size="icon"
             variant="ghost"
             className="h-full w-7 rounded-l-none"
-            disabled={isScene || batchCount >= 99}
+            disabled={batchCount >= 99}
             aria-label={t('ui.increaseBatchCount')}
             onClick={() => {
               setBatchDraft(null)

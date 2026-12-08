@@ -125,4 +125,55 @@ describe('refs-store pending patch flush', () => {
     expect(calls[1]).toBe('vibes:duplicate')
     expect(calls[2]).toBe('vibes:list')
   })
+
+  it('flushes debounced updates before load', async () => {
+    const calls: [string, unknown][] = []
+    window.nais = {
+      invoke: vi.fn(async (channel: string, payload: unknown) => {
+        calls.push([channel, payload])
+        return channel === 'vibes:list' ? { folders: [], items: [] } : {}
+      }),
+      on: () => () => {}
+    } as unknown as NaisApi
+    useVibesStore.setState({ folders: [], items: [vibe(8)], loaded: true })
+
+    useVibesStore.getState().update(8, { strength: 0.4 })
+    await useVibesStore.getState().load()
+
+    expect(calls.map(([c]) => c)).toEqual(['vibes:update', 'vibes:list'])
+    expect(calls[0][1]).toEqual({ id: 8, patch: { strength: 0.4 } })
+  })
+
+  it('still duplicates when the pending update fails', async () => {
+    const calls: string[] = []
+    window.nais = {
+      invoke: vi.fn(async (channel: string) => {
+        calls.push(channel)
+        if (channel === 'vibes:update') throw new Error('offline')
+        return channel === 'vibes:list' ? { folders: [], items: [] } : {}
+      }),
+      on: () => () => {}
+    } as unknown as NaisApi
+    useVibesStore.setState({ folders: [], items: [vibe(9)], loaded: true })
+
+    useVibesStore.getState().update(9, { strength: 0.3 })
+    await useVibesStore.getState().duplicate(9)
+
+    expect(calls).toEqual(['vibes:update', 'vibes:duplicate', 'vibes:list'])
+  })
 })
+
+function vibe(id: number): ReturnType<typeof useVibesStore.getState>['items'][number] {
+  return {
+    id,
+    folderId: null,
+    name: 'v',
+    enabled: true,
+    strength: 0.6,
+    infoExtracted: 0.7,
+    thumbnail: '',
+    encodedOnly: false,
+    encodedModels: [],
+    sortOrder: 0
+  } as unknown as ReturnType<typeof useVibesStore.getState>['items'][number]
+}

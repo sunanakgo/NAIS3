@@ -135,9 +135,14 @@ export function MosaicEditorPage({
   }, [onCancel, t])
 
   // 마우스 뒤로가기(4번 버튼)도 미저장 확인을 거치도록 SidePage에 등록
+  // 페이지 전환 애니메이션 때문에 옛 페이지가 새 페이지보다 늦게 내려갈 수 있다 —
+  // 그사이 새 페이지가 등록한 핸들러는 지우지 않고, 아직 내 것일 때만 비운다
   useEffect(() => {
     useSidePageStore.getState().setCloseHandler(requestCancel)
-    return () => useSidePageStore.getState().setCloseHandler(null)
+    return () => {
+      const current = useSidePageStore.getState()
+      if (current.closeHandler === requestCancel) current.setCloseHandler(null)
+    }
   }, [requestCancel])
 
   /** 라이브 캔버스의 해당 영역을 확정본으로 복사하고 전·후 조각을 기록에 쌓는다 */
@@ -215,7 +220,11 @@ export function MosaicEditorPage({
       if (e.defaultPrevented) return
       if (hasOpenModal()) return
       const target = e.target as HTMLElement | null
-      if (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable)
+      if (
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.isContentEditable
+      )
         return
       const hasMod = e.metaKey || e.ctrlKey
       if (hasMod && e.code === 'KeyZ') {
@@ -389,6 +398,8 @@ export function MosaicEditorPage({
             className="absolute inset-0 h-full w-full cursor-crosshair"
             style={{ touchAction: 'none' }}
             onPointerDown={(e) => {
+              // 그리는 중에 들어온 두 번째 포인터(다른 손가락·펜)는 획을 가로채지 않게 무시한다
+              if (activePointerId.current !== null) return
               if (e.button !== 0 || !original || !canvasRef.current) return
               const ctx = canvasRef.current.getContext('2d', { willReadFrequently: true })
               if (!ctx) return

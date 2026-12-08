@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { DirectorMethod, FreeBgRemovalProgress, LocalEditKind } from '@shared/types'
+import { t } from '../lib/i18n'
 import { useGenerationStore } from './generation-store'
 import { useLayoutStore } from './layout-store'
 import { toast } from './toast-store'
@@ -64,11 +65,7 @@ export const useDirectorStore = create<DirectorState>((set, get) => ({
         return
       }
       // 요청 도중 다른 이미지를 열거나 비웠으면 이전 결과를 새 스택에 덧붙이지 않는다
-      set(
-        get().stack === stack
-          ? { loading: false, stack: [...stack, res.base64] }
-          : { loading: false }
-      )
+      settleResult(stack, res.base64, { loading: false })
       void useGenerationStore.getState().refreshHistory()
     } catch (e) {
       set({ loading: false, error: null })
@@ -88,11 +85,7 @@ export const useDirectorStore = create<DirectorState>((set, get) => ({
         toast(res.error, 'error')
         return
       }
-      set(
-        get().stack === stack
-          ? { loading: false, stack: [...stack, res.base64] }
-          : { loading: false }
-      )
+      settleResult(stack, res.base64, { loading: false })
       void useGenerationStore.getState().refreshHistory()
     } catch (e) {
       set({ loading: false, error: null })
@@ -116,11 +109,7 @@ export const useDirectorStore = create<DirectorState>((set, get) => ({
         toast(res.error, 'error')
         return
       }
-      set(
-        get().stack === stack
-          ? { loading: false, freeBgProgress: null, stack: [...stack, res.base64] }
-          : { loading: false, freeBgProgress: null }
-      )
+      settleResult(stack, res.base64, { loading: false, freeBgProgress: null })
       void useGenerationStore.getState().refreshHistory()
     } catch (e) {
       set({ loading: false, freeBgProgress: null })
@@ -179,6 +168,19 @@ export const useDirectorStore = create<DirectorState>((set, get) => ({
     set({ instantRun: instant.value === '1', freeBgConsent: consent.value === '1' })
   }
 }))
+
+/**
+ * 요청을 보낼 때의 스택이 그대로면 결과를 쌓는다. 그사이 다른 이미지를 열거나 비웠으면
+ * 결과는 히스토리에만 저장된 채 현재 스택에는 붙이지 않으므로, 결과가 사라진 것처럼 보이지 않게 알린다
+ */
+function settleResult(stack: string[], base64: string, done: Partial<DirectorState>): void {
+  if (useDirectorStore.getState().stack === stack) {
+    useDirectorStore.setState({ ...done, stack: [...stack, base64] })
+    return
+  }
+  useDirectorStore.setState(done)
+  toast(t('ui.directorResultSavedToHistoryOnly'), 'info')
+}
 
 /** 히스토리 등에서 이미지를 디렉터 툴로 열기 (base64 로드 후 페이지 전환) */
 export async function openInDirector(filePath: string): Promise<void> {

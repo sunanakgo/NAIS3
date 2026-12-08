@@ -30,6 +30,7 @@ import { Popover, PopoverContent, PopoverTrigger } from './ui/popover'
 import { Slider } from './ui/slider'
 import { Switch } from './ui/switch'
 import { useImageViewport } from '../lib/image-viewport'
+import { hasOpenModal } from '../lib/modal-guard'
 import { ZoomControls } from './image-viewport'
 
 type MaskTool = 'brush' | 'erase' | 'rectangle'
@@ -250,11 +251,7 @@ export function MaskWorkspace({
           (shape.value === 'round' || shape.value === 'square')
         )
           setBrushShape(shape.value)
-        if (
-          !touched.has('inpaint_mask_color') &&
-          color.value &&
-          MASK_COLORS.includes(color.value)
-        )
+        if (!touched.has('inpaint_mask_color') && color.value && MASK_COLORS.includes(color.value))
           setMaskColor(color.value)
         const parsedOpacity = opacity.value ? Number(opacity.value) : Number.NaN
         if (!touched.has('inpaint_mask_opacity') && Number.isFinite(parsedOpacity)) {
@@ -306,6 +303,9 @@ export function MaskWorkspace({
       if (event.defaultPrevented) return
       const dlg = useDialogStore.getState()
       if (dlg.confirm || dlg.textPrompt) return
+      // 대화상자 밖(디렉터 화면 안)에 놓인 작업대는 앱 모달이 위에 떠 있으면 단축키를 넘긴다.
+      // 대화상자 안의 작업대(escapeHandlerRef를 받은 쪽)는 자기 대화상자가 곧 모달이라 검사하지 않는다
+      if (!escapeHandlerRef && hasOpenModal()) return
       const target = event.target as HTMLElement | null
       if (
         target instanceof HTMLInputElement ||

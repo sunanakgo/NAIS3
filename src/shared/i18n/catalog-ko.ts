@@ -669,6 +669,7 @@ export const KO = {
   'ui.directorAnalyze': '분석하기',
   'ui.directorSelectTool': '툴을 골라 주세요 (더블클릭하면 바로 실행)',
   'ui.directorOpenImageFirst': '먼저 이미지를 열어 주세요',
+  'ui.directorResultSavedToHistoryOnly': '처리 중 이미지가 바뀌어 결과는 히스토리에만 저장했습니다',
   'ui.directorInstantRun': '디렉터 툴 즉시 실행',
   'ui.directorInstantRunHint': '툴을 한 번 클릭하면 바로 실행 (끄면 고른 뒤 버튼으로 실행)',
   'ui.back': '뒤로',

@@ -11,10 +11,12 @@ export function InpaintHost(): React.JSX.Element | null {
   const confirm = useGenerationStore((s) => s.confirmInpaint)
   const cancel = useGenerationStore((s) => s.cancelInpaint)
   const escapeHandlerRef = useRef<(() => void) | null>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
   if (!target) return null
   return (
     <Dialog open onOpenChange={(open) => !open && cancel()}>
       <DialogContent
+        ref={contentRef}
         hideClose
         aria-describedby={undefined}
         className="h-[min(860px,92dvh)] w-[min(1200px,94vw)] max-w-none p-0"
@@ -24,6 +26,12 @@ export function InpaintHost(): React.JSX.Element | null {
         onEscapeKeyDown={(e) => {
           e.preventDefault()
           escapeHandlerRef.current?.()
+        }}
+        // 기본 자동 포커스는 첫 버튼(줌 100%)으로 간다. 그 상태로 Space를 눌러 화면을 끌면
+        // 손을 뗄 때 버튼이 눌려 보기가 초기화되므로, 버튼이 아닌 대화상자 자체에 포커스를 둔다
+        onOpenAutoFocus={(e) => {
+          e.preventDefault()
+          contentRef.current?.focus()
         }}
         // 바깥 클릭으로는 닫지 않음 — 마스크 작업 유실 방지
         onPointerDownOutside={(e) => e.preventDefault()}

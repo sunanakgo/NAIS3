@@ -141,6 +141,7 @@ describe('free background removal tool', () => {
     expect(useDirectorStore.getState().stack).toEqual(['AAAA', 'BBBB'])
     expect(useDirectorStore.getState().loading).toBe(false)
     expect(useDirectorStore.getState().freeBgProgress).toBeNull()
+    expect(useToastStore.getState().toasts.filter((t) => t.type === 'info')).toEqual([])
     expect(off).toHaveBeenCalled()
   })
 
@@ -159,6 +160,27 @@ describe('free background removal tool', () => {
     expect(useDirectorStore.getState().stack).toEqual(['CCCC'])
     expect(useDirectorStore.getState().loading).toBe(false)
     expect(useGenerationStore.getState().refreshHistory).toHaveBeenCalled()
+    // 결과가 말없이 사라진 것처럼 보이지 않게 히스토리에만 저장됐다고 알린다
+    expect(useToastStore.getState().toasts.map((t) => [t.message, t.type])).toEqual([
+      ['The image changed while processing, so the result was saved to History only', 'info']
+    ])
+  })
+
+  it('tells the user when a paid director result only went to history', async () => {
+    let resolve!: (v: unknown) => void
+    invoke.mockImplementation((channel: string) =>
+      channel === 'director:run'
+        ? new Promise((r) => (resolve = r))
+        : Promise.resolve({ value: null })
+    )
+    const running = useDirectorStore.getState().run('lineart')
+    useDirectorStore.getState().setSource('CCCC')
+    resolve({ filePath: '/images/out.png', base64: 'BBBB' })
+    await running
+
+    expect(useDirectorStore.getState().stack).toEqual(['CCCC'])
+    expect(useGenerationStore.getState().refreshHistory).toHaveBeenCalled()
+    expect(useToastStore.getState().toasts.map((t) => t.type)).toEqual(['info'])
   })
 
   it('shows the translated error as a toast and keeps the image', async () => {

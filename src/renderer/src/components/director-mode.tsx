@@ -253,11 +253,6 @@ export function DirectorMode(): React.JSX.Element {
     }
   }, [source, tier, t])
 
-  // 외부에서 다른 이미지가 열리면 옛 인페인트 마스크 편집을 닫아 대상 어긋남 방지
-  useEffect(() => {
-    if (inpaint && inpaint.base64 !== source) setInpaint(null)
-  }, [source, inpaint])
-
   // 디렉터 캔버스에서 Ctrl/Cmd+Z로 이전 스택 단계 실행 취소
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -265,7 +260,11 @@ export function DirectorMode(): React.JSX.Element {
       if (inpaint || loading || !isResult || useSidePageStore.getState().page) return
       if (hasOpenModal()) return
       const target = e.target as HTMLElement | null
-      if (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable)
+      if (
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.isContentEditable
+      )
         return
       e.preventDefault()
       undo()

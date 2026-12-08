@@ -191,52 +191,39 @@ function validateRows(database: BackupDatabaseV1): Partial<Record<BackupTableNam
 
 /**
  * Generation history (`images`) is not part of a backup, but `images.scene_id` references
- * `gen_scenes(id) ON DELETE SET NULL`. Replacing `gen_scenes` during restore would therefore
- * unlink every image from its scene. A `PRAGMA foreign_key_list` audit of every table after
+ * `gen_scenes(id) ON DELETE SET NULL`. A `PRAGMA foreign_key_list` audit of every table after
  * all migrations shows this is the only foreign key from a table outside BACKUP_TABLES into
  * one inside it (the folder links point between backup tables, and gen_scenes.preset_id has
  * no declared FK), so nothing else is nulled or cascaded.
  *
- * A link is put back only when the restored data holds what is recognisably the same scene:
- * the same id and the same creation time. A numeric id alone is not trusted, because a backup
- * from another machine or an older state can reuse an id for an unrelated scene; such images
- * stay unlinked (NULL) rather than joining the wrong gallery. `created_at` is set once when the
- * scene is created, never edited, and travels in every backup, so it tells those scenes apart.
- * Names are deliberately not compared: renaming a scene or its preset after taking the backup
- * must not unlink the scene's own images.
- * Scene covers and image counts are derived from `images.scene_id` by the scene queries,
- * so restoring the links keeps them consistent as well.
+ * Deleting every scene and inserting it again would therefore null `scene_id` on every linked
+ * history row and then write it back. Each history row carries its thumbnail, so that rewrote
+ * most of the database twice and froze the window for a long time on a large history.
+ * Instead, a scene the backup holds in recognisably the same form is overwritten in place, and
+ * only the other scenes are deleted, which unlinks just their images.
+ *
+ * A scene is the same when the backup has a row with the same id and the same creation time.
+ * A numeric id alone is not trusted, because a backup from another machine or an older state
+ * can reuse an id for an unrelated scene; such images become unlinked (NULL) rather than
+ * joining the wrong gallery. `created_at` is set once when the scene is created, never edited,
+ * and travels in every backup, so it tells those scenes apart. Names are deliberately not
+ * compared: renaming a scene or its preset after taking the backup must not unlink the scene's
+ * own images. Scene covers and image counts are derived from `images.scene_id` by the scene
+ * queries, so they stay consistent as well.
  */
-const SCENE_IDENTITY_SQL = 'SELECT id, created_at FROM gen_scenes'
-
-function captureSceneLinks(db: ReturnType<typeof getDb>): {
-  /** created_at of every scene before the restore, by id */
-  scenes: Map<number, string>
-  images: { id: number; scene_id: number }[]
-} {
-  const images = db.prepare('SELECT id, scene_id FROM images WHERE scene_id IS NOT NULL').all() as {
+function keptSceneIds(db: ReturnType<typeof getDb>, backupScenes: BackupRow[]): Set<number> {
+  const rows = db.prepare('SELECT id, created_at FROM gen_scenes').all() as {
     id: number
-    scene_id: number
+    created_at: string
   }[]
-  const rows = db.prepare(SCENE_IDENTITY_SQL).all() as { id: number; created_at: string }[]
-  return { scenes: new Map(rows.map((row) => [row.id, row.created_at])), images }
-}
-
-/** Relink images to scenes that survived the restore; returns the ids of those scenes. */
-function restoreSceneLinks(
-  db: ReturnType<typeof getDb>,
-  captured: ReturnType<typeof captureSceneLinks>
-): Set<number> {
-  const restoredCreatedAt = db.prepare('SELECT created_at FROM gen_scenes WHERE id = ?').pluck()
-  const same = new Set<number>()
-  for (const [id, createdAt] of captured.scenes) {
-    if (restoredCreatedAt.get(id) === createdAt) same.add(id)
+  const current = new Map(rows.map((row) => [row.id, row.created_at]))
+  const kept = new Set<number>()
+  for (const { id, created_at: createdAt } of backupScenes) {
+    if (typeof id === 'number' && typeof createdAt === 'string' && current.get(id) === createdAt) {
+      kept.add(id)
+    }
   }
-  const relink = db.prepare('UPDATE images SET scene_id = ? WHERE id = ?')
-  for (const image of captured.images) {
-    if (same.has(image.scene_id)) relink.run(image.scene_id, image.id)
-  }
-  return same
+  return kept
 }
 
 /** Restore a validated snapshot, replacing only the tables declared by that format. */
@@ -276,27 +263,40 @@ export function restoreBackupDatabase(
     const included = new Set(database.includedTables)
     let replacedSceneIds: number[] = []
     const transaction = db.transaction(() => {
-      const sceneLinks = included.has('gen_scenes') ? captureSceneLinks(db) : null
+      const keptScenes = included.has('gen_scenes')
+        ? keptSceneIds(db, tables.gen_scenes ?? [])
+        : new Set<number>()
       for (const table of [...BACKUP_TABLES].reverse()) {
-        if (included.has(table)) db.prepare(`DELETE FROM ${table}`).run()
+        if (!included.has(table)) continue
+        if (table === 'gen_scenes') {
+          const ids = db.prepare('SELECT id FROM gen_scenes').pluck().all() as number[]
+          replacedSceneIds = ids.filter((id) => !keptScenes.has(id))
+          const remove = db.prepare('DELETE FROM gen_scenes WHERE id = ?')
+          for (const id of replacedSceneIds) remove.run(id)
+        } else {
+          db.prepare(`DELETE FROM ${table}`).run()
+        }
       }
+      const sceneColumns = included.has('gen_scenes')
+        ? [...tableColumns('gen_scenes')].filter((column) => column !== 'id')
+        : []
       for (const table of BACKUP_TABLES) {
         if (!included.has(table)) continue
         for (const row of tables[table] ?? []) {
           const columns = Object.keys(row)
           if (columns.length === 0) throw new Error(`${table} contains an empty row`)
           const placeholders = columns.map(() => '?').join(', ')
-          db.prepare(`INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders})`).run(
-            ...columns.map((column) => row[column])
-          )
+          let sql = `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders})`
+          // Overwrite a kept scene in place. Columns the backup lacks take their defaults
+          // through `excluded`, exactly as a fresh insert would; each id is overwritten once,
+          // so a duplicate row in the backup still fails on the primary key.
+          if (table === 'gen_scenes' && keptScenes.delete(row.id as number)) {
+            const assignments = sceneColumns.map((column) => `${column} = excluded.${column}`)
+            sql += ` ON CONFLICT(id) DO UPDATE SET ${assignments.join(', ')}`
+          }
+          db.prepare(sql).run(...columns.map((column) => row[column]))
           imported++
         }
-      }
-      if (sceneLinks) {
-        // A scene that is recognisably the same keeps its links and its queued jobs; only the
-        // ones that were really replaced count as deleted for the generation queue.
-        const kept = restoreSceneLinks(db, sceneLinks)
-        replacedSceneIds = [...sceneLinks.scenes.keys()].filter((id) => !kept.has(id))
       }
       if (typeof database.mainParams === 'string') {
         setSetting('main_params', database.mainParams)

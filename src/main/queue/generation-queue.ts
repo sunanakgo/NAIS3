@@ -37,6 +37,14 @@ export class GenerationQueue extends EventEmitter {
   private controllers = new Map<string, AbortController>()
   private finished = new FinishedQueueLog()
   private running = false
+  /** 일시정지 — 지금 생성 중인 장은 끝까지 두고, 다음 장을 시작하지 않는다 */
+  private paused = false
+  /** 앱 종료 중 — 다시 시작하지 않고 새 예약도 받지 않는다 */
+  private closed = false
+  /** 다음 장을 시작해도 되는 시각 (생성 간격). 일시정지 후 재개해도 간격을 지킨다 */
+  private readyAt = 0
+  /** 일시정지·종료 시 즉시 깨울 대기들 (장 사이 간격, 재시도 백오프) */
+  private pauseWakers = new Set<() => void>()
   private delayMs = 600
   private delayRandomization: GenerationDelayRandomization = {
     enabled: false,
@@ -60,6 +68,7 @@ export class GenerationQueue extends EventEmitter {
     count: number,
     randomCharacterPrompts: readonly CharacterPromptInput[] = []
   ): string[] {
+    this.assertOpen()
     const ids: string[] = []
     for (let i = 0; i < count; i++) {
       const id = randomUUID()
@@ -82,6 +91,8 @@ export class GenerationQueue extends EventEmitter {
     commit: () => void,
     reservations?: SceneReservation[]
   ): string[] {
+    // 커밋(씬 예약 차감) 전에 막아야 종료 중에 예약이 사라지지 않는다
+    this.assertOpen()
     if (reservations && reservations.length !== requests.length) {
       throw new Error('Reservation count must match request count')
     }
@@ -118,6 +129,50 @@ export class GenerationQueue extends EventEmitter {
       }
     }
     if (cancelled.length > 0) this.emit('cancelled', cancelled)
+    this.emitChanged()
+  }
+
+  /**
+   * 일시정지/재개. 일시정지는 지금 생성 중인 장을 끊지 않는다 (이미 보낸 요청은 Anlas가 든다).
+   * 다음 장부터 시작하지 않고, 재시도 백오프 중인 장은 실패한 요청이라 대기열로 되돌린다.
+   * 대기·생성 중인 항목이 없으면 일시정지할 것이 없으므로 무시한다.
+   */
+  setPaused(paused: boolean): void {
+    if (this.closed || paused === this.paused) return
+    if (paused) {
+      if (!this.hasActive()) return
+      this.paused = true
+      this.wakePaused()
+      this.emitChanged()
+      return
+    }
+    this.paused = false
+    this.emitChanged()
+    void this.run()
+  }
+
+  /**
+   * 앱 종료 직전 (before-quit). 큐는 메모리에만 있어 재시작하면 사라지므로,
+   * 씬 예약을 들고 있는 항목은 'cancelled'로 내보내 예약을 씬에 돌려준다.
+   * 생성 중인 장도 저장되지 못하고 끝나니 예약을 돌려주고 요청을 끊는다 — 늦게 끝난
+   * 요청이 같은 예약을 두 번 돌려주지 않게 항목에서는 예약을 떼어 낸다.
+   * 여러 번 불려도 한 번만 동작한다.
+   */
+  shutdown(): void {
+    if (this.closed) return
+    this.closed = true
+    this.wakePaused()
+    const stopped = this.cancelPending()
+    const inFlight: QueueItem[] = []
+    for (const item of this.items.values()) {
+      if (item.state !== 'generating') continue
+      if (item.reservation) {
+        inFlight.push({ ...item })
+        delete item.reservation
+      }
+      this.controllers.get(item.id)?.abort()
+    }
+    if (stopped.length + inFlight.length > 0) this.emit('cancelled', [...inFlight, ...stopped])
     this.emitChanged()
   }
 
@@ -170,6 +225,7 @@ export class GenerationQueue extends EventEmitter {
     return {
       items: [...this.items.values()].map(queueItemSnapshot),
       running: this.running,
+      paused: this.paused,
       delayMs: this.delayMs
     }
   }
@@ -180,16 +236,27 @@ export class GenerationQueue extends EventEmitter {
     try {
       let next: QueueItem | undefined
       while ((next = this.nextPending())) {
+        // 생성 간격 — 일시정지하면 곧바로 깨어나 루프를 끝내고, 재개하면 남은 간격만 기다린다
+        const wait = this.readyAt - Date.now()
+        if (wait > 0) {
+          await this.sleepUnlessPaused(wait)
+          continue
+        }
         next.state = 'generating'
         const controller = new AbortController()
         this.controllers.set(next.id, controller)
         this.emitChanged()
         let halt: string | undefined
+        let requeued = false
         try {
           next.filePath = await this.generateWithRetry(next, controller)
           next.state = 'done'
         } catch (e) {
-          if (!controller.signal.aborted && isHaltError(e)) {
+          if (e instanceof PausedRetry && !controller.signal.aborted) {
+            // 실패한 요청을 재시도하기 전에 일시정지됐다 — 제자리(대기열 맨 앞)에서 다시 기다린다
+            next.state = 'pending'
+            requeued = true
+          } else if (!controller.signal.aborted && isHaltError(e)) {
             // 보내기 전에 막힌 요청(Anlas 가드) — 취소로 돌려 씬 예약을 되돌리고 남은 예약도 멈춘다
             next.state = 'cancelled'
             next.error = e.message
@@ -205,17 +272,16 @@ export class GenerationQueue extends EventEmitter {
         } finally {
           this.controllers.delete(next.id)
           next.retrying = false
-          this.markFinished(next)
+          if (!requeued) this.markFinished(next)
         }
         if (halt !== undefined) {
           const stopped = this.cancelPending()
           this.emit('cancelled', [next, ...stopped])
           this.emit('halted', { reason: halt, stopped: stopped.length } satisfies QueueHalt)
         }
+        // 되돌린 장도 재개 직후 바로 다시 보내지 않게 간격을 둔다 (방금 429/5xx를 받은 요청)
+        if (this.hasPending()) this.readyAt = Date.now() + this.nextDelayMs()
         this.emitChanged()
-        if (this.nextPending()) {
-          await sleep(this.nextDelayMs())
-        }
       }
     } finally {
       this.running = false
@@ -236,11 +302,13 @@ export class GenerationQueue extends EventEmitter {
       } catch (e) {
         if (signal.aborted || isAbortError(e)) throw e
         if (attempt >= MAX_RETRIES || !isRetryableError(e)) throw e
+        if (this.paused || this.closed) throw new PausedRetry()
         item.retrying = true
         this.emitChanged()
-        await abortableSleep(retryDelayMs(e, attempt), signal)
+        await this.sleepUnlessPaused(retryDelayMs(e, attempt), signal)
         item.retrying = false
         if (signal.aborted) throw abortError()
+        if (this.paused || this.closed) throw new PausedRetry()
         this.emitChanged()
       }
     }
@@ -251,11 +319,52 @@ export class GenerationQueue extends EventEmitter {
     for (const id of this.finished.record(item.id)) this.items.delete(id)
   }
 
+  /** 다음에 시작할 항목 — 일시정지·종료 중이면 없다 */
   private nextPending(): QueueItem | undefined {
+    if (this.paused || this.closed) return undefined
+    return this.firstPending()
+  }
+
+  private firstPending(): QueueItem | undefined {
     for (const item of this.items.values()) {
       if (item.state === 'pending') return item
     }
     return undefined
+  }
+
+  private hasPending(): boolean {
+    return this.firstPending() !== undefined
+  }
+
+  private hasActive(): boolean {
+    for (const item of this.items.values()) {
+      if (item.state === 'pending' || item.state === 'generating') return true
+    }
+    return false
+  }
+
+  private assertOpen(): void {
+    if (this.closed) throw new Error('Generation queue is shutting down')
+  }
+
+  /** ms 동안 기다린다. 일시정지·종료되거나 signal이 끊기면 곧바로 깨어난다 */
+  private sleepUnlessPaused(ms: number, signal?: AbortSignal): Promise<void> {
+    return new Promise((resolve) => {
+      if (this.paused || this.closed || signal?.aborted) return resolve()
+      const done = (): void => {
+        clearTimeout(timer)
+        this.pauseWakers.delete(done)
+        signal?.removeEventListener('abort', done)
+        resolve()
+      }
+      const timer = setTimeout(done, ms)
+      this.pauseWakers.add(done)
+      signal?.addEventListener('abort', done, { once: true })
+    })
+  }
+
+  private wakePaused(): void {
+    for (const wake of [...this.pauseWakers]) wake()
   }
 
   private nextDelayMs(): number {
@@ -263,29 +372,14 @@ export class GenerationQueue extends EventEmitter {
   }
 
   private emitChanged(): void {
+    // 남은 일이 없으면 일시정지도 풀린다 — 다음 생성 버튼이 조용히 멈춰 있지 않게
+    if (this.paused && !this.hasActive()) this.paused = false
     this.emit('changed', this.status())
   }
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
-}
-
-/** 취소 시 즉시 깨어나는 sleep — 백오프 대기 중 사용자가 취소하면 곧바로 반환 */
-function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    if (signal.aborted) return resolve()
-    const t = setTimeout(() => {
-      signal.removeEventListener('abort', onAbort)
-      resolve()
-    }, ms)
-    const onAbort = (): void => {
-      clearTimeout(t)
-      resolve()
-    }
-    signal.addEventListener('abort', onAbort, { once: true })
-  })
-}
+/** 재시도 전에 일시정지됨 — 항목을 실패가 아닌 대기로 되돌리라는 큐 내부 신호 */
+class PausedRetry extends Error {}
 
 function abortError(): Error {
   const e = new Error('Aborted')

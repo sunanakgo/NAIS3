@@ -65,7 +65,8 @@ export const EN = {
   'ui.recoveryBackupUnsupported': 'This version of NAIS3 cannot open this backup.',
   'ui.recoveryDatabaseBusy':
     'The current database is still in use, so nothing was changed. Restart NAIS3 and try again.',
-  'ui.recoveryQueueRunning': 'Generation is in progress. Restore after it finishes or is stopped.',
+  'ui.recoveryQueueRunning':
+    'Generation is in progress or paused. Restore after it finishes or is cancelled.',
   'ui.onboardingRecoveryFound': 'Found your earlier data',
   'ui.recoverableBackups': 'Restorable backups',
   'ui.recoverableBackupsHint':
@@ -159,6 +160,10 @@ export const EN = {
   'ui.editMode': 'Edit mode',
   'ui.queue1ForAll': 'Queue +1 for all',
   'ui.cancelAllQueued': 'Cancel all queued',
+  'ui.pauseQueueAfterCurrentImage': 'Pause after the current image',
+  'ui.resumeQueue': 'Resume generation',
+  'ui.queuePausingAfterCurrentImage': 'Pausing after the current image',
+  'ui.queuePausedValueWaiting': 'Paused · {0} waiting',
   'ui.portraitCardsClickLandscape': 'Portrait cards (click: landscape)',
   'ui.landscapeCardsClickSquare': 'Landscape cards (click: square)',
   'ui.squareCardsClickPortrait': 'Square cards (click: portrait)',

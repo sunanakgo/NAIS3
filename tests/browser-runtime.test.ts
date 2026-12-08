@@ -417,3 +417,114 @@ describe('browser runtime regressions', () => {
     })
   })
 })
+
+describe('browser queue pause', () => {
+  /** Each /generate call waits until the test releases it */
+  function gatedGenerate(): { started: () => number; release: () => void } {
+    const gates: (() => void)[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.endsWith('/generate')) {
+          await new Promise<void>((resolve) => gates.push(resolve))
+          return Response.json({ base64: 'YQ==', payloadJson: '{}', vibeEncodings: [] })
+        }
+        return Response.json({ anlas: 100, tier: 'opus' })
+      })
+    )
+    let released = 0
+    return {
+      started: () => gates.length,
+      release: () => gates[released++]()
+    }
+  }
+
+  async function itemStates(ids: string[]): Promise<string[]> {
+    const status = await api.invoke('queue:status', undefined)
+    return status.items.filter((item) => ids.includes(item.id)).map((item) => item.state)
+  }
+
+  it('stops the next item from starting while paused and continues it on resume', async () => {
+    const generation = gatedGenerate()
+    await api.invoke('gen:setDelay', { ms: 0 })
+    const { ids } = await api.invoke('queue:enqueue', { request: DEFAULT_REQUEST, count: 3 })
+    await vi.waitFor(() => expect(generation.started()).toBe(1))
+
+    await api.invoke('queue:setPaused', { paused: true })
+    expect(await api.invoke('queue:status', undefined)).toMatchObject({
+      running: true,
+      paused: true
+    })
+
+    generation.release()
+    await vi.waitFor(async () => {
+      expect((await api.invoke('queue:status', undefined)).running).toBe(false)
+    })
+    expect(await itemStates(ids)).toEqual(['done', 'pending', 'pending'])
+    expect((await api.invoke('queue:status', undefined)).paused).toBe(true)
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(generation.started()).toBe(1)
+
+    await api.invoke('queue:setPaused', { paused: false })
+    expect((await api.invoke('queue:status', undefined)).paused).toBe(false)
+    await vi.waitFor(() => expect(generation.started()).toBe(2))
+    generation.release()
+    await vi.waitFor(() => expect(generation.started()).toBe(3))
+    generation.release()
+    await vi.waitFor(async () => {
+      expect(await itemStates(ids)).toEqual(['done', 'done', 'done'])
+      expect(await api.invoke('queue:status', undefined)).toMatchObject({
+        running: false,
+        paused: false
+      })
+    })
+  })
+
+  it('clears the pause once the last active item finishes', async () => {
+    const generation = gatedGenerate()
+    await api.invoke('gen:setDelay', { ms: 0 })
+    const changes: boolean[] = []
+    const unsubscribe = api.on('queue:changed', (status) => changes.push(status.paused))
+    try {
+      const { ids } = await api.invoke('queue:enqueue', { request: DEFAULT_REQUEST, count: 1 })
+      await vi.waitFor(() => expect(generation.started()).toBe(1))
+      await api.invoke('queue:setPaused', { paused: true })
+      expect((await api.invoke('queue:status', undefined)).paused).toBe(true)
+
+      generation.release()
+      await vi.waitFor(async () => {
+        expect(await itemStates(ids)).toEqual(['done'])
+        expect(await api.invoke('queue:status', undefined)).toMatchObject({
+          running: false,
+          paused: false
+        })
+      })
+      expect(changes).toContain(true)
+      expect(changes.at(-1)).toBe(false)
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it('clears the pause when the paused items are cancelled, and ignores a pause with nothing active', async () => {
+    const generation = gatedGenerate()
+    await api.invoke('gen:setDelay', { ms: 0 })
+    await api.invoke('queue:setPaused', { paused: true })
+    expect((await api.invoke('queue:status', undefined)).paused).toBe(false)
+
+    const { ids } = await api.invoke('queue:enqueue', { request: DEFAULT_REQUEST, count: 2 })
+    await vi.waitFor(() => expect(generation.started()).toBe(1))
+    await api.invoke('queue:setPaused', { paused: true })
+    generation.release()
+    await vi.waitFor(async () => {
+      expect((await api.invoke('queue:status', undefined)).running).toBe(false)
+    })
+    expect(await itemStates(ids)).toEqual(['done', 'pending'])
+    expect((await api.invoke('queue:status', undefined)).paused).toBe(true)
+
+    await api.invoke('queue:cancel', { ids: [ids[1]] })
+    expect(await itemStates(ids)).toEqual(['done', 'cancelled'])
+    expect((await api.invoke('queue:status', undefined)).paused).toBe(false)
+    expect(generation.started()).toBe(1)
+  })
+})

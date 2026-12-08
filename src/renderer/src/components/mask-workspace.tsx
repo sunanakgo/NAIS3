@@ -68,6 +68,7 @@ export function MaskWorkspace({
   initialMaskBase64,
   onConfirm,
   onCancel,
+  escapeHandlerRef,
   className
 }: {
   imageBase64: string
@@ -76,6 +77,8 @@ export function MaskWorkspace({
   initialMaskBase64?: string
   onConfirm: (maskBase64: string) => void
   onCancel: () => void
+  /** Radix 대화상자 안에 둘 때: 대화상자가 Esc를 먼저 소비하므로 호스트가 이 핸들러로 넘겨준다 */
+  escapeHandlerRef?: { current: (() => void) | null }
   className?: string
 }): React.JSX.Element {
   const t = useT()
@@ -284,8 +287,21 @@ export function MaskWorkspace({
     })
   }
 
+  // 그리던 사각형이 있으면 그것만 취소하고, 없으면 미저장 확인 후 닫기
+  const handleEscape = (): void => {
+    if (activeRectangle.current) {
+      activeRectangle.current = null
+      drawingPointer.current = null
+      cancelPendingCursor()
+      cursorCanvasRef.current?.getContext('2d')?.clearRect(0, 0, width, height)
+      return
+    }
+    requestCancel()
+  }
+
   const onKeyDownRef = useRef<(event: KeyboardEvent) => void>(() => {})
   useEffect(() => {
+    if (escapeHandlerRef) escapeHandlerRef.current = handleEscape
     onKeyDownRef.current = (event: KeyboardEvent): void => {
       if (event.defaultPrevented) return
       const dlg = useDialogStore.getState()
@@ -317,17 +333,17 @@ export function MaskWorkspace({
         setAndPersistBrush(Math.min(maxBrush, brushSize + step))
       } else if (event.key === 'Escape') {
         event.preventDefault()
-        if (activeRectangle.current) {
-          activeRectangle.current = null
-          drawingPointer.current = null
-          cancelPendingCursor()
-          cursorCanvasRef.current?.getContext('2d')?.clearRect(0, 0, width, height)
-          return
-        }
-        requestCancel()
+        handleEscape()
       }
     }
   })
+
+  useEffect(() => {
+    if (!escapeHandlerRef) return
+    return () => {
+      escapeHandlerRef.current = null
+    }
+  }, [escapeHandlerRef])
 
   useEffect(() => {
     const listener = (event: KeyboardEvent): void => onKeyDownRef.current(event)

@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { useT } from '../lib/i18n'
 import { useGenerationStore } from '../stores/generation-store'
 import { MaskWorkspace } from './mask-workspace'
@@ -9,6 +10,7 @@ export function InpaintHost(): React.JSX.Element | null {
   const target = useGenerationStore((s) => s.inpaintTarget)
   const confirm = useGenerationStore((s) => s.confirmInpaint)
   const cancel = useGenerationStore((s) => s.cancelInpaint)
+  const escapeHandlerRef = useRef<(() => void) | null>(null)
   if (!target) return null
   return (
     <Dialog open onOpenChange={(open) => !open && cancel()}>
@@ -16,8 +18,14 @@ export function InpaintHost(): React.JSX.Element | null {
         hideClose
         aria-describedby={undefined}
         className="h-[min(860px,92dvh)] w-[min(1200px,94vw)] max-w-none p-0"
-        // Escape와 바깥 클릭은 MaskWorkspace 내부(팝오버·사각형 드래그 취소·미저장 확인)에서 처리
-        onEscapeKeyDown={(e) => e.preventDefault()}
+        // Radix가 캡처 단계에서 Esc를 소비해 MaskWorkspace의 window 리스너에는 defaultPrevented로 도착한다.
+        // 대화상자가 맨 위 레이어일 때만 여기로 오므로(팝오버·확인창이 먼저 닫힘) 작업대에 직접 넘긴다:
+        // 그리던 사각형 취소 → 없으면 미저장 확인 후 닫기
+        onEscapeKeyDown={(e) => {
+          e.preventDefault()
+          escapeHandlerRef.current?.()
+        }}
+        // 바깥 클릭으로는 닫지 않음 — 마스크 작업 유실 방지
         onPointerDownOutside={(e) => e.preventDefault()}
       >
         <DialogTitle className="sr-only">{t('ui.inpaint')}</DialogTitle>
@@ -29,6 +37,7 @@ export function InpaintHost(): React.JSX.Element | null {
           initialMaskBase64={target.initialMask}
           onCancel={cancel}
           onConfirm={confirm}
+          escapeHandlerRef={escapeHandlerRef}
         />
       </DialogContent>
     </Dialog>

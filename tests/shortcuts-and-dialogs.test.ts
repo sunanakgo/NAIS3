@@ -126,6 +126,21 @@ describe('shortcuts-store formatting and guards', () => {
     unbind()
   })
 
+  it('only lets Mod+P through while the params dialog is open', () => {
+    const unbind = bindShortcuts()
+    useLayoutStore.setState({ paramsOpen: true })
+    const params = document.createElement('div')
+    params.setAttribute('role', 'dialog')
+    params.setAttribute('data-app-modal', 'params')
+    document.body.appendChild(params)
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '2', ctrlKey: true }))
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '[', ctrlKey: true }))
+    expect(useLayoutStore.getState().centerMode).toBe('main')
+    expect(useLayoutStore.getState().leftOpen).toBe(true)
+    unbind()
+  })
+
   it('blocks Mod+P when another modal is open above the params dialog', () => {
     const unbind = bindShortcuts()
     useLayoutStore.setState({ paramsOpen: true })

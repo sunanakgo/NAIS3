@@ -274,6 +274,8 @@ export function bindShortcuts(): () => void {
       ([, c]) => c === combo
     )
     if (!entry) return
+    // 파라미터 대화상자가 열려 있으면 그 대화상자를 닫는 단축키만 통과시킨다
+    if (entry[0] !== 'openParams' && hasOpenModal()) return
     // 텍스트 입력 중엔 Enter 단독 등은 방해하지 않되, Mod 조합 단축키는 허용
     const target = e.target as HTMLElement | null
     const typing =

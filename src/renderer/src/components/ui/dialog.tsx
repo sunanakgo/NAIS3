@@ -1,6 +1,6 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
-import type { ComponentProps } from 'react'
+import { useCallback, useRef, type ComponentProps } from 'react'
 import { useT } from '../../lib/i18n'
 import { cn } from '../../lib/utils'
 import { hasActiveSelectPopup } from './select'
@@ -40,9 +40,21 @@ export function DialogContent({
   className,
   hideClose,
   children,
+  ref,
   ...props
 }: ComponentProps<typeof DialogPrimitive.Content> & { hideClose?: boolean }) {
   const t = useT()
+  // Radix passes the document-level keydown to onEscapeKeyDown, so its currentTarget is the
+  // document. Keep our own handle on the content to scope the find-bar check to this dialog.
+  const contentRef = useRef<HTMLDivElement | null>(null)
+  const setContentRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      contentRef.current = node
+      if (typeof ref === 'function') ref(node)
+      else if (ref) ref.current = node
+    },
+    [ref]
+  )
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm" />
@@ -54,6 +66,7 @@ export function DialogContent({
         // Marks an app modal for keyboard guards (see lib/modal-guard). Callers may name it.
         data-app-modal=""
         {...props}
+        ref={setContentRef}
         // Let nested popups such as Select, Popover, and portaled prompt completions close
         // themselves before the dialog sees the same outside interaction as a dismiss request.
         onPointerDownOutside={(e) => {
@@ -81,10 +94,9 @@ export function DialogContent({
           props.onInteractOutside?.(e)
         }}
         onEscapeKeyDown={(e) => {
-          const content = e.currentTarget as HTMLElement | null
           if (
             document.querySelector('[data-prompt-suggestions="active"]') ||
-            content?.querySelector('[data-prompt-find]')
+            contentRef.current?.querySelector('[data-prompt-find]')
           ) {
             e.preventDefault()
             return

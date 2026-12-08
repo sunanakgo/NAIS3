@@ -774,6 +774,7 @@ export const EN = {
   'ui.characterValue': 'Character {0}',
   'ui.copyCharacterValuePrompt': 'Copy character {0} prompt',
   'ui.copyCharacterValueNegative': 'Copy character {0} negative',
+  'ui.resizeSidebar': 'Resize sidebar',
   'ui.applyToMain': 'Apply to Main',
   'ui.copyValue': 'Copy {0}',
   'ui.none': '(none)',

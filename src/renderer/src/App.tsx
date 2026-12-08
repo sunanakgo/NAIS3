@@ -2,11 +2,19 @@ import {
   animate,
   AnimatePresence,
   motion,
+  MotionConfig,
   useIsPresent,
   useReducedMotion,
   type Transition
 } from 'motion/react'
-import { useEffect, useRef, useState, type ComponentType } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentType
+} from 'react'
 import { HistoryPanel } from './components/history-panel'
 import { LoadingScreen } from './components/loading-screen'
 import { Toaster } from './components/toaster'
@@ -35,7 +43,7 @@ import { bindSceneEvents } from './stores/scenes-store'
 import { bindShortcuts, useShortcutsStore } from './stores/shortcuts-store'
 import { bindUpdateEvents } from './stores/update-store'
 import { bindNavMouse } from './lib/nav-history'
-import { useLanguageStore } from './lib/i18n'
+import { useLanguageStore, useT } from './lib/i18n'
 import {
   behind,
   edgeShadow,
@@ -47,7 +55,7 @@ import {
 } from './lib/page-turn'
 import { cn } from './lib/utils'
 import { useWebSearchKeepAlive } from './lib/websearch-keep-alive'
-import { useLayoutStore } from './stores/layout-store'
+import { SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, useLayoutStore } from './stores/layout-store'
 import { useThemeStore } from './stores/theme-store'
 
 // 좌우 패널 접기/펴기 — 페이지 넘김(SidePageHost)과 같은 연출 (lib/page-turn).
@@ -138,58 +146,93 @@ export default function App(): React.JSX.Element {
   }, [])
 
   return (
-    <TooltipProvider>
-      <div className="flex h-screen flex-col bg-paper">
-        <Titlebar />
-        {/* 새 설치 첫 실행 — 작업 영역 자리에 표시 (타이틀바의 창 컨트롤은 그대로).
-            스플래시가 걷힐 때 마운트해야 첫 등장 애니메이션이 가려지지 않는다 */}
-        {onboardingOpen && ready && OnboardingView && <OnboardingView />}
-        {/* 온보딩을 마치면 카드가 빠진 뒤 작업 화면이 페이드인 (평소 시작에는 애니메이션 없음) */}
-        <motion.div
-          className={cn('flex min-h-0 flex-1 flex-col', onboardingOpen && 'hidden')}
-          initial={false}
-          animate={{ opacity: onboardingOpen ? 0 : 1 }}
-          transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-        >
-          <SidePageHost>
-            <LeftPanel />
-            {/* 접히는 패널이 이 아래로 들어간다 — 바탕을 칠하고 위에 쌓아 패널을 가린다 */}
-            <main className="relative z-10 flex min-h-0 min-w-0 flex-1 bg-paper">
-              <CoverShadow side="left" />
-              <CoverShadow side="right" />
-              {centerMode === 'scene' ? (
-                <SceneMode />
-              ) : centerMode === 'director' ? (
-                <DirectorMode />
-              ) : centerMode === 'library' ? (
-                <LibraryMode />
-              ) : webActive ? null : (
-                <PreviewPane />
-              )}
-              {webMounted && (
-                // 떠나 있는 동안은 display:none(Electron webview의 기본 [hidden] 스타일과 같음) —
-                // 게스트 프레임이 '안 보임'이 되어 그리기를 멈추고 백그라운드 타이머 제한을 받는다
-                <div className={cn('absolute inset-0 flex', !webActive && 'hidden')}>
-                  <WebSearchMode active={webActive} />
-                </div>
-              )}
-            </main>
-            <RightPanel />
-          </SidePageHost>
-        </motion.div>
-        <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
-        {/* 작업 공간이 비었는데 앱 내부 백업에 데이터가 남았으면 한 번 알린다 */}
-        <RecoveryNotice ready={ready} />
-        <TextPromptHost />
-        <FragmentEditorDialog />
-        <InpaintHost />
-        <MetadataDialog />
-        <ArtistTagsDialog />
-        <Toaster />
-        <AnimatePresence>{!ready && <LoadingScreen key="loading" />}</AnimatePresence>
-      </div>
-    </TooltipProvider>
+    <MotionConfig reducedMotion="user">
+      <TooltipProvider>
+        <div className="flex h-screen flex-col bg-paper">
+          <Titlebar />
+          {/* 새 설치 첫 실행 — 작업 영역 자리에 표시 (타이틀바의 창 컨트롤은 그대로).
+              스플래시가 걷힐 때 마운트해야 첫 등장 애니메이션이 가려지지 않는다 */}
+          {onboardingOpen && ready && OnboardingView && <OnboardingView />}
+          {/* 온보딩을 마치면 카드가 빠진 뒤 작업 화면이 페이드인 (평소 시작에는 애니메이션 없음) */}
+          <motion.div
+            className={cn('flex min-h-0 flex-1 flex-col', onboardingOpen && 'hidden')}
+            initial={false}
+            animate={{ opacity: onboardingOpen ? 0 : 1 }}
+            transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <SidePageHost>
+              <LeftPanel />
+              {/* 접히는 패널이 이 아래로 들어간다 — 바탕을 칠하고 위에 쌓아 패널을 가린다 */}
+              <main className="relative z-10 flex min-h-0 min-w-0 flex-1 bg-paper">
+                <CoverShadow side="left" />
+                <CoverShadow side="right" />
+                {centerMode === 'scene' ? (
+                  <SceneMode />
+                ) : centerMode === 'director' ? (
+                  <DirectorMode />
+                ) : centerMode === 'library' ? (
+                  <LibraryMode />
+                ) : webActive ? null : (
+                  <PreviewPane />
+                )}
+                {webMounted && <WebSearchSlot active={webActive} />}
+              </main>
+              <RightPanel />
+            </SidePageHost>
+          </motion.div>
+          <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+          {/* 작업 공간이 비었는데 앱 내부 백업에 데이터가 남았으면 한 번 알린다 */}
+          <RecoveryNotice ready={ready} />
+          <TextPromptHost />
+          <FragmentEditorDialog />
+          <InpaintHost />
+          <MetadataDialog />
+          <ArtistTagsDialog />
+          <Toaster />
+          <AnimatePresence>{!ready && <LoadingScreen key="loading" />}</AnimatePresence>
+        </div>
+      </TooltipProvider>
+    </MotionConfig>
   )
+}
+
+function WebSearchSlot({ active }: { active: boolean }): React.JSX.Element {
+  const resizing = useLayoutStore((s) => s.sidebarResizing)
+  return (
+    // 떠나 있는 동안은 display:none(Electron webview의 기본 [hidden] 스타일과 같음) —
+    // 게스트 프레임이 '안 보임'이 되어 그리기를 멈추고 백그라운드 타이머 제한을 받는다
+    <div
+      className={cn(
+        'absolute inset-0 flex',
+        !active && 'hidden',
+        resizing && 'pointer-events-none'
+      )}
+    >
+      <WebSearchMode active={active} />
+    </div>
+  )
+}
+
+/** 창 폭과 히스토리 패널 열림에 따른 프롬프트 패널 최대 폭 */
+function sidebarMax(): number {
+  const rightOpen = useLayoutStore.getState().rightOpen
+  return Math.max(
+    SIDEBAR_MIN,
+    Math.min(
+      SIDEBAR_MAX,
+      window.innerWidth - (rightOpen ? 240 + PANEL_GAP : 0) - PANEL_GAP - 24 - 320
+    )
+  )
+}
+
+/** 창 크기와 레이아웃 스토어를 함께 구독 — 계산한 최대 폭이 실제로 바뀔 때만 다시 그린다 */
+function subscribeSidebarMax(onChange: () => void): () => void {
+  window.addEventListener('resize', onChange)
+  const unsubscribe = useLayoutStore.subscribe(onChange)
+  return () => {
+    window.removeEventListener('resize', onChange)
+    unsubscribe()
+  }
 }
 
 /**
@@ -197,25 +240,74 @@ export default function App(): React.JSX.Element {
  * 메인 영역과 히스토리까지 다시 그려지지 않는다 — 접기 첫 프레임이 그 렌더 때문에 끊겼다
  */
 function LeftPanel(): React.JSX.Element {
+  const t = useT()
   const leftOpen = useLayoutStore((s) => s.leftOpen)
   const sidebarWidth = useLayoutStore((s) => s.sidebarWidth)
+  const availableMax = useSyncExternalStore(subscribeSidebarMax, sidebarMax)
   const [resizing, setResizing] = useState(false)
+  // 진행 중인 드래그를 끝내고 그때까지의 폭을 저장한다 (놓기·창 전환·패널 닫힘·언마운트 공통)
+  const finishDragRef = useRef<(() => void) | null>(null)
+  // 패널 내용은 폭과 무관하다 — 드래그·창 크기 변경으로 이 칸이 다시 그려져도 따라 그리지 않게 고정
+  const promptPanel = useMemo(() => <PromptPanel />, [])
+
+  useEffect(() => () => finishDragRef.current?.(), [])
+
+  useEffect(() => {
+    if (!leftOpen) finishDragRef.current?.()
+  }, [leftOpen])
+
+  const renderedWidth = Math.min(sidebarWidth, availableMax)
 
   // 사이드바 폭 드래그 조절
   const startResize = (e: React.MouseEvent): void => {
+    if (e.button !== 0) return
     e.preventDefault()
+    finishDragRef.current?.()
     setResizing(true)
+    useLayoutStore.getState().setSidebarResizing(true)
+    const prevCursor = document.body.style.cursor
+    document.body.style.cursor = 'col-resize'
     const startX = e.clientX
-    const startW = useLayoutStore.getState().sidebarWidth
-    const onMove = (ev: MouseEvent): void =>
-      useLayoutStore.getState().setSidebarWidth(startW + (ev.clientX - startX))
-    const onUp = (): void => {
+    const startW = renderedWidth
+    let latest = startW
+    const onMove = (ev: MouseEvent): void => {
+      latest = Math.min(availableMax, Math.max(SIDEBAR_MIN, startW + (ev.clientX - startX)))
+      useLayoutStore.getState().setSidebarWidth(latest, false)
+    }
+    const cleanup = (): void => {
       setResizing(false)
+      useLayoutStore.getState().setSidebarResizing(false)
+      document.body.style.cursor = prevCursor
       window.removeEventListener('mousemove', onMove)
       window.removeEventListener('mouseup', onUp)
+      window.removeEventListener('blur', onUp)
+      finishDragRef.current = null
     }
+    const onUp = (): void => {
+      cleanup()
+      useLayoutStore.getState().setSidebarWidth(latest, true)
+    }
+    finishDragRef.current = onUp
     window.addEventListener('mousemove', onMove)
     window.addEventListener('mouseup', onUp)
+    window.addEventListener('blur', onUp)
+  }
+
+  const onHandleKeyDown = (e: React.KeyboardEvent): void => {
+    const step = e.shiftKey ? 48 : 16
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault()
+      useLayoutStore.getState().setSidebarWidth(Math.max(SIDEBAR_MIN, renderedWidth - step))
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault()
+      useLayoutStore.getState().setSidebarWidth(Math.min(availableMax, renderedWidth + step))
+    } else if (e.key === 'Home') {
+      e.preventDefault()
+      useLayoutStore.getState().setSidebarWidth(SIDEBAR_MIN)
+    } else if (e.key === 'End') {
+      e.preventDefault()
+      useLayoutStore.getState().setSidebarWidth(availableMax)
+    }
   }
 
   const transition = usePanelTransition()
@@ -228,7 +320,7 @@ function LeftPanel(): React.JSX.Element {
           className="relative h-full shrink-0"
           style={CLIP_OUTER_LEFT}
           initial={{ width: 0, marginRight: -PANEL_GAP }}
-          animate={{ width: sidebarWidth, marginRight: 0 }}
+          animate={{ width: renderedWidth, marginRight: 0 }}
           exit={{ width: 0, marginRight: -PANEL_GAP }}
           // 드래그 중엔 즉시 반영 (애니메이션이 따라오면 답답함)
           transition={resizing ? PAGE_SWAP : transition}
@@ -236,14 +328,26 @@ function LeftPanel(): React.JSX.Element {
           <PanelBody
             shift={-RECEDE_SHIFT}
             transition={transition}
-            style={{ width: sidebarWidth }}
+            style={{ width: renderedWidth }}
             className="absolute inset-y-0 left-0"
           >
-            <PromptPanel />
+            {promptPanel}
             {/* 폭 조절 핸들 */}
             <div
-              className="absolute inset-y-0 right-0 z-10 w-1.5 cursor-col-resize transition-colors hover:bg-accent/30"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label={t('ui.resizeSidebar')}
+              aria-valuenow={renderedWidth}
+              aria-valuemin={SIDEBAR_MIN}
+              aria-valuemax={availableMax}
+              tabIndex={0}
+              className={cn(
+                'absolute inset-y-0 right-0 z-10 w-1.5 cursor-col-resize outline-none transition-colors hover:bg-accent/30 focus-visible:bg-accent/50',
+                resizing && 'bg-accent/40'
+              )}
               onMouseDown={startResize}
+              onDoubleClick={() => useLayoutStore.getState().setSidebarWidth(SIDEBAR_DEFAULT)}
+              onKeyDown={onHandleKeyDown}
             />
           </PanelBody>
         </motion.div>

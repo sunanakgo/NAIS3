@@ -11,6 +11,8 @@ interface LayoutState {
   centerMode: CenterMode
   /** 좌측 사이드바 폭 (드래그로 조절, 영속) */
   sidebarWidth: number
+  /** 좌측 사이드바 폭 드래그 중 여부 (<webview> 포인터 가로채기 방지) */
+  sidebarResizing: boolean
   /** 상단 탭에서 숨긴 페이지 (메인은 숨길 수 없음) */
   hiddenPages: CenterMode[]
   quickGenerationControlsEnabled: boolean
@@ -23,7 +25,8 @@ interface LayoutState {
   setSettingsOpen: (open: boolean) => void
   setParamsOpen: (open: boolean) => void
   setCenterMode: (mode: CenterMode) => void
-  setSidebarWidth: (w: number) => void
+  setSidebarWidth: (w: number, save?: boolean) => void
+  setSidebarResizing: (resizing: boolean) => void
   setPageHidden: (page: CenterMode, hidden: boolean) => void
   setQuickGenerationControlsEnabled: (enabled: boolean) => void
   finishOnboarding: () => void
@@ -32,6 +35,7 @@ interface LayoutState {
 
 export const SIDEBAR_MIN = 340
 export const SIDEBAR_MAX = 640
+export const SIDEBAR_DEFAULT = 400
 
 function persist(key: string, value: boolean): void {
   void window.nais.invoke('settings:set', { key, value: value ? '1' : '0' })
@@ -45,13 +49,15 @@ export const useLayoutStore = create<LayoutState>((set, get) => ({
   centerMode: 'main',
   sidebarWidth: Math.min(
     SIDEBAR_MAX,
-    Math.max(SIDEBAR_MIN, Number(localStorage.getItem('sidebar_width')) || 400)
+    Math.max(SIDEBAR_MIN, Number(localStorage.getItem('sidebar_width')) || SIDEBAR_DEFAULT)
   ),
-  setSidebarWidth: (w) => {
+  sidebarResizing: false,
+  setSidebarWidth: (w, save = true) => {
     const clamped = Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, Math.round(w)))
     set({ sidebarWidth: clamped })
-    localStorage.setItem('sidebar_width', String(clamped))
+    if (save) localStorage.setItem('sidebar_width', String(clamped))
   },
+  setSidebarResizing: (sidebarResizing) => set({ sidebarResizing }),
   hiddenPages: [],
   quickGenerationControlsEnabled: false,
   setQuickGenerationControlsEnabled: (quickGenerationControlsEnabled) => {

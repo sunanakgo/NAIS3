@@ -757,6 +757,7 @@ export const KO = {
   'ui.characterValue': '캐릭터 {0}',
   'ui.copyCharacterValuePrompt': '캐릭터 {0} 프롬프트 복사',
   'ui.copyCharacterValueNegative': '캐릭터 {0} 네거티브 복사',
+  'ui.resizeSidebar': '사이드바 폭 조절',
   'ui.applyToMain': '메인에 적용',
   'ui.copyValue': '{0} 복사',
   'ui.none': '(없음)',

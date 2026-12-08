@@ -23,11 +23,32 @@ const BRUSH_MIN = 3
 const BRUSH_MAX = 150
 const CELL_MIN = 5
 const CELL_MAX = 30
-const MAX_HISTORY = 25
+const MAX_HISTORY = 50
+/** 되돌리기·다시 실행 기록 전체 상한 — 큰 원본에서도 메모리가 수백 MB로 불어나지 않게 */
+const MAX_HISTORY_BYTES = 96 * 1024 * 1024
 const CELL_SETTING = intSetting(CELL_MIN, CELL_MAX)
 const BRUSH_SETTING = intSetting(BRUSH_MIN, BRUSH_MAX)
 
 type MosaicTool = 'mosaic' | 'erase'
+
+/** 획 하나가 바꾼 영역만 전·후로 보관하는 기록 조각 */
+interface HistoryPatch {
+  x: number
+  y: number
+  before: ImageData
+  after: ImageData
+}
+
+interface DirtyRect {
+  x0: number
+  y0: number
+  x1: number
+  y1: number
+}
+
+function patchBytes(patch: HistoryPatch): number {
+  return patch.before.data.byteLength + patch.after.data.byteLength
+}
 
 /**
  * 모자이크 편집 페이지 (디렉터 로컬 툴):
@@ -53,22 +74,28 @@ export function MosaicEditorPage({
   }, [t])
   const original = useImageData(imageBase64, width, height, ready, handleDecodeError)
   const doneCells = useRef(new Set<string>())
-  const undoStack = useRef<ImageData[]>([])
-  const redoStack = useRef<ImageData[]>([])
+  const undoStack = useRef<HistoryPatch[]>([])
+  const redoStack = useRef<HistoryPatch[]>([])
+  const historyBytes = useRef(0)
+  // 상한 때문에 오래된 기록을 버렸다면 전부 되돌려도 원본과 다르므로 편집 있음으로 본다
+  const historyTrimmed = useRef(false)
+  // 라이브 캔버스의 마지막 확정 상태 사본 — 획이 끝나면 바뀐 영역의 '이전' 픽셀을 여기서 읽는다
+  const committedCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const [undoCount, setUndoCount] = useState(0)
   const [redoCount, setRedoCount] = useState(0)
+  const [hasEdits, setHasEdits] = useState(false)
   const [tool, setTool] = useState<MosaicTool>('mosaic')
   const [cell, setCell] = useStoredSetting('mosaic_pixel', 10, CELL_SETTING)
   // 화면에 보이는 크기(표시 픽셀) 기준 반경
   const [brush, setBrush] = useStoredSetting('mosaic_brush', 28, BRUSH_SETTING)
   const activePointerId = useRef<number | null>(null)
   const last = useRef<{ x: number; y: number } | null>(null)
-  const strokeMutated = useRef(false)
-  const strokeSnapshot = useRef<ImageData | null>(null)
+  const strokeDirty = useRef<DirtyRect | null>(null)
 
   const syncHistoryCounts = useCallback((): void => {
     setUndoCount(undoStack.current.length)
     setRedoCount(redoStack.current.length)
+    setHasEdits(undoStack.current.length > 0 || historyTrimmed.current)
   }, [])
 
   // 원본 해독이 끝나면 라이브·복원용 캔버스를 초기화한다
@@ -83,14 +110,21 @@ export function MosaicEditorPage({
     orig.height = height
     orig.getContext('2d')?.putImageData(original, 0, 0)
     origCanvasRef.current = orig
+    const committed = document.createElement('canvas')
+    committed.width = width
+    committed.height = height
+    committed.getContext('2d', { willReadFrequently: true })?.putImageData(original, 0, 0)
+    committedCanvasRef.current = committed
     doneCells.current.clear()
     undoStack.current = []
     redoStack.current = []
+    historyBytes.current = 0
+    historyTrimmed.current = false
     syncHistoryCounts()
   }, [original, width, height, syncHistoryCounts])
 
   const requestCancel = useCallback((): void => {
-    if (undoStack.current.length === 0) {
+    if (undoStack.current.length === 0 && !historyTrimmed.current) {
       onCancel()
       return
     }
@@ -105,39 +139,75 @@ export function MosaicEditorPage({
     return () => useSidePageStore.getState().setCloseHandler(null)
   }, [requestCancel])
 
-  const pushSnapshot = useCallback(
-    (snap: ImageData): void => {
-      undoStack.current.push(snap)
-      if (undoStack.current.length > MAX_HISTORY) undoStack.current.shift()
+  /** 라이브 캔버스의 해당 영역을 확정본으로 복사하고 전·후 조각을 기록에 쌓는다 */
+  const commitRegion = useCallback(
+    (rect: DirtyRect): void => {
+      const live = canvasRef.current?.getContext('2d', { willReadFrequently: true })
+      const committed = committedCanvasRef.current?.getContext('2d', { willReadFrequently: true })
+      const w = rect.x1 - rect.x0
+      const h = rect.y1 - rect.y0
+      if (!live || !committed || w <= 0 || h <= 0) return
+      const before = committed.getImageData(rect.x0, rect.y0, w, h)
+      const after = live.getImageData(rect.x0, rect.y0, w, h)
+      committed.putImageData(after, rect.x0, rect.y0)
+      undoStack.current.push({ x: rect.x0, y: rect.y0, before, after })
       redoStack.current = []
+      // 새 편집 후 다시 실행 기록은 버려지므로 실행 취소 쪽 합계만 세면 전체 상한이 지켜진다
+      historyBytes.current = undoStack.current.reduce((sum, p) => sum + patchBytes(p), 0)
+      while (
+        undoStack.current.length > 1 &&
+        (undoStack.current.length > MAX_HISTORY || historyBytes.current > MAX_HISTORY_BYTES)
+      ) {
+        const dropped = undoStack.current.shift()
+        if (dropped) historyBytes.current -= patchBytes(dropped)
+        historyTrimmed.current = true
+      }
+      syncHistoryCounts()
+    },
+    [syncHistoryCounts]
+  )
+
+  const applyPatch = useCallback(
+    (patch: HistoryPatch, image: ImageData): void => {
+      canvasRef.current
+        ?.getContext('2d', { willReadFrequently: true })
+        ?.putImageData(image, patch.x, patch.y)
+      committedCanvasRef.current
+        ?.getContext('2d', { willReadFrequently: true })
+        ?.putImageData(image, patch.x, patch.y)
+      doneCells.current.clear()
       syncHistoryCounts()
     },
     [syncHistoryCounts]
   )
 
   const undo = useCallback((): void => {
-    const canvas = canvasRef.current
-    const prev = undoStack.current.pop()
-    if (!canvas || !prev) return
-    const ctx = canvas.getContext('2d', { willReadFrequently: true })
-    if (!ctx) return
-    redoStack.current.push(ctx.getImageData(0, 0, width, height))
-    ctx.putImageData(prev, 0, 0)
-    doneCells.current.clear()
-    syncHistoryCounts()
-  }, [width, height, syncHistoryCounts])
+    if (activePointerId.current !== null) return
+    const patch = undoStack.current.pop()
+    if (!patch) return
+    redoStack.current.push(patch)
+    applyPatch(patch, patch.before)
+  }, [applyPatch])
 
   const redo = useCallback((): void => {
-    const canvas = canvasRef.current
-    const next = redoStack.current.pop()
-    if (!canvas || !next) return
-    const ctx = canvas.getContext('2d', { willReadFrequently: true })
-    if (!ctx) return
-    undoStack.current.push(ctx.getImageData(0, 0, width, height))
-    ctx.putImageData(next, 0, 0)
-    doneCells.current.clear()
-    syncHistoryCounts()
-  }, [width, height, syncHistoryCounts])
+    if (activePointerId.current !== null) return
+    const patch = redoStack.current.pop()
+    if (!patch) return
+    undoStack.current.push(patch)
+    applyPatch(patch, patch.after)
+  }, [applyPatch])
+
+  function markDirty(x0: number, y0: number, x1: number, y1: number): void {
+    const d = strokeDirty.current
+    strokeDirty.current = d
+      ? {
+          x0: Math.min(d.x0, x0),
+          y0: Math.min(d.y0, y0),
+          x1: Math.max(d.x1, x1),
+          y1: Math.max(d.y1, y1)
+        }
+      : { x0, y0, x1, y1 }
+  }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -187,12 +257,12 @@ export function MosaicEditorPage({
           doneCells.current.delete(key)
           ctx.clearRect(px, py, cw, ch)
           ctx.drawImage(origCanvas, px, py, cw, ch, px, py, cw, ch)
-          strokeMutated.current = true
+          markDirty(px, py, xEnd, yEnd)
           continue
         }
         if (doneCells.current.has(key)) continue
         doneCells.current.add(key)
-        strokeMutated.current = true
+        markDirty(px, py, xEnd, yEnd)
         // 알파 가중 평균색 — 투명 경계의 어두운 프린지를 방지한다
         let rs = 0
         let gs = 0
@@ -260,22 +330,20 @@ export function MosaicEditorPage({
     if (activePointerId.current !== e.pointerId) return
     activePointerId.current = null
     last.current = null
-    if (strokeMutated.current && strokeSnapshot.current) {
-      pushSnapshot(strokeSnapshot.current)
-    }
-    strokeSnapshot.current = null
-    strokeMutated.current = false
+    const dirty = strokeDirty.current
+    strokeDirty.current = null
+    if (dirty) commitRegion(dirty)
   }
 
   function reset(): void {
     const canvas = canvasRef.current
-    if (!canvas || !original || undoStack.current.length === 0) return
+    if (!canvas || !original || !hasEdits || activePointerId.current !== null) return
     const ctx = canvas.getContext('2d', { willReadFrequently: true })
     if (!ctx) return
-    pushSnapshot(ctx.getImageData(0, 0, width, height))
     ctx.clearRect(0, 0, width, height)
     ctx.putImageData(original, 0, 0)
     doneCells.current.clear()
+    commitRegion({ x0: 0, y0: 0, x1: width, y1: height })
   }
 
   function exportResult(): string | null {
@@ -326,8 +394,7 @@ export function MosaicEditorPage({
               e.currentTarget.setPointerCapture(e.pointerId)
               activePointerId.current = e.pointerId
               last.current = null
-              strokeMutated.current = false
-              strokeSnapshot.current = ctx.getImageData(0, 0, width, height)
+              strokeDirty.current = null
               paint(e)
             }}
             onPointerMove={paint}
@@ -347,7 +414,7 @@ export function MosaicEditorPage({
       }
       footer={
         <ToolPageActions
-          disabled={!original || undoCount === 0}
+          disabled={!original || !hasEdits}
           exportResult={exportResult}
           fileName={`mosaic_${width}x${height}.png`}
           downloadTitle={t('ui.mosaicSaveToFile')}
@@ -439,7 +506,7 @@ export function MosaicEditorPage({
           size="sm"
           variant="ghost"
           className="flex-1 gap-1.5"
-          disabled={undoCount === 0}
+          disabled={!hasEdits}
           onClick={reset}
         >
           <RotateCcw size={13} /> {t('ui.reset')}

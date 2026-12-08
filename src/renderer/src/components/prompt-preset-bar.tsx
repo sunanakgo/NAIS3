@@ -87,7 +87,9 @@ export const PromptPresetBar = memo(function PromptPresetBar(): React.JSX.Elemen
 
   const active = presets.find((p) => p.id === activeId)
 
-  const apply = (id: number): void => {
+  const apply = async (id: number): Promise<void> => {
+    clearTimeout(syncTimer.current)
+    await syncActivePromptPreset()
     // 복제 직후에도 찾을 수 있게 store의 최신 목록에서 조회
     const p = usePromptPresetsStore.getState().presets.find((x) => x.id === id)
     if (!p) return
@@ -110,7 +112,7 @@ export const PromptPresetBar = memo(function PromptPresetBar(): React.JSX.Elemen
     clearTimeout(syncTimer.current)
     await syncActivePromptPreset()
     const newId = await duplicate(id)
-    if (newId != null) apply(newId)
+    if (newId != null) await apply(newId)
   }
 
   return (
@@ -180,6 +182,8 @@ export const PromptPresetBar = memo(function PromptPresetBar(): React.JSX.Elemen
           onClick={async () => {
             const name = await askText(t('ui.newPresetName'), t('ui.newPreset'))
             if (!name?.trim()) return
+            clearTimeout(syncTimer.current)
+            await syncActivePromptPreset()
             const id = await create(
               name.trim(),
               '',

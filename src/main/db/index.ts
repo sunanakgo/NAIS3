@@ -1,15 +1,20 @@
 import Database from 'better-sqlite3'
 import { app } from 'electron'
-import { existsSync, mkdirSync } from 'fs'
+import { existsSync, mkdirSync, rmSync } from 'fs'
+import { mkdir } from 'fs/promises'
 import { join } from 'path'
 import { Worker } from 'worker_threads'
 import { isLang, type Lang } from '../../shared/i18n'
 import {
+  databaseChangeMarker,
   migrate,
   openDatabase,
   pruneBackups,
+  pruneBackupsAsync,
   removeSnapshotTemps,
+  removeSnapshotTempsAsync,
   writeSnapshot,
+  writeSnapshotAsync,
   type MigrationWorkerData,
   type MigrationWorkerMessage
 } from './migrate'
@@ -128,6 +133,25 @@ export function snapshotBeforeImport(): string {
   )
 }
 
+/**
+ * Non-blocking version of snapshotBeforeImport so large databases do not freeze the main thread.
+ *
+ * The import replaces its tables right after this resolves, with only microtasks in between, so
+ * the snapshot must hold every row that replace wipes. The rename and prune after the copy yield
+ * to the event loop, and another handler may write in that gap; such a row would be in neither
+ * the snapshot nor the backup. When that happens, fall back to a blocking snapshot instead.
+ */
+export async function snapshotBeforeImportAsync(): Promise<string> {
+  const { dest, marker } = await writeTimestampedSnapshotAsync(
+    join(getBackupDir(), 'pre-import'),
+    'pre-import',
+    IMPORT_SNAPSHOTS_KEPT
+  )
+  if (databaseChangeMarker(getDb()) === marker) return dest
+  rmSync(dest, { force: true })
+  return snapshotBeforeImport()
+}
+
 /** 백업으로 되돌리기 직전 스냅샷 보관 수 — 복원을 되돌릴 수 있게 남긴다 */
 const RESTORE_SNAPSHOTS_KEPT = 3
 
@@ -149,6 +173,20 @@ function writeTimestampedSnapshot(dir: string, prefix: string, keep: number): st
   writeSnapshot(getDb(), dest)
   pruneBackups(dir, keep)
   return dest
+}
+
+async function writeTimestampedSnapshotAsync(
+  dir: string,
+  prefix: string,
+  keep: number
+): Promise<{ dest: string; marker: string }> {
+  await mkdir(dir, { recursive: true })
+  await removeSnapshotTempsAsync(dir)
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+  const dest = join(dir, `${prefix}-${stamp}.db`)
+  const marker = await writeSnapshotAsync(getDb(), dest)
+  await pruneBackupsAsync(dir, keep)
+  return { dest, marker }
 }
 
 export function closeDb(): void {

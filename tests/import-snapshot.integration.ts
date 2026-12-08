@@ -1,12 +1,33 @@
 import Database from 'better-sqlite3'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'fs'
 import { tmpdir } from 'os'
 import { basename, join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { importNais2 } from '../src/main/backup/nais2'
-import { captureBackupDatabase, restoreBackupDatabase } from '../src/main/backup/repo'
-import { closeDb, getDb, initDb, snapshotBeforeImport } from '../src/main/db'
+import { listRecoverableBackups } from '../src/main/backup/recovery'
+import {
+  captureBackupDatabase,
+  exportNais,
+  importNaisFile,
+  restoreBackupDatabase
+} from '../src/main/backup/repo'
+import {
+  closeDb,
+  getDb,
+  initDb,
+  snapshotBeforeImport,
+  snapshotBeforeImportAsync
+} from '../src/main/db'
 import { migrations } from '../src/main/db/migrations'
+import { libraryRoot } from '../src/main/images/storage'
 
 const environment = vi.hoisted(() => ({ directory: '' }))
 vi.mock('electron', () => ({
@@ -14,6 +35,17 @@ vi.mock('electron', () => ({
   BrowserWindow: {},
   dialog: {}
 }))
+
+// Lets a test write to the database while an async snapshot is between steps
+const fsHooks = vi.hoisted(() => ({ beforeReaddir: null as (() => void) | null }))
+vi.mock('fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('fs/promises')>()
+  const readdir = ((...args: Parameters<typeof actual.readdir>) => {
+    fsHooks.beforeReaddir?.()
+    return actual.readdir(...args)
+  }) as typeof actual.readdir
+  return { ...actual, default: { ...actual, readdir }, readdir }
+})
 
 const snapshotDir = (): string => join(environment.directory, 'backups', 'pre-import')
 const snapshotFiles = (): string[] => readdirSync(snapshotDir()).sort()
@@ -45,6 +77,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  fsHooks.beforeReaddir = null
   closeDb()
   rmSync(environment.directory, { recursive: true, force: true })
 })
@@ -107,5 +140,94 @@ describe('snapshot before a backup import', () => {
 
     expect(snapshotFiles()).toEqual([older[1], older[2], basename(created)])
     expect(readdirSync(backups).sort()).toEqual(['pre-import', 'pre-migration-v17.db'])
+  })
+
+  it('streams .nais import from disk with a non-blocking snapshot and reports progress', async () => {
+    const sourceImage = join(environment.directory, 'curated.png')
+    writeFileSync(sourceImage, Buffer.from('png-bytes'))
+    getDb()
+      .prepare('INSERT INTO library_images (name, file_path, sort_order) VALUES (?, ?, ?)')
+      .run('curated', sourceImage, 1)
+
+    const archivePath = join(environment.directory, 'workspace.nais')
+    await exportNais(archivePath, '1.0.34')
+
+    getDb()
+      .prepare('INSERT INTO character_prompts (name, prompt) VALUES (?, ?)')
+      .run('unsaved-after-export', 'later prompt')
+
+    const phases: string[] = []
+    const result = await importNaisFile(archivePath, {
+      beforeReplace: snapshotBeforeImportAsync,
+      onProgress: (progress) => phases.push(progress.phase)
+    })
+
+    expect(result.imported).toBeGreaterThan(0)
+    expect(characterNames()).toEqual(['existing'])
+    const restoredPath = getDb()
+      .prepare('SELECT file_path FROM library_images WHERE name = ?')
+      .pluck()
+      .get('curated') as string
+    expect(readFileSync(restoredPath)).toEqual(Buffer.from('png-bytes'))
+    expect(phases).toEqual(
+      expect.arrayContaining(['reading', 'extracting', 'snapshotting', 'applying'])
+    )
+
+    // The non-blocking pre-import snapshot must preserve the pre-import state and be recoverable.
+    const [file, ...rest] = snapshotFiles()
+    expect(rest).toEqual([])
+    const snapshot = new Database(join(snapshotDir(), file), { readonly: true })
+    try {
+      expect(characterNames(snapshot)).toEqual(['existing', 'unsaved-after-export'])
+      expect(snapshot.pragma('user_version', { simple: true })).toBe(migrations.length)
+    } finally {
+      snapshot.close()
+    }
+    const recoverable = listRecoverableBackups()
+    expect(recoverable.items.some((item) => item.kind === 'import')).toBe(true)
+  })
+
+  it('takes a blocking snapshot when a write lands after the async copy finished', async () => {
+    let readdirCalls = 0
+    fsHooks.beforeReaddir = () => {
+      // The 1st readdir clears stale temps before the copy; the 2nd prunes after it
+      if (++readdirCalls !== 2) return
+      getDb()
+        .prepare('INSERT INTO character_prompts (name, prompt) VALUES (?, ?)')
+        .run('written-after-copy', 'late prompt')
+    }
+
+    const created = await snapshotBeforeImportAsync()
+
+    expect(readdirCalls).toBeGreaterThanOrEqual(2)
+    expect(snapshotFiles()).toEqual([basename(created)])
+    const snapshot = new Database(created, { readonly: true })
+    try {
+      expect(characterNames(snapshot)).toEqual(['existing', 'written-after-copy'])
+    } finally {
+      snapshot.close()
+    }
+  })
+
+  it('cleans up staged files when beforeReplace fails during streaming .nais import', async () => {
+    const sourceImage = join(environment.directory, 'curated.png')
+    writeFileSync(sourceImage, Buffer.from('png-bytes'))
+    getDb()
+      .prepare('INSERT INTO library_images (name, file_path, sort_order) VALUES (?, ?, ?)')
+      .run('curated', sourceImage, 1)
+
+    const archivePath = join(environment.directory, 'workspace.nais')
+    await exportNais(archivePath, '1.0.34')
+
+    await expect(
+      importNaisFile(archivePath, {
+        beforeReplace: async () => {
+          throw new Error('disk full')
+        }
+      })
+    ).rejects.toThrow('disk full')
+
+    const importedRoot = join(libraryRoot(), '_imported')
+    expect(existsSync(importedRoot) ? readdirSync(importedRoot) : []).toEqual([])
   })
 })

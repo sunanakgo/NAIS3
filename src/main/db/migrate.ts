@@ -13,6 +13,7 @@ import {
   statSync,
   writeSync
 } from 'fs'
+import { readdir, rename, rm } from 'fs/promises'
 import { basename, join } from 'path'
 import { migrations } from './migrations'
 
@@ -207,5 +208,69 @@ export function pruneBackups(backupDir: string, keep: number): void {
     .sort()
   for (const f of files.slice(0, Math.max(0, files.length - keep))) {
     rmSync(join(backupDir, f))
+  }
+}
+
+/**
+ * Changes when anything is committed to `db`: `total_changes()` counts writes through this
+ * connection and `data_version` counts commits from any other connection.
+ */
+export function databaseChangeMarker(db: Database.Database): string {
+  const changes = db.prepare('SELECT total_changes()').pluck().get() as number
+  const version = db.pragma('data_version', { simple: true }) as number
+  return `${changes}:${version}`
+}
+
+/**
+ * Non-blocking snapshot via SQLite's online backup API. Copies pages in small batches between
+ * event-loop ticks so the Electron main thread stays responsive even on large workspaces,
+ * then atomically renames the finished file into place.
+ *
+ * Writes made through `db` while the copy runs are carried into the snapshot by SQLite. Returns
+ * the {@link databaseChangeMarker} taken the moment the copy finished, so a caller can tell
+ * whether anything was written while the rename and cleanup below yielded to the event loop.
+ */
+export async function writeSnapshotAsync(
+  db: Database.Database,
+  destination: string
+): Promise<string> {
+  const temporary = `${destination}.${randomUUID()}.tmp`
+  try {
+    await db.backup(temporary)
+    // Resolved in the same tick as the last backup step, so nothing has run since it finished
+    const marker = databaseChangeMarker(db)
+    await rename(temporary, destination)
+    return marker
+  } finally {
+    await rm(temporary, { force: true })
+    await rm(`${temporary}-journal`, { force: true })
+    await rm(`${temporary}-wal`, { force: true })
+    await rm(`${temporary}-shm`, { force: true })
+  }
+}
+
+export async function removeSnapshotTempsAsync(backupDir: string): Promise<void> {
+  let entries: string[]
+  try {
+    entries = await readdir(backupDir)
+  } catch {
+    return
+  }
+  for (const f of entries) {
+    if (
+      f.endsWith('.tmp') ||
+      f.endsWith('.tmp-journal') ||
+      f.endsWith('.tmp-wal') ||
+      f.endsWith('.tmp-shm')
+    ) {
+      await rm(join(backupDir, f), { force: true })
+    }
+  }
+}
+
+export async function pruneBackupsAsync(backupDir: string, keep: number): Promise<void> {
+  const files = (await readdir(backupDir)).filter((f) => f.endsWith('.db')).sort()
+  for (const f of files.slice(0, Math.max(0, files.length - keep))) {
+    await rm(join(backupDir, f))
   }
 }

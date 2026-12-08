@@ -1034,4 +1034,12 @@ export interface IpcEventMap {
     percent?: number
     message?: string
   }
+  /** 백업 불러오기 진행 상태 (아카이브 추출·안전 스냅샷·DB 반영) */
+  'backup:importProgress': BackupImportProgress
+}
+
+export interface BackupImportProgress {
+  phase: 'reading' | 'extracting' | 'snapshotting' | 'applying'
+  completed?: number
+  total?: number
 }

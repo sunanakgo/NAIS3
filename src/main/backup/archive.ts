@@ -1,7 +1,14 @@
 import { createHash } from 'crypto'
-import { extname } from 'path'
-import JSZip from 'jszip'
-import { writeZipFile } from '../zip-writer'
+import { mkdir } from 'fs/promises'
+import { extname, join } from 'path'
+import type { BackupImportProgress } from '../../shared/types'
+import {
+  hasZipFileSignature,
+  withZipBuffer,
+  withZipFile,
+  type ZipStreamReader
+} from '../zip-reader'
+import { writeZipFile, type ZipEntryDigest } from '../zip-writer'
 import {
   BACKUP_FORMAT_VERSION,
   type BackupArchiveSource,
@@ -17,6 +24,7 @@ import {
 const MAX_ARCHIVE_ENTRIES = 100_000
 const MAX_ENTRY_BYTES = 256 * 1024 * 1024
 const MAX_TOTAL_BYTES = 8 * 1024 * 1024 * 1024
+const PROGRESS_INTERVAL_MS = 80
 
 interface AssetReference {
   __asset: string
@@ -28,6 +36,37 @@ interface ChecksumEntry {
 }
 
 type Checksums = Record<string, ChecksumEntry>
+
+interface PendingFileAsset {
+  table: BackupTableName
+  rowId: number
+  assetPath: string
+  extension: string
+  row: BackupRow
+}
+
+/**
+ * Reads one checksummed entry through `read`, which receives the byte limit left for it, and
+ * enforces the per-entry and total size budgets and the size and SHA-256 recorded in checksums.json.
+ */
+type VerifiedRead = <T extends ZipEntryDigest>(
+  path: string,
+  read: (maxBytes: number) => Promise<T>
+) => Promise<T>
+
+export interface StagedNaisArchive {
+  version: typeof BACKUP_FORMAT_VERSION
+  includedTables: BackupTableName[]
+  tables: Partial<Record<BackupTableName, BackupRow[]>>
+  mainParams: string | null
+  wroteFiles: boolean
+}
+
+export interface ExtractNaisArchiveOptions {
+  /** Runs after table JSON is parsed and before any file assets are written to disk. */
+  validate?: (database: Omit<BackupDatabaseV1, 'files'>, pendingFileKeys: Set<string>) => void
+  onProgress?: (progress: BackupImportProgress) => void
+}
 
 function sha256(data: Buffer): string {
   return createHash('sha256').update(data).digest('hex')
@@ -173,22 +212,17 @@ export async function writeNaisArchive(
   })
 }
 
-export async function readNaisArchive(input: Buffer): Promise<BackupDatabaseV1> {
-  const zip = await JSZip.loadAsync(input)
-  const entries = Object.values(zip.files)
-  if (entries.length > MAX_ARCHIVE_ENTRIES) throw new Error('Archive contains too many entries')
-  for (const entry of entries) {
-    assertSafeArchivePath(entry.unsafeOriginalName ?? entry.name)
-    assertSafeArchivePath(entry.name)
-  }
-
+async function parseNaisArchiveMetadata(zip: ZipStreamReader): Promise<{
+  manifest: NaisArchiveManifestV1
+  checksums: Checksums
+  mainParams: string | null
+  tables: Partial<Record<BackupTableName, BackupRow[]>>
+  pendingFiles: PendingFileAsset[]
+  readVerified: VerifiedRead
+}> {
   async function readRaw(path: string): Promise<Buffer> {
     assertSafeArchivePath(path)
-    const entry = zip.file(path)
-    if (!entry) throw new Error(`Archive entry is missing: ${path}`)
-    const data = await entry.async('nodebuffer')
-    if (data.byteLength > MAX_ENTRY_BYTES) throw new Error(`Archive entry is too large: ${path}`)
-    return data
+    return (await zip.readBuffer(path, MAX_ENTRY_BYTES)).data
   }
 
   const manifest = parseJsonObject<NaisArchiveManifestV1>(
@@ -210,7 +244,9 @@ export async function readNaisArchive(input: Buffer): Promise<BackupDatabaseV1> 
 
   const checksums = parseJsonObject<Checksums>(await readRaw('checksums.json'), 'checksums.json')
   let totalBytes = 0
-  async function readChecked(path: string): Promise<Buffer> {
+
+  function requireChecksum(path: string): ChecksumEntry {
+    assertSafeArchivePath(path)
     const expected = checksums[path]
     if (
       !expected ||
@@ -220,30 +256,49 @@ export async function readNaisArchive(input: Buffer): Promise<BackupDatabaseV1> 
     ) {
       throw new Error(`Checksum metadata is missing or invalid: ${path}`)
     }
-    const data = await readRaw(path)
-    totalBytes += data.byteLength
+    if (expected.bytes > MAX_ENTRY_BYTES) {
+      throw new Error(`Archive entry is too large: ${path}`)
+    }
+    if (!zip.has(path)) {
+      throw new Error(`Archive entry is missing: ${path}`)
+    }
+    return expected
+  }
+
+  const readVerified: VerifiedRead = async (path, read) => {
+    const expected = requireChecksum(path)
+    if (totalBytes + expected.bytes > MAX_TOTAL_BYTES) {
+      throw new Error('Archive expands beyond the allowed size')
+    }
+    const result = await read(Math.min(MAX_ENTRY_BYTES, MAX_TOTAL_BYTES - totalBytes))
+    totalBytes += result.bytes
     if (totalBytes > MAX_TOTAL_BYTES) throw new Error('Archive expands beyond the allowed size')
-    if (data.byteLength !== expected.bytes || sha256(data) !== expected.sha256) {
+    if (result.bytes !== expected.bytes || result.sha256 !== expected.sha256) {
       throw new Error(`Archive checksum mismatch: ${path}`)
     }
-    return data
+    return result
+  }
+
+  async function readCheckedBuffer(path: string): Promise<Buffer> {
+    return (await readVerified(path, (maxBytes) => zip.readBuffer(path, maxBytes))).data
   }
 
   const settings = parseJsonObject<{ mainParams?: unknown }>(
-    await readChecked('data/settings.json'),
+    await readCheckedBuffer('data/settings.json'),
     'data/settings.json'
   )
   if (settings.mainParams !== null && typeof settings.mainParams !== 'string') {
     throw new Error('data/settings.json contains invalid mainParams')
   }
 
-  const tables: BackupDatabaseV1['tables'] = {}
-  const files: BackupFile[] = []
+  const tables: Partial<Record<BackupTableName, BackupRow[]>> = {}
+  const pendingFiles: PendingFileAsset[] = []
+
   for (const table of manifest.tables) {
     const path = `data/tables/${table}.json`
     let parsed: unknown
     try {
-      parsed = JSON.parse((await readChecked(path)).toString('utf-8'))
+      parsed = JSON.parse((await readCheckedBuffer(path)).toString('utf-8'))
     } catch (error) {
       throw new Error(
         `${path} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`
@@ -265,20 +320,20 @@ export async function readNaisArchive(input: Buffer): Promise<BackupDatabaseV1> 
           if (!columnValue.__asset.startsWith('assets/')) {
             throw new Error(`Invalid asset reference in ${path}`)
           }
-          const data = await readChecked(columnValue.__asset)
           if (column === 'file_path') {
             const rowId = (value as Record<string, unknown>).id
             if (typeof rowId !== 'number') throw new Error(`${path} row is missing a numeric id`)
-            files.push({
+            requireChecksum(columnValue.__asset)
+            pendingFiles.push({
               table,
               rowId,
-              column: 'file_path',
+              assetPath: columnValue.__asset,
               extension: safeExtension(columnValue.__asset),
-              data
+              row: decoded
             })
             decoded[column] = ''
           } else {
-            decoded[column] = data
+            decoded[column] = await readCheckedBuffer(columnValue.__asset)
           }
         } else if (
           columnValue === null ||
@@ -296,14 +351,117 @@ export async function readNaisArchive(input: Buffer): Promise<BackupDatabaseV1> 
   }
 
   return {
-    version: BACKUP_FORMAT_VERSION,
-    includedTables: [...manifest.tables],
-    tables,
+    manifest,
+    checksums,
     mainParams: settings.mainParams ?? null,
-    files
+    tables,
+    pendingFiles,
+    readVerified
   }
+}
+
+export async function readNaisArchive(input: Buffer): Promise<BackupDatabaseV1> {
+  return withZipBuffer(
+    input,
+    { maxEntries: MAX_ARCHIVE_ENTRIES, assertPath: assertSafeArchivePath },
+    async (zip) => {
+      const parsed = await parseNaisArchiveMetadata(zip)
+      const files: BackupFile[] = []
+      for (const pending of parsed.pendingFiles) {
+        const { data } = await parsed.readVerified(pending.assetPath, (maxBytes) =>
+          zip.readBuffer(pending.assetPath, maxBytes)
+        )
+        files.push({
+          table: pending.table,
+          rowId: pending.rowId,
+          column: 'file_path',
+          extension: pending.extension,
+          data
+        })
+      }
+      return {
+        version: BACKUP_FORMAT_VERSION,
+        includedTables: [...parsed.manifest.tables],
+        tables: parsed.tables,
+        mainParams: parsed.mainParams,
+        files
+      }
+    }
+  )
+}
+
+/**
+ * Reads a .nais archive directly from disk and streams every file-backed image straight into
+ * `importRoot` while verifying its SHA-256 checksum. Neither the archive nor the extracted images
+ * are held in memory at once, and the event loop stays responsive between stream chunks.
+ */
+export async function extractNaisArchive(
+  sourcePath: string,
+  importRoot: string,
+  options: ExtractNaisArchiveOptions = {}
+): Promise<StagedNaisArchive> {
+  return withZipFile(
+    sourcePath,
+    { maxEntries: MAX_ARCHIVE_ENTRIES, assertPath: assertSafeArchivePath },
+    async (zip) => {
+      options.onProgress?.({ phase: 'reading' })
+      const parsed = await parseNaisArchiveMetadata(zip)
+      const includedTables = [...parsed.manifest.tables]
+
+      const pendingFileKeys = new Set(
+        parsed.pendingFiles.map((file) => fileKey(file.table, file.rowId, 'file_path'))
+      )
+      options.validate?.(
+        {
+          version: BACKUP_FORMAT_VERSION,
+          includedTables,
+          tables: parsed.tables,
+          mainParams: parsed.mainParams
+        },
+        pendingFileKeys
+      )
+
+      const total = parsed.pendingFiles.length
+      let wroteFiles = false
+      if (total > 0) {
+        await mkdir(importRoot, { recursive: true })
+        wroteFiles = true
+        let lastReported = 0
+        options.onProgress?.({ phase: 'extracting', completed: 0, total })
+
+        for (let index = 0; index < total; index++) {
+          const pending = parsed.pendingFiles[index]
+          const destination = join(
+            importRoot,
+            `${pending.table}_${pending.rowId}${pending.extension}`
+          )
+          await parsed.readVerified(pending.assetPath, (maxBytes) =>
+            zip.extractToFile(pending.assetPath, destination, maxBytes)
+          )
+          pending.row.file_path = destination
+
+          const completed = index + 1
+          const now = Date.now()
+          if (completed === total || now - lastReported >= PROGRESS_INTERVAL_MS) {
+            lastReported = now
+            options.onProgress?.({ phase: 'extracting', completed, total })
+          }
+        }
+      }
+
+      return {
+        version: BACKUP_FORMAT_VERSION,
+        includedTables,
+        tables: parsed.tables,
+        mainParams: parsed.mainParams,
+        wroteFiles
+      }
+    }
+  )
 }
 
 export function hasZipSignature(input: Buffer): boolean {
   return input.length >= 4 && input[0] === 0x50 && input[1] === 0x4b
 }
+
+export { hasZipFileSignature }

@@ -1,9 +1,14 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import JSZip from 'jszip'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { hasZipSignature, readNaisArchive, writeNaisArchive } from '../src/main/backup/archive'
+import {
+  extractNaisArchive,
+  hasZipSignature,
+  readNaisArchive,
+  writeNaisArchive
+} from '../src/main/backup/archive'
 import { legacyNais3ToBackupDatabase } from '../src/main/backup/legacy'
 import type { BackupArchiveSource } from '../src/main/backup/types'
 
@@ -194,5 +199,51 @@ describe('.nais backup archive', () => {
     expect(database.files[0]).toEqual(
       expect.objectContaining({ table: 'vibe_images', rowId: 2, data: Buffer.from('vibe') })
     )
+  })
+
+  it('streams file assets directly from disk to importRoot and reports progress', async () => {
+    const archivePath = join(directory, 'streamed.nais')
+    await writeNaisArchive(archivePath, fixture(), '1.0.34', '2026-08-24T00:00:00.000Z')
+    const importRoot = join(directory, 'staged')
+    const phases: string[] = []
+
+    const staged = await extractNaisArchive(archivePath, importRoot, {
+      onProgress: (progress) => phases.push(progress.phase)
+    })
+
+    expect(staged.wroteFiles).toBe(true)
+    expect(staged.mainParams).toBe('{"prompt":"hello"}')
+    expect(staged.tables.character_prompts?.[0].thumbnail).toEqual(Buffer.from('thumbnail'))
+    const extractedPath = staged.tables.vibe_images?.[0].file_path as string
+    expect(extractedPath).toBe(join(importRoot, 'vibe_images_3.webp'))
+    expect(readFileSync(extractedPath)).toEqual(Buffer.from('webp-data'))
+    expect(phases).toContain('reading')
+    expect(phases).toContain('extracting')
+  })
+
+  it('validates parsed tables before writing any extracted files to disk', async () => {
+    const archivePath = join(directory, 'validated.nais')
+    await writeNaisArchive(archivePath, fixture(), '1.0.34')
+    const importRoot = join(directory, 'staged-rejected')
+
+    await expect(
+      extractNaisArchive(archivePath, importRoot, {
+        validate: () => {
+          throw new Error('rejected before extraction')
+        }
+      })
+    ).rejects.toThrow('rejected before extraction')
+
+    expect(existsSync(importRoot)).toBe(false)
+  })
+
+  it('rejects a tampered file asset during streaming extraction', async () => {
+    const zip = await JSZip.loadAsync(await createNaisArchive(fixture(), '1.0.34'))
+    zip.file('assets/files/vibe_images/3.webp', Buffer.from('tampered'))
+    const tamperedPath = join(directory, 'tampered.nais')
+    writeFileSync(tamperedPath, await zip.generateAsync({ type: 'nodebuffer' }))
+    const importRoot = join(directory, 'staged-tampered')
+
+    await expect(extractNaisArchive(tamperedPath, importRoot)).rejects.toThrow('checksum mismatch')
   })
 })

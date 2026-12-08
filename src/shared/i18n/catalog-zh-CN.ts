@@ -726,6 +726,7 @@ export const ZH_CN = {
   'ui.characterValue': '角色 {0}',
   'ui.copyCharacterValuePrompt': '复制角色 {0} 提示词',
   'ui.copyCharacterValueNegative': '复制角色 {0} 负面提示词',
+  'ui.resizeSidebar': '调整侧边栏宽度',
   'ui.applyToMain': '应用到主模式',
   'ui.copyValue': '复制 {0}',
   'ui.none': '（无）',

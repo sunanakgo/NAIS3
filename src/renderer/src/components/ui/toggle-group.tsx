@@ -11,7 +11,7 @@ export function ToggleGroupItem({
   return (
     <ToggleGroupPrimitive.Item
       className={cn(
-        'outline-none transition-colors data-[state=on]:bg-paper data-[state=on]:text-ink',
+        'outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/40 data-[state=on]:bg-paper data-[state=on]:text-ink',
         className
       )}
       {...props}

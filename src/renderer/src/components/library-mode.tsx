@@ -122,6 +122,11 @@ export function LibraryMode(): React.JSX.Element {
   useDragEndCleanup(() => setDragOver(false))
   const [lightboxPath, setLightboxPath] = useState<string | null>(null)
   const lightboxIdx = lightboxPath ? images.findIndex((i) => i.filePath === lightboxPath) : -1
+  // 보던 이미지가 목록에서 빠지면(삭제·새로고침) 닫힌 상태로 정리 — 나중에 다시 로드돼도 저절로 열리지 않게
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (lightboxPath && lightboxIdx < 0 && !loading) setLightboxPath(null)
+  }, [lightboxPath, lightboxIdx, loading])
   const sentinelRef = useRef<HTMLDivElement>(null)
 
   // 드래그 재정렬 (5px 이동해야 시작 — 클릭과 구분). DragOverlay 클론 방식은 씬 그리드와 동일
@@ -237,7 +242,10 @@ export function LibraryMode(): React.JSX.Element {
       })
     const results = await Promise.allSettled(files.map(read))
     const ok = results
-      .filter((r): r is PromiseFulfilledResult<{ name: string; base64: string }> => r.status === 'fulfilled')
+      .filter(
+        (r): r is PromiseFulfilledResult<{ name: string; base64: string }> =>
+          r.status === 'fulfilled'
+      )
       .map((r) => r.value)
     if (ok.length < files.length) toast(t('ui.fileReadFailed'), 'error')
     if (ok.length > 0) void importBase64(ok)
@@ -275,7 +283,10 @@ export function LibraryMode(): React.JSX.Element {
             <Button size="sm" variant="ghost" className="gap-1" onClick={() => openStack(null)}>
               <ArrowLeft size={15} /> {t('ui.library')}
             </Button>
-            <span className="min-w-0 truncate text-[13.5px] font-semibold" title={currentStack.name}>
+            <span
+              className="min-w-0 truncate text-[13.5px] font-semibold"
+              title={currentStack.name}
+            >
               {currentStack.name}
             </span>
             <button

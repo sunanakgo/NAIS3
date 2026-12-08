@@ -63,6 +63,11 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
   // 인덱스가 아닌 경로로 추적해 실시간 생성 재로드 시 보고 있던 이미지가 밀리지 않게 한다
   const [lightboxPath, setLightboxPath] = useState<string | null>(null)
   const lightboxIdx = lightboxPath ? images.findIndex((i) => i.filePath === lightboxPath) : -1
+  // 보던 이미지가 목록에서 빠지면(삭제·새로고침) 닫힌 상태로 정리 — 나중에 다시 로드돼도 저절로 열리지 않게
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (lightboxPath && lightboxIdx < 0 && !imagesLoading) setLightboxPath(null)
+  }, [lightboxPath, lightboxIdx, imagesLoading])
   useEffect(() => setLightboxPath(null), [scene.id])
 
   const confirmDeleteImage = async (id: number): Promise<void> => {

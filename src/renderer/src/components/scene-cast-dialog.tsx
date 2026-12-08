@@ -18,7 +18,7 @@ import { useCharRefsStore, useVibesStore } from '../stores/refs-store'
 import { nextCastColor, useScenesStore } from '../stores/scenes-store'
 import { SortableList, SortableRow } from './sortable-list'
 import { Button } from './ui/button'
-import { Dialog, DialogContent, DialogTitle } from './ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog'
 import { Input } from './ui/input'
 import { useT } from '../lib/i18n'
 
@@ -105,15 +105,12 @@ export function SceneCastDialog({ onClose }: { onClose: () => void }): React.JSX
 
   return (
     <Dialog open onOpenChange={(o) => !o && void requestClose()}>
-      <DialogContent
-        aria-describedby={undefined}
-        className="flex h-[86vh] max-w-4xl flex-col p-0"
-      >
+      <DialogContent className="flex h-[86vh] max-w-4xl flex-col p-0">
         <div className="shrink-0 border-b border-line py-3.5 pl-5 pr-12">
           <DialogTitle className="text-[15px]">{t('ui.manageCasts.5271e10')}</DialogTitle>
-          <p className="mt-1 text-[12px] text-muted">
+          <DialogDescription className="mt-1 text-[12px] text-muted">
             {t('ui.aCastIsTheCharacterReferenceSetupAttachedToQueuesSelectBelowToAdabc5220')}
-          </p>
+          </DialogDescription>
         </div>
 
         {/* ── 빌더: 선택 → 출연 추가 ── */}
@@ -126,14 +123,18 @@ export function SceneCastDialog({ onClose }: { onClose: () => void }): React.JSX
             />
             <Input
               className="h-8 max-w-xs"
-              aria-label={t('ui.manageCasts.5271e10')}
+              aria-label={t('ui.name')}
               value={name}
               placeholder={
                 editing?.name || t('ui.castNameEGMikuLeaveEmptyForCastValue', casts.length + 1)
               }
               onChange={(e) => setName(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing && (hasSelection || name.trim()))
+                if (
+                  e.key === 'Enter' &&
+                  !e.nativeEvent.isComposing &&
+                  (hasSelection || name.trim())
+                )
                   submit()
               }}
             />

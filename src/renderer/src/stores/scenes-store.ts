@@ -431,7 +431,8 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
     try {
       const { items, total } = await window.nais.invoke('scenes:images', {
         sceneId,
-        limit: PAGE,
+        // 같은 씬을 다시 읽을 땐(생성 완료 등) 이미 펼친 만큼 유지 — 스크롤·라이트박스가 튀지 않게
+        limit: reset ? Math.max(PAGE, get().images.length) : PAGE,
         offset,
         favoritesOnly: get().favoritesOnly
       })

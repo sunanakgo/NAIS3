@@ -12,7 +12,6 @@ export function LoadingScreen(): React.JSX.Element {
   return (
     <motion.div
       role="status"
-      aria-busy="true"
       aria-label={t('ui.loading')}
       className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-brand-paper"
       initial={{ opacity: 1 }}

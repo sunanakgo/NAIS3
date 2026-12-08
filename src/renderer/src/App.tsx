@@ -7,7 +7,14 @@ import {
   useReducedMotion,
   type Transition
 } from 'motion/react'
-import { useEffect, useRef, useState, type ComponentType } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentType
+} from 'react'
 import { HistoryPanel } from './components/history-panel'
 import { LoadingScreen } from './components/loading-screen'
 import { Toaster } from './components/toaster'
@@ -206,6 +213,28 @@ function WebSearchSlot({ active }: { active: boolean }): React.JSX.Element {
   )
 }
 
+/** 창 폭과 히스토리 패널 열림에 따른 프롬프트 패널 최대 폭 */
+function sidebarMax(): number {
+  const rightOpen = useLayoutStore.getState().rightOpen
+  return Math.max(
+    SIDEBAR_MIN,
+    Math.min(
+      SIDEBAR_MAX,
+      window.innerWidth - (rightOpen ? 240 + PANEL_GAP : 0) - PANEL_GAP - 24 - 320
+    )
+  )
+}
+
+/** 창 크기와 레이아웃 스토어를 함께 구독 — 계산한 최대 폭이 실제로 바뀔 때만 다시 그린다 */
+function subscribeSidebarMax(onChange: () => void): () => void {
+  window.addEventListener('resize', onChange)
+  const unsubscribe = useLayoutStore.subscribe(onChange)
+  return () => {
+    window.removeEventListener('resize', onChange)
+    unsubscribe()
+  }
+}
+
 /**
  * 프롬프트 패널 칸. 열림·폭 구독을 App이 아니라 여기서 해야 접고 펼 때(폭 드래그 중엔 매 이동마다)
  * 메인 영역과 히스토리까지 다시 그려지지 않는다 — 접기 첫 프레임이 그 렌더 때문에 끊겼다
@@ -213,36 +242,27 @@ function WebSearchSlot({ active }: { active: boolean }): React.JSX.Element {
 function LeftPanel(): React.JSX.Element {
   const t = useT()
   const leftOpen = useLayoutStore((s) => s.leftOpen)
-  const rightOpen = useLayoutStore((s) => s.rightOpen)
   const sidebarWidth = useLayoutStore((s) => s.sidebarWidth)
+  const availableMax = useSyncExternalStore(subscribeSidebarMax, sidebarMax)
   const [resizing, setResizing] = useState(false)
-  const [windowWidth, setWindowWidth] = useState(() => window.innerWidth)
-  const dragCleanupRef = useRef<(() => void) | null>(null)
+  // 진행 중인 드래그를 끝내고 그때까지의 폭을 저장한다 (놓기·창 전환·패널 닫힘·언마운트 공통)
+  const finishDragRef = useRef<(() => void) | null>(null)
+  // 패널 내용은 폭과 무관하다 — 드래그·창 크기 변경으로 이 칸이 다시 그려져도 따라 그리지 않게 고정
+  const promptPanel = useMemo(() => <PromptPanel />, [])
+
+  useEffect(() => () => finishDragRef.current?.(), [])
 
   useEffect(() => {
-    const onResize = (): void => setWindowWidth(window.innerWidth)
-    window.addEventListener('resize', onResize)
-    return () => {
-      window.removeEventListener('resize', onResize)
-      dragCleanupRef.current?.()
-    }
-  }, [])
-
-  useEffect(() => {
-    if (!leftOpen) dragCleanupRef.current?.()
+    if (!leftOpen) finishDragRef.current?.()
   }, [leftOpen])
 
-  const availableMax = Math.max(
-    SIDEBAR_MIN,
-    Math.min(SIDEBAR_MAX, windowWidth - (rightOpen ? 240 + PANEL_GAP : 0) - PANEL_GAP - 24 - 320)
-  )
   const renderedWidth = Math.min(sidebarWidth, availableMax)
 
   // 사이드바 폭 드래그 조절
   const startResize = (e: React.MouseEvent): void => {
     if (e.button !== 0) return
     e.preventDefault()
-    dragCleanupRef.current?.()
+    finishDragRef.current?.()
     setResizing(true)
     useLayoutStore.getState().setSidebarResizing(true)
     const prevCursor = document.body.style.cursor
@@ -261,13 +281,13 @@ function LeftPanel(): React.JSX.Element {
       window.removeEventListener('mousemove', onMove)
       window.removeEventListener('mouseup', onUp)
       window.removeEventListener('blur', onUp)
-      dragCleanupRef.current = null
+      finishDragRef.current = null
     }
     const onUp = (): void => {
       cleanup()
       useLayoutStore.getState().setSidebarWidth(latest, true)
     }
-    dragCleanupRef.current = cleanup
+    finishDragRef.current = onUp
     window.addEventListener('mousemove', onMove)
     window.addEventListener('mouseup', onUp)
     window.addEventListener('blur', onUp)
@@ -311,7 +331,7 @@ function LeftPanel(): React.JSX.Element {
             style={{ width: renderedWidth }}
             className="absolute inset-y-0 left-0"
           >
-            <PromptPanel />
+            {promptPanel}
             {/* 폭 조절 핸들 */}
             <div
               role="separator"

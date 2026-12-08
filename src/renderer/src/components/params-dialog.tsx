@@ -2,6 +2,7 @@ import { Dice5, Lock, LockOpen } from 'lucide-react'
 import type { UcPresetIndex } from '@shared/types'
 import { NOISE_SCHEDULES, SAMPLERS, UC_PRESET_OPTIONS } from '../lib/constants'
 import { useT } from '../lib/i18n'
+import { PARAMS_MODAL } from '../lib/modal-guard'
 import {
   baseModelForSelect,
   effortOf,
@@ -69,7 +70,7 @@ function ParamsDialogBody({
 
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[420px] p-5">
+      <DialogContent data-app-modal={PARAMS_MODAL} className="max-w-[420px] p-5">
         <DialogTitle className="mb-4">{t('ui.generationParameters')}</DialogTitle>
         <div className="grid gap-4">
           <Row label={t('ui.model')}>

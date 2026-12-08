@@ -50,6 +50,8 @@ export function DialogContent({
           'fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-[460px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border border-line bg-surface text-ink shadow-2xl outline-none',
           className
         )}
+        // Marks an app modal for keyboard guards (see lib/modal-guard). Callers may name it.
+        data-app-modal=""
         {...props}
         // Let nested popups such as Select, Popover, and portaled prompt completions close
         // themselves before the dialog sees the same outside interaction as a dismiss request.

@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { MessageId } from '@shared/i18n'
 import { modelCapabilities } from '@shared/nai-models'
 import { t } from '../lib/i18n'
+import { PARAMS_MODAL, hasOpenModal } from '../lib/modal-guard'
 import { useCharactersStore } from './characters-store'
 import { useFragmentsStore } from './fragments-store'
 import { useGenerationStore } from './generation-store'
@@ -259,12 +260,14 @@ export function bindShortcuts(): () => void {
     const st = useShortcutsStore.getState()
     // 단축키 녹화 중이면 여기서 처리하지 않음 (설정 UI가 직접 캡처)
     if (st.recording) return
-    // 온보딩·설정·사이드 페이지·인페인트·모달 뒤에서 생성·탭 전환이 일어나지 않게
+    // 온보딩·설정·사이드 페이지·인페인트·모달 뒤에서 생성·탭 전환이 일어나지 않게.
+    // 파라미터 대화상자는 단축키(openParams)로 닫을 수 있어야 하므로 막지 않고,
+    // 팝오버(role="dialog")도 모달이 아니므로 막지 않는다.
     const layout = useLayoutStore.getState()
     if (layout.onboardingOpen || layout.settingsOpen) return
     if (useSidePageStore.getState().page) return
     if (useGenerationStore.getState().inpaintTarget) return
-    if (typeof document !== 'undefined' && document.querySelector('[role="dialog"]')) return
+    if (hasOpenModal([PARAMS_MODAL])) return
     const combo = comboFromEvent(e)
     if (!combo) return
     const entry = (Object.entries(st.bindings) as [ShortcutAction, string][]).find(

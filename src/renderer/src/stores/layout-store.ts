@@ -77,7 +77,9 @@ export const useLayoutStore = create<LayoutState>((set, get) => ({
   },
   toggleLeft: () => {
     const leftOpen = !get().leftOpen
-    set({ leftOpen })
+    // 파라미터 대화상자는 좌측 패널 안에 있으므로 패널을 닫으면 함께 닫는다.
+    // 그대로 두면 패널을 다시 열 때 대화상자가 되살아난다.
+    set(leftOpen ? { leftOpen } : { leftOpen, paramsOpen: false })
     persist('ui_left_open', leftOpen)
   },
   toggleRight: () => {

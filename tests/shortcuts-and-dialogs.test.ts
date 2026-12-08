@@ -79,6 +79,7 @@ describe('shortcuts-store formatting and guards', () => {
 
     const dlg = document.createElement('div')
     dlg.setAttribute('role', 'dialog')
+    dlg.setAttribute('data-app-modal', '')
     document.body.appendChild(dlg)
     window.dispatchEvent(new KeyboardEvent('keydown', { key: '[', ctrlKey: true }))
     expect(useLayoutStore.getState().leftOpen).toBe(true)
@@ -110,6 +111,62 @@ describe('shortcuts-store formatting and guards', () => {
     expect(useLayoutStore.getState().leftOpen).toBe(true)
     expect(useLayoutStore.getState().paramsOpen).toBe(true)
     unbind()
+  })
+
+  it('closes the params dialog with Mod+P while it is open', () => {
+    const unbind = bindShortcuts()
+    useLayoutStore.setState({ paramsOpen: true })
+    const params = document.createElement('div')
+    params.setAttribute('role', 'dialog')
+    params.setAttribute('data-app-modal', 'params')
+    document.body.appendChild(params)
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', ctrlKey: true }))
+    expect(useLayoutStore.getState().paramsOpen).toBe(false)
+    unbind()
+  })
+
+  it('blocks Mod+P when another modal is open above the params dialog', () => {
+    const unbind = bindShortcuts()
+    useLayoutStore.setState({ paramsOpen: true })
+    const params = document.createElement('div')
+    params.setAttribute('role', 'dialog')
+    params.setAttribute('data-app-modal', 'params')
+    const confirm = document.createElement('div')
+    confirm.setAttribute('role', 'dialog')
+    confirm.setAttribute('data-app-modal', '')
+    document.body.append(params, confirm)
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', ctrlKey: true }))
+    expect(useLayoutStore.getState().paramsOpen).toBe(true)
+    unbind()
+  })
+
+  it('does not let an open popover block global shortcuts', () => {
+    const unbind = bindShortcuts()
+    // Radix PopoverContent renders role="dialog" inside a popper wrapper but is not a modal.
+    const wrapper = document.createElement('div')
+    wrapper.setAttribute('data-radix-popper-content-wrapper', '')
+    const popover = document.createElement('div')
+    popover.setAttribute('role', 'dialog')
+    popover.setAttribute('data-state', 'open')
+    wrapper.appendChild(popover)
+    document.body.appendChild(wrapper)
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '[', ctrlKey: true }))
+    expect(useLayoutStore.getState().leftOpen).toBe(false)
+    unbind()
+  })
+
+  it('closes the params dialog when the left panel closes and keeps it closed on reopen', () => {
+    useLayoutStore.setState({ paramsOpen: true })
+    useLayoutStore.getState().toggleLeft()
+    expect(useLayoutStore.getState().leftOpen).toBe(false)
+    expect(useLayoutStore.getState().paramsOpen).toBe(false)
+
+    useLayoutStore.getState().toggleLeft()
+    expect(useLayoutStore.getState().leftOpen).toBe(true)
+    expect(useLayoutStore.getState().paramsOpen).toBe(false)
   })
 })
 

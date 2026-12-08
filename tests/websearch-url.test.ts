@@ -63,6 +63,24 @@ describe('toUrl', () => {
   })
 })
 
+describe('toUrl with non-web input', () => {
+  it('searches instead of opening other schemes and userinfo tricks', () => {
+    for (const input of [
+      'javascript:alert(1)',
+      'file:///etc/passwd',
+      'data:text/html,hi',
+      'chrome://settings',
+      'steam://run/1',
+      'user@example.com',
+      'example.com@evil.com'
+    ]) {
+      const url = new URL(toUrl(input))
+      expect(url.origin, input).toBe(new URL(HOME_URL).origin)
+      expect(url.searchParams.has('tags'), input).toBe(true)
+    }
+  })
+})
+
 describe('localizeQuickLink', () => {
   it('shows the default translate link in the current language', () => {
     const [, , translateKo] = defaultQuickLinks('ko')

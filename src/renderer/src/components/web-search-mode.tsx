@@ -50,8 +50,20 @@ interface WebviewElement extends HTMLElement {
 
 /** 오류 배너 — `url`은 실패한 주소(다시 시도할 곳). 렌더러가 죽은 경우처럼 모르면 null */
 interface LoadError {
-  message: string
+  /** 엔진이 알려 준 상세 사유 — 없으면(렌더러 크래시 등) 제목만 보인다 */
+  message: string | null
   url: string | null
+}
+
+/** 다시 시도로 열어도 되는 주소인지 — 게스트가 알려 준 URL은 http(s)만 믿는다 */
+function retryableUrl(value: string | undefined): string | null {
+  if (!value) return null
+  try {
+    const { protocol } = new URL(value)
+    return protocol === 'http:' || protocol === 'https:' ? value : null
+  } catch {
+    return null
+  }
 }
 
 function safeCall(fn: () => void): void {
@@ -82,6 +94,8 @@ export function WebSearchMode({ active }: { active: boolean }): React.JSX.Elemen
   const webviewRef = useRef<WebviewElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
   const activeRef = useRef(active)
+  // dom-ready 전에는 loadURL이 예외를 던지므로 그때 요청한 이동을 기억해 두었다가 연다
+  const pendingTargetRef = useRef<string | null>(null)
   const [inputUrl, setInputUrl] = useState(url)
   const [canBack, setCanBack] = useState(false)
   const [canForward, setCanForward] = useState(false)
@@ -118,7 +132,16 @@ export function WebSearchMode({ active }: { active: boolean }): React.JSX.Elemen
       }
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    // 페이지 안에 포커스가 있으면 키 입력이 게스트로 가므로 메인 프로세스가 대신 알려 준다
+    const offGuest = window.nais.on('websearch:focusAddress', () => {
+      if (hasOpenModal()) return
+      inputRef.current?.focus()
+      inputRef.current?.select()
+    })
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      offGuest()
+    }
   }, [active, isBrowser])
 
   // webview 이벤트 — 주소창/뒤로·앞으로/로딩/오류 동기화 + 마지막 URL persist
@@ -145,6 +168,15 @@ export function WebSearchMode({ active }: { active: boolean }): React.JSX.Elemen
         wv.setZoomFactor(useWebSearchStore.getState().zoom)
         wv.setAudioMuted(!activeRef.current)
       })
+      const pending = pendingTargetRef.current
+      if (pending) {
+        pendingTargetRef.current = null
+        safeCall(() => {
+          void wv.loadURL(pending).catch(() => {
+            /* did-fail-load에서 안내 */
+          })
+        })
+      }
     }
     const onFailLoad = (event: Event): void => {
       const e = event as WebviewFailEvent
@@ -153,13 +185,13 @@ export function WebSearchMode({ active }: { active: boolean }): React.JSX.Elemen
       setLoading(false)
       // 페이지 안 링크가 실패하면 저장된 url은 아직 이전 페이지다 — 실패한 주소를 기억해 둔다
       setLoadError({
-        message: e.errorDescription || t('ui.pageLoadFailed'),
-        url: e.validatedURL || null
+        message: e.errorDescription || null,
+        url: retryableUrl(e.validatedURL)
       })
     }
     const onGone = (): void => {
       setLoading(false)
-      setLoadError({ message: t('ui.pageLoadFailed'), url: null })
+      setLoadError({ message: null, url: null })
     }
     wv.addEventListener('did-navigate', onNavigate)
     wv.addEventListener('did-navigate-in-page', onNavigate)
@@ -177,7 +209,7 @@ export function WebSearchMode({ active }: { active: boolean }): React.JSX.Elemen
       wv.removeEventListener('did-fail-load', onFailLoad)
       wv.removeEventListener('render-process-gone', onGone)
     }
-  }, [setUrl, ready, t])
+  }, [setUrl, ready])
 
   useEffect(() => {
     activeRef.current = active
@@ -193,15 +225,21 @@ export function WebSearchMode({ active }: { active: boolean }): React.JSX.Elemen
   /** 이미 완성된 URL을 그대로 연다 (주소창 해석 없이) */
   function loadTarget(target: string): void {
     setInputUrl(target)
-    setUrl(target)
     setLoadError(null)
     const wv = webviewRef.current
-    if (!wv) return
-    safeCall(() => {
+    // 아직 webview가 없으면 마운트할 때 src로 쓰이게 저장해 둔다.
+    // 붙은 뒤에는 did-navigate에서만 저장해, 실패한 주소가 다음 실행의 시작 페이지가 되지 않게 한다
+    if (!wv) {
+      setUrl(target)
+      return
+    }
+    try {
       void wv.loadURL(target).catch(() => {
         /* did-fail-load에서 안내 */
       })
-    })
+    } catch {
+      pendingTargetRef.current = target
+    }
   }
   function changeZoom(next: number): void {
     const clamped = Math.min(3, Math.max(0.25, Math.round(next * 100) / 100))
@@ -240,11 +278,7 @@ export function WebSearchMode({ active }: { active: boolean }): React.JSX.Elemen
             <RotateCw size={15} />
           )}
         </NavBtn>
-        <NavBtn
-          tip={t('ui.homeDanbooru')}
-          disabled={isBrowser}
-          onClick={() => navigate(HOME_URL)}
-        >
+        <NavBtn tip={t('ui.homeDanbooru')} disabled={isBrowser} onClick={() => navigate(HOME_URL)}>
           <Home size={15} />
         </NavBtn>
         <Input
@@ -374,9 +408,11 @@ export function WebSearchMode({ active }: { active: boolean }): React.JSX.Elemen
           >
             <AlertCircle size={28} className="text-danger-ink" />
             <p className="text-[13px] font-medium text-ink">{t('ui.pageLoadFailed')}</p>
-            <p className="max-w-md break-all font-mono text-[11.5px] text-muted">
-              {loadError.message}
-            </p>
+            {loadError.message && (
+              <p className="max-w-md break-all font-mono text-[11.5px] text-muted">
+                {loadError.message}
+              </p>
+            )}
             <Button size="sm" variant="default" onClick={() => loadTarget(loadError.url ?? url)}>
               <RotateCw size={13} /> {t('ui.retry')}
             </Button>

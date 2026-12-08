@@ -34,6 +34,7 @@ import { cn } from '../lib/utils'
 import { askConfirm, askText } from '../stores/dialog-store'
 import { useGenerationStore } from '../stores/generation-store'
 import { useLibraryStore } from '../stores/library-store'
+import { toast } from '../stores/toast-store'
 import { isLeavingDropZone, useDragEndCleanup } from '../lib/drop-zone'
 import { DropOverlay } from './drop-overlay'
 import { ImageContextMenu } from './image-context-menu'
@@ -119,7 +120,8 @@ export function LibraryMode(): React.JSX.Element {
 
   const [dragOver, setDragOver] = useState(false)
   useDragEndCleanup(() => setDragOver(false))
-  const [lightboxIdx, setLightboxIdx] = useState(-1)
+  const [lightboxPath, setLightboxPath] = useState<string | null>(null)
+  const lightboxIdx = lightboxPath ? images.findIndex((i) => i.filePath === lightboxPath) : -1
   const sentinelRef = useRef<HTMLDivElement>(null)
 
   // 드래그 재정렬 (5px 이동해야 시작 — 클릭과 구분). DragOverlay 클론 방식은 씬 그리드와 동일
@@ -167,18 +169,22 @@ export function LibraryMode(): React.JSX.Element {
     return () => io.disconnect()
   }, [images.length, total, loading, load])
 
-  // ESC — 라이트박스가 열려 있으면 그쪽이 우선, 다음은 필터 해제, 그다음 스택 안이면 루트로
+  // ESC — 라이트박스 > 열린 검색 패널 > 필터 해제 > 스택 루트 복귀 순
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape' || e.defaultPrevented) return
       if (lightboxIdx >= 0) return
+      if (searchOpen) {
+        setSearchOpen(false)
+        return
+      }
       const state = useLibraryStore.getState()
       if (hasActiveSearchFilter(state.filter)) state.setFilter({})
       else if (state.currentStack) openStack(null)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [lightboxIdx, openStack])
+  }, [lightboxIdx, searchOpen, openStack])
 
   // 색인이 다 채워지면 필터 결과를 다시 받는다 (백필 중엔 빠진 이미지가 있었다)
   const wasIndexing = useRef(indexing)
@@ -214,19 +220,32 @@ export function LibraryMode(): React.JSX.Element {
       return
     }
     // 외부 파일 — base64로 읽어 메인에 전달 (preview-pane과 동일 방식)
-    const files = [...(e.dataTransfer.files ?? [])].filter((f) => f.type.startsWith('image/'))
+    const allFiles = [...(e.dataTransfer.files ?? [])]
+    const files = allFiles.filter((f) => f.type.startsWith('image/'))
+    if (files.length === 0) {
+      if (allFiles.length > 0) toast(t('ui.imageFilesOnly'), 'info')
+      return
+    }
     const read = (f: File): Promise<{ name: string; base64: string }> =>
-      new Promise((resolve) => {
+      new Promise((resolve, reject) => {
         const reader = new FileReader()
         reader.onload = (ev) =>
           resolve({ name: f.name, base64: (ev.target?.result as string) ?? '' })
+        reader.onerror = () => reject(reader.error ?? new Error('read error'))
+        reader.onabort = () => reject(new Error('read aborted'))
         reader.readAsDataURL(f)
       })
-    void Promise.all(files.map(read)).then((imgs) => importBase64(imgs))
+    const results = await Promise.allSettled(files.map(read))
+    const ok = results
+      .filter((r): r is PromiseFulfilledResult<{ name: string; base64: string }> => r.status === 'fulfilled')
+      .map((r) => r.value)
+    if (ok.length < files.length) toast(t('ui.fileReadFailed'), 'error')
+    if (ok.length > 0) void importBase64(ok)
   }
 
   const empty =
     loaded && !loading && !filtered && images.length === 0 && stacks.length === 0 && !currentStack
+  const emptyStack = loaded && !loading && !filtered && images.length === 0 && !!currentStack
   const noResults = loaded && !loading && filtered && images.length === 0
 
   return (
@@ -256,7 +275,9 @@ export function LibraryMode(): React.JSX.Element {
             <Button size="sm" variant="ghost" className="gap-1" onClick={() => openStack(null)}>
               <ArrowLeft size={15} /> {t('ui.library')}
             </Button>
-            <span className="text-[13.5px] font-semibold">{currentStack.name}</span>
+            <span className="min-w-0 truncate text-[13.5px] font-semibold" title={currentStack.name}>
+              {currentStack.name}
+            </span>
             <button
               className="grid size-6 place-items-center rounded text-faint transition-colors hover:text-ink"
               title={t('ui.renameStack')}
@@ -386,6 +407,29 @@ export function LibraryMode(): React.JSX.Element {
                 {t('ui.searchReset')}
               </Button>
             </div>
+          ) : emptyStack && currentStack ? (
+            <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-faint">
+              <ImagePlus size={40} strokeWidth={1.2} className="opacity-40" />
+              <p className="text-[13px] text-muted">{t('ui.emptyStackHint')}</p>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={async () => {
+                  if (
+                    await askConfirm(t('ui.unstack'), {
+                      message: t(
+                        'ui.unstackValueTheImagesAreNotDeletedAndReturnToUncategorized',
+                        currentStack.name
+                      ),
+                      confirmLabel: t('ui.unstack')
+                    })
+                  )
+                    void deleteStack(currentStack.id)
+                }}
+              >
+                <Ungroup size={13} /> {t('ui.unstack')}
+              </Button>
+            </div>
           ) : empty ? (
             <div className="flex h-full flex-col items-center justify-center gap-3 text-faint">
               <ImagePlus size={44} strokeWidth={1.2} className="opacity-40" />
@@ -436,7 +480,7 @@ export function LibraryMode(): React.JSX.Element {
                         }}
                       />
                     ))}
-                  {images.map((img, i) => {
+                  {images.map((img) => {
                     const targetIds = idsWith(img.id)
                     const targetImages =
                       editMode && selection.has(img.id)
@@ -458,9 +502,9 @@ export function LibraryMode(): React.JSX.Element {
                             ? e.shiftKey
                               ? rangeSelect(img.id)
                               : toggleSelected(img.id)
-                            : setLightboxIdx(i)
+                            : setLightboxPath(img.filePath)
                         }
-                        onDelete={() => void confirmDelete([img.id])}
+                        onDelete={() => void confirmDelete(targetIds)}
                         menuExtra={
                           <>
                             <ContextMenuSeparator />
@@ -537,7 +581,12 @@ export function LibraryMode(): React.JSX.Element {
           <Button size="sm" variant="ghost" onClick={selectAll}>
             {t('ui.selectAll')}
           </Button>
-          <Button size="sm" variant="ghost" onClick={clearSelection}>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={selection.size === 0}
+            onClick={clearSelection}
+          >
             {t('ui.deselectAll')}
           </Button>
           <div className="flex-1" />
@@ -600,8 +649,8 @@ export function LibraryMode(): React.JSX.Element {
         <Lightbox
           filePaths={images.map((i) => i.filePath)}
           index={lightboxIdx}
-          onIndex={setLightboxIdx}
-          onClose={() => setLightboxIdx(-1)}
+          onIndex={(next) => setLightboxPath(images[next]?.filePath ?? null)}
+          onClose={() => setLightboxPath(null)}
           allowLibraryAdd={false}
         />
       )}
@@ -648,6 +697,12 @@ function ImageCard({
         style={{ aspectRatio: CARD_ASPECT[orientation], ...dndStyle(sortable) }}
         title={img.name}
         onClick={onClick}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            onClick(e as unknown as React.MouseEvent)
+          }
+        }}
       >
         <img
           src={img.thumbnailUrl || imageUrl(img.filePath)}
@@ -701,18 +756,30 @@ function StackCard({
       <ContextMenuTrigger asChild>
         <div
           ref={drop.setNodeRef}
+          role="button"
+          tabIndex={0}
+          aria-label={stack.name}
           className={cn(
-            'group relative cursor-pointer overflow-hidden rounded-lg border bg-surface-2 transition',
-            drop.isOver
-              ? 'border-accent ring-2 ring-accent/50'
-              : 'border-line hover:border-muted/60'
+            'group relative cursor-pointer rounded-lg outline-none transition focus-visible:ring-2 focus-visible:ring-accent/60',
+            drop.isOver && 'ring-2 ring-accent/50'
           )}
           style={{ aspectRatio: CARD_ASPECT[orientation] }}
           onClick={onOpen}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              onOpen()
+            }
+          }}
         >
-          {/* 스택 느낌 — 뒤에 살짝 어긋난 레이어 */}
-          <div className="absolute inset-0 translate-x-1 translate-y-1 rounded-lg border border-line bg-paper" />
-          <div className="absolute inset-0 overflow-hidden rounded-lg">
+          {/* 스택 느낌 — 뒤에 살짝 어긋난 레이어가 보이도록 커버에 우하단 여백을 둔다 */}
+          <div className="absolute inset-0 left-1.5 top-1.5 rounded-lg border border-line bg-surface-2" />
+          <div
+            className={cn(
+              'absolute inset-0 bottom-1.5 right-1.5 overflow-hidden rounded-lg border bg-surface-2 transition',
+              drop.isOver ? 'border-accent' : 'border-line group-hover:border-muted/60'
+            )}
+          >
             {stack.coverUrl ? (
               <img
                 src={stack.coverUrl}

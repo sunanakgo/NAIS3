@@ -1,8 +1,12 @@
-import { Brush, Grid3x3, RotateCcw } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { Brush, Eraser, Grid3x3, Loader2, Redo2, RotateCcw, Undo2 } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useT } from '../lib/i18n'
 import { useImageData } from '../lib/image-data'
 import { intSetting, useStoredSetting } from '../lib/stored-setting'
+import { cn } from '../lib/utils'
+import { askConfirm } from '../stores/dialog-store'
+import { useSidePageStore } from '../stores/side-page-store'
+import { toast } from '../stores/toast-store'
 import {
   ToolPage,
   ToolPageActions,
@@ -19,15 +23,16 @@ const BRUSH_MIN = 3
 const BRUSH_MAX = 150
 const CELL_MIN = 5
 const CELL_MAX = 30
+const MAX_HISTORY = 25
 const CELL_SETTING = intSetting(CELL_MIN, CELL_MAX)
 const BRUSH_SETTING = intSetting(BRUSH_MIN, BRUSH_MAX)
 
+type MosaicTool = 'mosaic' | 'erase'
+
 /**
- * 모자이크 편집 페이지 (디렉터 로컬 툴, NAIS2 이식):
- * 원본은 <img>로 깔고, 캔버스는 모자이크 셀만 얹는 투명 오버레이 (마스크 에디터와 동일 구조).
- * 붓이 지나간 영역을 칸 크기 그리드에 스냅해 원본 ImageData의 셀 평균색으로 채운다
- * — 색을 항상 원본에서 샘플링하므로 같은 곳을 반복해 칠해도 뭉개지지 않는다.
- * 적용 시 원본 + 오버레이를 오프스크린에서 합성해 반환한다.
+ * 모자이크 편집 페이지 (디렉터 로컬 툴):
+ * 원본 해독 후 라이브 캔버스에 원본을 직접 올리고, 셀을 지운 뒤 알파 가중 평균색으로 대체해
+ * 반투명 이미지(배경 제거 결과 등)에서도 어두운 프린지나 원본 비침 없이 편집·내보내기한다.
  */
 export function MosaicEditorPage({
   ready,
@@ -39,97 +44,243 @@ export function MosaicEditorPage({
 }: LocalEditorProps): React.JSX.Element {
   const t = useT()
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const original = useImageData(imageBase64, width, height, ready)
-  const doneCells = useRef(new Set<string>()) // 현재 칸 그리드에서 이미 칠한 셀
+  const origCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const hoverBoxRef = useRef<HTMLDivElement>(null)
+  const [decodeFailed, setDecodeFailed] = useState(false)
+  const handleDecodeError = useCallback(() => {
+    setDecodeFailed(true)
+    toast(t('ui.fileReadFailed'), 'error')
+  }, [t])
+  const original = useImageData(imageBase64, width, height, ready, handleDecodeError)
+  const doneCells = useRef(new Set<string>())
+  const undoStack = useRef<ImageData[]>([])
+  const redoStack = useRef<ImageData[]>([])
+  const [undoCount, setUndoCount] = useState(0)
+  const [redoCount, setRedoCount] = useState(0)
+  const [tool, setTool] = useState<MosaicTool>('mosaic')
   const [cell, setCell] = useStoredSetting('mosaic_pixel', 10, CELL_SETTING)
-  // 인페인트 마스크와 동일한 기본 붓 크기 — 화면에 보이는 크기(표시 픽셀) 기준 반경
+  // 화면에 보이는 크기(표시 픽셀) 기준 반경
   const [brush, setBrush] = useStoredSetting('mosaic_brush', 28, BRUSH_SETTING)
-  const [hover, setHover] = useState<{ x: number; y: number } | null>(null) // 붓 윤곽 (표시 픽셀)
-  const drawing = useRef(false)
+  const activePointerId = useRef<number | null>(null)
   const last = useRef<{ x: number; y: number } | null>(null)
+  const strokeMutated = useRef(false)
+  const strokeSnapshot = useRef<ImageData | null>(null)
 
-  /** 붓 중심 사각 영역을 그리드에 스냅해 셀별로 원본 평균색 fillRect */
-  function mosaicAt(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number): void {
+  const syncHistoryCounts = useCallback((): void => {
+    setUndoCount(undoStack.current.length)
+    setRedoCount(redoStack.current.length)
+  }, [])
+
+  // 원본 해독이 끝나면 라이브·복원용 캔버스를 초기화한다
+  useEffect(() => {
+    if (!original || !canvasRef.current) return
+    const ctx = canvasRef.current.getContext('2d', { willReadFrequently: true })
+    if (!ctx) return
+    ctx.clearRect(0, 0, width, height)
+    ctx.putImageData(original, 0, 0)
+    const orig = document.createElement('canvas')
+    orig.width = width
+    orig.height = height
+    orig.getContext('2d')?.putImageData(original, 0, 0)
+    origCanvasRef.current = orig
+    doneCells.current.clear()
+    undoStack.current = []
+    redoStack.current = []
+    syncHistoryCounts()
+  }, [original, width, height, syncHistoryCounts])
+
+  const requestCancel = useCallback((): void => {
+    if (undoStack.current.length === 0) {
+      onCancel()
+      return
+    }
+    void askConfirm(t('ui.discardUnsavedChanges'), { danger: true }).then((ok) => {
+      if (ok) onCancel()
+    })
+  }, [onCancel, t])
+
+  // 마우스 뒤로가기(4번 버튼)도 미저장 확인을 거치도록 SidePage에 등록
+  useEffect(() => {
+    useSidePageStore.getState().setCloseHandler(requestCancel)
+    return () => useSidePageStore.getState().setCloseHandler(null)
+  }, [requestCancel])
+
+  const pushSnapshot = useCallback(
+    (snap: ImageData): void => {
+      undoStack.current.push(snap)
+      if (undoStack.current.length > MAX_HISTORY) undoStack.current.shift()
+      redoStack.current = []
+      syncHistoryCounts()
+    },
+    [syncHistoryCounts]
+  )
+
+  const undo = useCallback((): void => {
+    const canvas = canvasRef.current
+    const prev = undoStack.current.pop()
+    if (!canvas || !prev) return
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    if (!ctx) return
+    redoStack.current.push(ctx.getImageData(0, 0, width, height))
+    ctx.putImageData(prev, 0, 0)
+    doneCells.current.clear()
+    syncHistoryCounts()
+  }, [width, height, syncHistoryCounts])
+
+  const redo = useCallback((): void => {
+    const canvas = canvasRef.current
+    const next = redoStack.current.pop()
+    if (!canvas || !next) return
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    if (!ctx) return
+    undoStack.current.push(ctx.getImageData(0, 0, width, height))
+    ctx.putImageData(next, 0, 0)
+    doneCells.current.clear()
+    syncHistoryCounts()
+  }, [width, height, syncHistoryCounts])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.defaultPrevented) return
+      if (document.querySelector('[role="dialog"]')) return
+      const target = e.target as HTMLElement | null
+      if (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable)
+        return
+      const hasMod = e.metaKey || e.ctrlKey
+      if (hasMod && e.code === 'KeyZ') {
+        e.preventDefault()
+        if (e.shiftKey) redo()
+        else undo()
+      } else if (hasMod && !e.shiftKey && e.code === 'KeyY') {
+        e.preventDefault()
+        redo()
+      } else if (!hasMod && !e.altKey && e.code === 'KeyB') {
+        setTool('mosaic')
+      } else if (!hasMod && !e.altKey && e.code === 'KeyE') {
+        setTool('erase')
+      } else if (!hasMod && !e.altKey && e.key === '[') {
+        setBrush(Math.max(BRUSH_MIN, brush - 4))
+      } else if (!hasMod && !e.altKey && e.key === ']') {
+        setBrush(Math.min(BRUSH_MAX, brush + 4))
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [undo, redo, brush, setBrush])
+
+  /** 붓 중심 사각 영역을 그리드에 스냅해 알파 가중 원본 평균색 또는 원본 복원으로 덮어씀 */
+  function applyAt(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number): void {
     if (!original) return
     const { data } = original
     const x0 = Math.max(0, Math.floor((cx - r) / cell) * cell)
     const y0 = Math.max(0, Math.floor((cy - r) / cell) * cell)
+    const origCanvas = origCanvasRef.current
     for (let py = y0; py < Math.min(cy + r, height); py += cell) {
       for (let px = x0; px < Math.min(cx + r, width); px += cell) {
         const key = `${px},${py}`
+        const yEnd = Math.min(py + cell, height)
+        const xEnd = Math.min(px + cell, width)
+        const cw = xEnd - px
+        const ch = yEnd - py
+        if (tool === 'erase') {
+          if (!origCanvas) continue
+          doneCells.current.delete(key)
+          ctx.clearRect(px, py, cw, ch)
+          ctx.drawImage(origCanvas, px, py, cw, ch, px, py, cw, ch)
+          strokeMutated.current = true
+          continue
+        }
         if (doneCells.current.has(key)) continue
         doneCells.current.add(key)
-        // 셀 평균색 (NAIS2는 좌상단 1픽셀 샘플 — 평균으로 개선)
+        strokeMutated.current = true
+        // 알파 가중 평균색 — 투명 경계의 어두운 프린지를 방지한다
         let rs = 0
         let gs = 0
         let bs = 0
         let as = 0
         let n = 0
-        const yEnd = Math.min(py + cell, height)
-        const xEnd = Math.min(px + cell, width)
         for (let y = py; y < yEnd; y++) {
           for (let x = px; x < xEnd; x++) {
             const i = (y * width + x) * 4
-            rs += data[i]
-            gs += data[i + 1]
-            bs += data[i + 2]
-            as += data[i + 3]
+            const a = data[i + 3]
+            rs += data[i] * a
+            gs += data[i + 1] * a
+            bs += data[i + 2] * a
+            as += a
             n++
           }
         }
-        // 투명 영역은 덮어쓰기 위해 지우고 다시 채움 (fillRect는 알파 블렌딩이라)
-        ctx.clearRect(px, py, xEnd - px, yEnd - py)
-        ctx.fillStyle = `rgba(${(rs / n) | 0}, ${(gs / n) | 0}, ${(bs / n) | 0}, ${as / n / 255})`
-        ctx.fillRect(px, py, xEnd - px, yEnd - py)
+        ctx.clearRect(px, py, cw, ch)
+        if (as > 0) {
+          ctx.fillStyle = `rgba(${Math.round(rs / as)}, ${Math.round(gs / as)}, ${Math.round(bs / as)}, ${as / (n * 255)})`
+          ctx.fillRect(px, py, cw, ch)
+        }
       }
     }
   }
 
+  function updateHoverBox(x: number | null, y: number | null): void {
+    const box = hoverBoxRef.current
+    if (!box) return
+    if (x === null || y === null) {
+      box.style.display = 'none'
+      return
+    }
+    box.style.display = 'block'
+    box.style.width = `${brush * 2}px`
+    box.style.height = `${brush * 2}px`
+    box.style.transform = `translate3d(${x - brush}px, ${y - brush}px, 0)`
+  }
+
   function paint(e: React.PointerEvent<HTMLCanvasElement>): void {
     const rect = e.currentTarget.getBoundingClientRect()
-    setHover({ x: e.clientX - rect.left, y: e.clientY - rect.top })
+    updateHoverBox(e.clientX - rect.left, e.clientY - rect.top)
     const canvas = canvasRef.current
-    if (!canvas || !drawing.current || rect.width === 0) return
-    const ctx = canvas.getContext('2d')!
-    // 화면 좌표 → 원본 좌표. 붓 크기도 원본 해상도로 스케일 (화면에서 보이는 크기 유지)
+    if (!canvas || activePointerId.current !== e.pointerId || rect.width === 0) return
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    if (!ctx) return
     const scale = width / rect.width
     const x = (e.clientX - rect.left) * scale
     const y = (e.clientY - rect.top) * scale
     const r = brush * scale
-    // 빠르게 드래그해도 빈틈이 없게 이전 점부터 보간
     if (last.current) {
       const dx = x - last.current.x
       const dy = y - last.current.y
       const dist = Math.hypot(dx, dy)
       const step = Math.max(cell, r / 2)
       for (let d = step; d < dist; d += step) {
-        mosaicAt(ctx, last.current.x + (dx * d) / dist, last.current.y + (dy * d) / dist, r)
+        applyAt(ctx, last.current.x + (dx * d) / dist, last.current.y + (dy * d) / dist, r)
       }
     }
-    mosaicAt(ctx, x, y, r)
+    applyAt(ctx, x, y, r)
     last.current = { x, y }
   }
 
-  function endStroke(): void {
-    drawing.current = false
+  function endStroke(e: React.PointerEvent<HTMLCanvasElement>): void {
+    if (activePointerId.current !== e.pointerId) return
+    activePointerId.current = null
     last.current = null
+    if (strokeMutated.current && strokeSnapshot.current) {
+      pushSnapshot(strokeSnapshot.current)
+    }
+    strokeSnapshot.current = null
+    strokeMutated.current = false
   }
 
   function reset(): void {
-    canvasRef.current?.getContext('2d')!.clearRect(0, 0, width, height)
+    const canvas = canvasRef.current
+    if (!canvas || !original || undoStack.current.length === 0) return
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    if (!ctx) return
+    pushSnapshot(ctx.getImageData(0, 0, width, height))
+    ctx.clearRect(0, 0, width, height)
+    ctx.putImageData(original, 0, 0)
     doneCells.current.clear()
   }
 
-  /** 원본 + 모자이크 오버레이를 오프스크린에서 합성 → base64 PNG */
   function exportResult(): string | null {
     if (!original || !canvasRef.current) return null
-    const out = document.createElement('canvas')
-    out.width = width
-    out.height = height
-    const ctx = out.getContext('2d')!
-    ctx.putImageData(original, 0, 0)
-    ctx.drawImage(canvasRef.current, 0, 0)
-    return out.toDataURL('image/png').split(',')[1]
+    return canvasRef.current.toDataURL('image/png').split(',')[1]
   }
 
   return (
@@ -137,63 +288,101 @@ export function MosaicEditorPage({
       icon={Grid3x3}
       title={t('ui.mosaic')}
       description={t('ui.mosaicInstructions')}
-      onBack={onCancel}
+      onBack={requestCancel}
       stage={
         <ToolPageStage width={width} height={height}>
-          {/* 원본·원본 해상도 오버레이는 넘김이 끝난 뒤에 — 큰 이미지는 해독·할당만으로 넘김이 끊긴다 */}
-          {ready && (
-            <img
-              src={`data:image/png;base64,${imageBase64}`}
-              className="pointer-events-none absolute inset-0 h-full w-full select-none"
-              decoding="async"
-              draggable={false}
-              alt=""
-            />
+          {/* 해독 전에는 원본 <img>와 로딩 표시를 보여 깜빡임과 무반응 구간을 없앤다 */}
+          {ready && !original && (
+            <>
+              <img
+                src={`data:image/png;base64,${imageBase64}`}
+                className="pointer-events-none absolute inset-0 h-full w-full select-none"
+                decoding="async"
+                draggable={false}
+                alt=""
+              />
+              <div className="absolute inset-0 flex items-center justify-center bg-black/25 text-white backdrop-blur-[1px]">
+                {decodeFailed ? (
+                  <span className="rounded-md bg-paper/90 px-3 py-1.5 text-[12px] text-danger-ink">
+                    {t('ui.fileReadFailed')}
+                  </span>
+                ) : (
+                  <Loader2 size={24} className="animate-spin motion-reduce:animate-none" />
+                )}
+              </div>
+            </>
           )}
-          {/* 모자이크 셀만 얹는 오버레이 — 원본 해상도, CSS로만 맞춰 표시 */}
           <canvas
             ref={canvasRef}
+            aria-label={t('ui.mosaic')}
             width={ready ? width : 0}
             height={ready ? height : 0}
             className="absolute inset-0 h-full w-full cursor-crosshair"
             style={{ touchAction: 'none' }}
             onPointerDown={(e) => {
+              if (e.button !== 0 || !original || !canvasRef.current) return
+              const ctx = canvasRef.current.getContext('2d', { willReadFrequently: true })
+              if (!ctx) return
               e.currentTarget.setPointerCapture(e.pointerId)
-              drawing.current = true
+              activePointerId.current = e.pointerId
               last.current = null
+              strokeMutated.current = false
+              strokeSnapshot.current = ctx.getImageData(0, 0, width, height)
               paint(e)
             }}
             onPointerMove={paint}
             onPointerUp={endStroke}
-            onPointerLeave={() => {
-              endStroke()
-              setHover(null)
+            onPointerCancel={endStroke}
+            onLostPointerCapture={endStroke}
+            onPointerLeave={(e) => {
+              if (activePointerId.current !== e.pointerId) updateHoverBox(null, null)
             }}
           />
-          {hover && (
-            <div
-              className="pointer-events-none absolute rounded-sm border border-white/80 shadow-[0_0_0_1px_rgba(0,0,0,0.45)]"
-              style={{
-                left: hover.x - brush,
-                top: hover.y - brush,
-                width: brush * 2,
-                height: brush * 2
-              }}
-            />
-          )}
+          <div
+            ref={hoverBoxRef}
+            aria-hidden
+            className="pointer-events-none absolute left-0 top-0 hidden rounded-sm border border-white/80 shadow-[0_0_0_1px_rgba(0,0,0,0.45)]"
+          />
         </ToolPageStage>
       }
       footer={
         <ToolPageActions
-          disabled={!original}
+          disabled={!original || undoCount === 0}
           exportResult={exportResult}
           fileName={`mosaic_${width}x${height}.png`}
           downloadTitle={t('ui.mosaicSaveToFile')}
           onApply={onConfirm}
-          onCancel={onCancel}
+          onCancel={requestCancel}
         />
       }
     >
+      <div className="grid grid-cols-2 gap-1.5">
+        <Button
+          size="sm"
+          variant={tool === 'mosaic' ? 'default' : 'ghost'}
+          aria-pressed={tool === 'mosaic'}
+          className={cn(
+            'gap-1.5',
+            tool === 'mosaic' && 'border-accent/40 bg-accent-soft text-accent-ink'
+          )}
+          onClick={() => setTool('mosaic')}
+        >
+          <Brush size={13} /> {t('ui.mosaic')}
+        </Button>
+        <Button
+          size="sm"
+          variant={tool === 'erase' ? 'default' : 'ghost'}
+          aria-pressed={tool === 'erase'}
+          className={cn(
+            'gap-1.5',
+            tool === 'erase' && 'border-accent/40 bg-accent-soft text-accent-ink'
+          )}
+          onClick={() => setTool('erase')}
+        >
+          <Eraser size={13} /> {t('ui.erase')}
+        </Button>
+      </div>
+
       <ToolPageSection icon={Grid3x3} label={t('ui.mosaicCellSize')} value={`${cell}px`}>
         <ToolPageSliderRow>
           <Slider
@@ -223,9 +412,39 @@ export function MosaicEditorPage({
         </ToolPageSliderRow>
       </ToolPageSection>
 
-      <Button variant="ghost" className="justify-start gap-2 px-2.5" onClick={reset}>
-        <RotateCcw size={13} /> {t('ui.reset')}
-      </Button>
+      <div className="flex items-center gap-1.5">
+        <Button
+          size="sm"
+          variant="ghost"
+          className="flex-1 gap-1.5"
+          disabled={undoCount === 0}
+          aria-label={t('ui.maskUndoShortcut')}
+          title={t('ui.maskUndoShortcut')}
+          onClick={undo}
+        >
+          <Undo2 size={13} />
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="flex-1 gap-1.5"
+          disabled={redoCount === 0}
+          aria-label={t('ui.maskRedoShortcut')}
+          title={t('ui.maskRedoShortcut')}
+          onClick={redo}
+        >
+          <Redo2 size={13} />
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="flex-1 gap-1.5"
+          disabled={undoCount === 0}
+          onClick={reset}
+        >
+          <RotateCcw size={13} /> {t('ui.reset')}
+        </Button>
+      </div>
     </ToolPage>
   )
 }

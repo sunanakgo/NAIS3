@@ -50,35 +50,54 @@ export const useDirectorStore = create<DirectorState>((set, get) => ({
     const cur = get().current()
     if (!cur || get().loading) return
     set({ loading: true, error: null })
-
-    const res = await window.nais.invoke('director:run', {
-      method,
-      imageBase64: cur,
-      prompt: opts?.prompt,
-      defry: opts?.defry
-    })
-    if ('error' in res) {
+    const stack = get().stack
+    try {
+      const res = await window.nais.invoke('director:run', {
+        method,
+        imageBase64: cur,
+        prompt: opts?.prompt,
+        defry: opts?.defry
+      })
+      if ('error' in res) {
+        set({ loading: false, error: null })
+        toast(res.error, 'error')
+        return
+      }
+      // 요청 도중 다른 이미지를 열거나 비웠으면 이전 결과를 새 스택에 덧붙이지 않는다
+      set(
+        get().stack === stack
+          ? { loading: false, stack: [...stack, res.base64] }
+          : { loading: false }
+      )
+      void useGenerationStore.getState().refreshHistory()
+    } catch (e) {
       set({ loading: false, error: null })
-      toast(res.error, 'error')
-      return
+      toast(e instanceof Error ? e.message : String(e), 'error')
     }
-    // 결과를 스택에 push → 자동으로 다음 입력이 됨 (이어서 처리)
-    set({ loading: false, stack: [...get().stack, res.base64] })
-    void useGenerationStore.getState().refreshHistory()
   },
 
   upscale: async () => {
     const cur = get().current()
     if (!cur || get().loading) return
     set({ loading: true, error: null })
-    const res = await window.nais.invoke('images:upscale', { imageBase64: cur })
-    if ('error' in res) {
+    const stack = get().stack
+    try {
+      const res = await window.nais.invoke('images:upscale', { imageBase64: cur })
+      if ('error' in res) {
+        set({ loading: false, error: null })
+        toast(res.error, 'error')
+        return
+      }
+      set(
+        get().stack === stack
+          ? { loading: false, stack: [...stack, res.base64] }
+          : { loading: false }
+      )
+      void useGenerationStore.getState().refreshHistory()
+    } catch (e) {
       set({ loading: false, error: null })
-      toast(res.error, 'error')
-      return
+      toast(e instanceof Error ? e.message : String(e), 'error')
     }
-    set({ loading: false, stack: [...get().stack, res.base64] })
-    void useGenerationStore.getState().refreshHistory()
   },
 
   removeBackgroundFree: async () => {
@@ -114,12 +133,16 @@ export const useDirectorStore = create<DirectorState>((set, get) => ({
   applyLocal: async (base64, kind) => {
     // 로컬 연산이라 loading 없이 즉시 push — undo/결과 뱃지는 스택 기반이라 그대로 동작
     set({ stack: [...get().stack, base64], error: null })
-    const res = await window.nais.invoke('images:saveLocal', { base64, kind })
-    if ('error' in res) {
-      toast(res.error, 'error')
-      return
+    try {
+      const res = await window.nais.invoke('images:saveLocal', { base64, kind })
+      if ('error' in res) {
+        toast(res.error, 'error')
+        return
+      }
+      void useGenerationStore.getState().refreshHistory()
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), 'error')
     }
-    void useGenerationStore.getState().refreshHistory()
   },
 
   undo: () => {

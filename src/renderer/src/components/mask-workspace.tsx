@@ -24,6 +24,7 @@ import {
 import { createBrushOutlineStamp, type BrushShape, type Point } from '../lib/mask-geometry'
 import { cn } from '../lib/utils'
 import { useT } from '../lib/i18n'
+import { askConfirm, useDialogStore } from '../stores/dialog-store'
 import { Button } from './ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover'
 import { Slider } from './ui/slider'
@@ -82,14 +83,19 @@ export function MaskWorkspace({
     viewportRef,
     frameStyle,
     zoomLabel,
+    canZoomIn,
+    canZoomOut,
     zoomIn,
     zoomOut,
     resetView,
     beginPan,
     movePan,
     endPan,
-    panning
+    panning,
+    spaceHeld
   } = useImageViewport(width, height, 24)
+  const touchedKeys = useRef(new Set<string>())
+  const maxBrush = Math.max(2, Math.min(512, Math.max(width, height)))
   const dataCanvas = useRef<HTMLCanvasElement | null>(null)
   const maskCanvasRef = useRef<HTMLCanvasElement>(null)
   const cursorCanvasRef = useRef<HTMLCanvasElement>(null)
@@ -220,6 +226,7 @@ export function MaskWorkspace({
   )
 
   useEffect(() => {
+    let alive = true
     void Promise.all([
       window.nais.invoke('settings:get', { key: 'inpaint_brush' }),
       window.nais.invoke('settings:get', { key: 'inpaint_brush_shape' }),
@@ -227,33 +234,98 @@ export function MaskWorkspace({
       window.nais.invoke('settings:get', { key: 'inpaint_mask_opacity' }),
       window.nais.invoke('settings:get', { key: 'inpaint_mask_pattern' }),
       window.nais.invoke('settings:get', { key: 'inpaint_mask_border' })
-    ]).then(([size, shape, color, opacity, pattern, border]) => {
-      if (size.value) setBrushSize(clamp(Number(size.value), 2, 512))
-      if (shape.value === 'round' || shape.value === 'square') setBrushShape(shape.value)
-      if (color.value && MASK_COLORS.includes(color.value)) setMaskColor(color.value)
-      if (opacity.value) setMaskOpacity(clamp(Number(opacity.value), 10, 100))
-      if (pattern.value && MASK_PATTERNS.includes(pattern.value as MaskPattern))
-        setMaskPattern(pattern.value as MaskPattern)
-      if (border.value) setMaskBorder(border.value === 'true')
+    ])
+      .then(([size, shape, color, opacity, pattern, border]) => {
+        if (!alive) return
+        const touched = touchedKeys.current
+        const parsedSize = size.value ? Number(size.value) : Number.NaN
+        if (!touched.has('inpaint_brush') && Number.isFinite(parsedSize)) {
+          setBrushSize(clamp(parsedSize, 2, maxBrush))
+        }
+        if (
+          !touched.has('inpaint_brush_shape') &&
+          (shape.value === 'round' || shape.value === 'square')
+        )
+          setBrushShape(shape.value)
+        if (
+          !touched.has('inpaint_mask_color') &&
+          color.value &&
+          MASK_COLORS.includes(color.value)
+        )
+          setMaskColor(color.value)
+        const parsedOpacity = opacity.value ? Number(opacity.value) : Number.NaN
+        if (!touched.has('inpaint_mask_opacity') && Number.isFinite(parsedOpacity)) {
+          setMaskOpacity(clamp(parsedOpacity, 10, 100))
+        }
+        if (
+          !touched.has('inpaint_mask_pattern') &&
+          pattern.value &&
+          MASK_PATTERNS.includes(pattern.value as MaskPattern)
+        )
+          setMaskPattern(pattern.value as MaskPattern)
+        if (!touched.has('inpaint_mask_border') && border.value)
+          setMaskBorder(border.value === 'true')
+      })
+      .catch(() => {
+        /* 저장된 설정 조회 실패 시 기본값 유지 */
+      })
+    return () => {
+      alive = false
+    }
+  }, [maxBrush])
+
+  const requestCancel = (): void => {
+    if (historyIndex.current === 0) {
+      onCancel()
+      return
+    }
+    void askConfirm(t('ui.discardUnsavedChanges'), { danger: true }).then((ok) => {
+      if (ok) onCancel()
     })
-  }, [])
+  }
 
   const onKeyDownRef = useRef<(event: KeyboardEvent) => void>(() => {})
   useEffect(() => {
     onKeyDownRef.current = (event: KeyboardEvent): void => {
       if (event.defaultPrevented) return
-      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)
+      const dlg = useDialogStore.getState()
+      if (dlg.confirm || dlg.textPrompt) return
+      const target = event.target as HTMLElement | null
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        target?.isContentEditable
+      )
         return
-      if ((event.metaKey || event.ctrlKey) && event.code === 'KeyZ') {
+      const hasMod = event.metaKey || event.ctrlKey
+      if (hasMod && event.code === 'KeyZ') {
         event.preventDefault()
         if (event.shiftKey) redo()
         else undo()
-      } else if (event.code === 'KeyB') setTool('brush')
-      else if (event.code === 'KeyE') setTool('erase')
-      else if (event.code === 'KeyR') setTool('rectangle')
-      else if (event.key === '[') setAndPersistBrush(Math.max(2, brushSize - 2))
-      else if (event.key === ']') setAndPersistBrush(Math.min(512, brushSize + 2))
-      else if (event.key === 'Escape') onCancel()
+      } else if (hasMod && !event.shiftKey && event.code === 'KeyY') {
+        event.preventDefault()
+        redo()
+      } else if (!hasMod && !event.altKey && event.code === 'KeyB') setTool('brush')
+      else if (!hasMod && !event.altKey && event.code === 'KeyE') setTool('erase')
+      else if (!hasMod && !event.altKey && event.code === 'KeyR') setTool('rectangle')
+      else if (!hasMod && !event.altKey && event.key === '[') {
+        const step = brushSize >= 64 ? 8 : brushSize >= 24 ? 4 : 2
+        setAndPersistBrush(Math.max(2, brushSize - step))
+      } else if (!hasMod && !event.altKey && event.key === ']') {
+        const step = brushSize >= 64 ? 8 : brushSize >= 24 ? 4 : 2
+        setAndPersistBrush(Math.min(maxBrush, brushSize + step))
+      } else if (event.key === 'Escape') {
+        event.preventDefault()
+        if (activeRectangle.current) {
+          activeRectangle.current = null
+          drawingPointer.current = null
+          cancelPendingCursor()
+          cursorCanvasRef.current?.getContext('2d')?.clearRect(0, 0, width, height)
+          return
+        }
+        requestCancel()
+      }
     }
   })
 
@@ -264,6 +336,7 @@ export function MaskWorkspace({
   }, [])
 
   function persist(key: string, value: string | number | boolean): void {
+    touchedKeys.current.add(key)
     void window.nais.invoke('settings:set', { key, value: String(value) })
   }
   function setAndPersistBrush(value: number): void {
@@ -319,15 +392,15 @@ export function MaskWorkspace({
       if (!rectangle) return
       const x = Math.min(rectangle.start.x, rectangle.end.x)
       const y = Math.min(rectangle.start.y, rectangle.end.y)
-      ctx.strokeStyle = '#ffffff'
+      const rw = Math.abs(rectangle.end.x - rectangle.start.x)
+      const rh = Math.abs(rectangle.end.y - rectangle.start.y)
       ctx.lineWidth = 1
+      ctx.setLineDash([])
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.65)'
+      ctx.strokeRect(x + 0.5, y + 0.5, rw, rh)
+      ctx.strokeStyle = '#ffffff'
       ctx.setLineDash([3, 2])
-      ctx.strokeRect(
-        x + 0.5,
-        y + 0.5,
-        Math.abs(rectangle.end.x - rectangle.start.x),
-        Math.abs(rectangle.end.y - rectangle.start.y)
-      )
+      ctx.strokeRect(x + 0.5, y + 0.5, rw, rh)
       ctx.setLineDash([])
       return
     }
@@ -411,6 +484,8 @@ export function MaskWorkspace({
     if (activeRectangle.current) {
       const rectangle = activeRectangle.current
       activeRectangle.current = null
+      cancelPendingCursor()
+      cursorCanvasRef.current?.getContext('2d')?.clearRect(0, 0, width, height)
       pushAction({ type: 'rectangle', start: rectangle.start, end: rectangle.end })
     } else if (activeStroke.current) {
       const action = activeStroke.current
@@ -471,15 +546,18 @@ export function MaskWorkspace({
               'absolute inset-0 h-full w-full touch-none',
               panning
                 ? 'cursor-grabbing'
-                : tool === 'rectangle'
-                  ? 'cursor-crosshair'
-                  : 'cursor-none'
+                : spaceHeld
+                  ? 'cursor-grab'
+                  : tool === 'rectangle'
+                    ? 'cursor-crosshair'
+                    : 'cursor-none'
             )}
             style={{ imageRendering: 'pixelated' }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerEnd}
             onPointerCancel={onPointerEnd}
+            onLostPointerCapture={onPointerEnd}
             onPointerLeave={(event) => {
               if (drawingPointer.current !== event.pointerId) {
                 cancelPendingCursor()
@@ -491,6 +569,8 @@ export function MaskWorkspace({
         <ZoomControls
           className="absolute right-3 top-3 z-20"
           label={zoomLabel}
+          canZoomOut={canZoomOut}
+          canZoomIn={canZoomIn}
           onZoomOut={zoomOut}
           onReset={resetView}
           onZoomIn={zoomIn}
@@ -547,13 +627,16 @@ export function MaskWorkspace({
         >
           <Square size={15} />
         </ToolButton>
-        <span className="ml-1 shrink-0 font-mono text-[11px] text-muted">{brushSize}px</span>
+        <span className="ml-1 min-w-[3.25rem] shrink-0 text-right font-mono text-[11px] tabular-nums text-muted">
+          {brushSize}px
+        </span>
         <Slider
           className="w-28 shrink-0"
+          aria-label={t('ui.maskBrushShortcut')}
           min={2}
-          max={Math.min(512, Math.max(width, height))}
+          max={maxBrush}
           step={2}
-          value={[brushSize]}
+          value={[Math.min(brushSize, maxBrush)]}
           onValueChange={([value]) => setAndPersistBrush(value)}
         />
         <div className="mx-1 h-6 w-px shrink-0 bg-line" />
@@ -607,7 +690,7 @@ export function MaskWorkspace({
           <Redo2 size={17} />
         </ToolButton>
         <div className="mx-1 h-6 w-px shrink-0 bg-line" />
-        <Button size="sm" variant="ghost" className="shrink-0 gap-1" onClick={onCancel}>
+        <Button size="sm" variant="ghost" className="shrink-0 gap-1" onClick={requestCancel}>
           <X size={14} /> {t('ui.cancel')}
         </Button>
         <Button
@@ -734,7 +817,9 @@ function ToolButton({
     <Button
       size="icon"
       variant={active ? 'default' : 'ghost'}
-      className="shrink-0"
+      aria-label={title}
+      aria-pressed={active}
+      className={cn('shrink-0', active && 'border-accent/40 bg-accent-soft text-accent-ink')}
       title={title}
       disabled={disabled}
       onClick={onClick}

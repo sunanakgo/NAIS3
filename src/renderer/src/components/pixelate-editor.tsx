@@ -246,7 +246,7 @@ export function PixelateEditorPage({
               <span
                 aria-hidden
                 // 띠는 테두리 아래까지 칠한다 — 기본(padding-box)이면 테두리 칸에 띠 반대쪽 끝이 되풀이돼 비친다
-                className="h-3 w-full rounded-sm border border-black/10 bg-origin-border"
+                className="h-3 w-full rounded-sm border border-line bg-origin-border"
                 style={{ backgroundImage: toneSwatch(choice, toneColor) }}
               />
               <span className="w-full truncate">{t(TONE_LABEL[choice])}</span>

@@ -16,6 +16,7 @@ import { PromptEditor } from './prompt-editor'
 import { ReserveCount } from './reserve-count'
 import { Button } from './ui/button'
 import { useT } from '../lib/i18n'
+import { hasOpenModal } from '../lib/modal-guard'
 
 export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
   const t = useT()
@@ -51,8 +52,34 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
   )
   const streaming = generatingSceneId === scene.id
   const sentinelRef = useRef<HTMLDivElement>(null)
-  const [cols, setCols] = useState(3)
-  const [lightboxIdx, setLightboxIdx] = useState(-1)
+  const [cols, setColsState] = useState(() => {
+    const saved = Number(localStorage.getItem('scene_detail_columns'))
+    return saved >= 2 && saved <= 5 ? saved : 3
+  })
+  const setCols = (n: number): void => {
+    setColsState(n)
+    localStorage.setItem('scene_detail_columns', String(n))
+  }
+  // 인덱스가 아닌 경로로 추적해 실시간 생성 재로드 시 보고 있던 이미지가 밀리지 않게 한다
+  const [lightboxPath, setLightboxPath] = useState<string | null>(null)
+  const lightboxIdx = lightboxPath ? images.findIndex((i) => i.filePath === lightboxPath) : -1
+  // 보던 이미지가 목록에서 빠지면(삭제·새로고침) 닫힌 상태로 정리 — 나중에 다시 로드돼도 저절로 열리지 않게
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (lightboxPath && lightboxIdx < 0 && !imagesLoading) setLightboxPath(null)
+  }, [lightboxPath, lightboxIdx, imagesLoading])
+  useEffect(() => setLightboxPath(null), [scene.id])
+
+  const confirmDeleteImage = async (id: number): Promise<void> => {
+    if (
+      await askConfirm(t('ui.deleteImages'), {
+        confirmLabel: t('ui.delete'),
+        danger: true
+      })
+    ) {
+      await deleteImage(id)
+    }
+  }
 
   // F1 튐 방지: 스트리밍 마지막 프레임을 붙들었다가 완성본이 로드되면 교체.
   // 스트리밍 시작 시점의 최상단 이미지 id를 기록 → 그와 다른 새 이미지가 로드되면 프레임 해제.
@@ -117,11 +144,21 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
     }
   }, [basePrompt, baseNegative, scene.prompt, scene.negativePrompt, charItems, model])
 
-  // ESC로 씬 목록으로 (라이트박스가 열려 있으면 라이트박스만 닫힘)
+  // ESC로 씬 목록으로 (입력칸 포커스 중엔 먼저 blur, 라이트박스·모달이 열려 있으면 양보)
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape' || e.defaultPrevented) return
       if (lightboxIdx >= 0) return
+      if (hasOpenModal() || document.querySelector('[role="menu"][data-state="open"]')) return
+      const target = e.target as HTMLElement | null
+      if (
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.isContentEditable
+      ) {
+        target.blur()
+        return
+      }
       select(null)
     }
     window.addEventListener('keydown', onKey)
@@ -152,6 +189,7 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
           <ArrowLeft size={15} /> {t('ui.sceneList')}
         </Button>
         <input
+          aria-label={t('ui.sceneName')}
           className="min-w-0 flex-1 truncate rounded-md bg-transparent px-2 py-1 text-[15px] font-medium outline-none focus:bg-surface-2"
           value={scene.name}
           onChange={(e) => void update(scene.id, { name: e.target.value })}
@@ -254,9 +292,11 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
           <div className="flex-1" />
           {/* 즐겨찾기만 보기 (N4) */}
           <button
+            type="button"
+            aria-pressed={favoritesOnly}
             onClick={() => setFavoritesOnly(!favoritesOnly)}
             className={cn(
-              'flex h-6 items-center gap-1 rounded-md px-2 text-[11.5px] font-medium transition-colors',
+              'flex h-6 items-center gap-1 rounded-md px-2 text-[11.5px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/40',
               favoritesOnly ? 'bg-favorite/90 text-black' : 'bg-surface-2 text-muted hover:text-ink'
             )}
             title={t('ui.showFavoritesOnly')}
@@ -285,13 +325,15 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
           >
             <Trash2 size={12} /> {t('ui.declutter')}
           </button>
-          <div className="flex items-center gap-0.5 rounded-md bg-surface-2 p-0.5">
+          <div role="group" className="flex items-center gap-0.5 rounded-md bg-surface-2 p-0.5">
             {[2, 3, 4, 5].map((n) => (
               <button
                 key={n}
+                type="button"
+                aria-pressed={cols === n}
                 onClick={() => setCols(n)}
                 className={cn(
-                  'grid h-5 w-5 place-items-center rounded text-[11px] font-medium',
+                  'grid h-5 w-5 place-items-center rounded text-[11px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
                   cols === n ? 'bg-paper text-ink' : 'text-muted hover:text-ink'
                 )}
               >
@@ -336,11 +378,11 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
               </div>
             )}
             {/* 프레임을 붙들고 있는 동안엔 완성본(최상단)을 중복 표시하지 않는다 */}
-            {(newTop ? images.slice(1) : images).map((img, i) => (
+            {(newTop ? images.slice(1) : images).map((img) => (
               <ImageContextMenu
                 key={img.id}
                 filePath={img.filePath}
-                onDelete={() => void deleteImage(img.id)}
+                onDelete={() => void confirmDeleteImage(img.id)}
               >
                 <div
                   className="group relative overflow-hidden rounded-md bg-surface-2"
@@ -356,12 +398,15 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
                       e.dataTransfer.setData('nais/file-path', img.filePath)
                       e.dataTransfer.effectAllowed = 'copy'
                     }}
-                    onClick={() => setLightboxIdx(newTop ? i + 1 : i)}
+                    onClick={() => setLightboxPath(img.filePath)}
                     alt=""
                   />
                   <button
+                    type="button"
+                    aria-label={t('ui.favorites')}
+                    aria-pressed={img.favorite}
                     className={cn(
-                      'absolute left-1 top-1 grid size-6 place-items-center rounded-full backdrop-blur transition',
+                      'absolute left-1 top-1 grid size-6 place-items-center rounded-full outline-none backdrop-blur transition focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/60',
                       img.favorite
                         ? 'bg-favorite/90 text-black'
                         : 'bg-black/40 text-white opacity-0 group-hover:opacity-100'
@@ -372,8 +417,10 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
                     <Star size={13} fill={img.favorite ? 'currentColor' : 'none'} />
                   </button>
                   <button
-                    className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/40 text-white opacity-0 backdrop-blur transition hover:bg-danger hover:text-on-danger group-hover:opacity-100"
-                    onClick={() => void deleteImage(img.id)}
+                    type="button"
+                    aria-label={t('ui.delete')}
+                    className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/40 text-white opacity-0 outline-none backdrop-blur transition hover:bg-danger hover:text-on-danger focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/60 group-hover:opacity-100"
+                    onClick={() => void confirmDeleteImage(img.id)}
                     title={t('ui.delete')}
                   >
                     <Trash2 size={13} />
@@ -393,8 +440,8 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
         <Lightbox
           filePaths={images.map((i) => i.filePath)}
           index={lightboxIdx}
-          onIndex={setLightboxIdx}
-          onClose={() => setLightboxIdx(-1)}
+          onIndex={(next) => setLightboxPath(images[next]?.filePath ?? null)}
+          onClose={() => setLightboxPath(null)}
         />
       )}
     </div>

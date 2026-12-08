@@ -13,11 +13,12 @@ import {
 import type { CharacterCard, CharRefItem, SceneCast, VibeItem } from '@shared/types'
 import { cn } from '../lib/utils'
 import { useCharactersStore } from '../stores/characters-store'
+import { askConfirm } from '../stores/dialog-store'
 import { useCharRefsStore, useVibesStore } from '../stores/refs-store'
 import { nextCastColor, useScenesStore } from '../stores/scenes-store'
 import { SortableList, SortableRow } from './sortable-list'
 import { Button } from './ui/button'
-import { Dialog, DialogContent, DialogTitle } from './ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog'
 import { Input } from './ui/input'
 import { useT } from '../lib/i18n'
 
@@ -61,7 +62,27 @@ export function SceneCastDialog({ onClose }: { onClose: () => void }): React.JSX
     setVibeIds([])
   }
 
-  const startEdit = (cast: SceneCast): void => {
+  const sameIds = (a: number[], b: number[]): boolean =>
+    a.length === b.length && a.every((v, i) => v === b[i])
+  const isDirty = editing
+    ? name !== editing.name ||
+      !sameIds(characterIds, editing.characterIds) ||
+      !sameIds(charRefIds, editing.charRefIds) ||
+      !sameIds(vibeIds, editing.vibeIds)
+    : name.trim().length > 0 || hasSelection
+
+  const confirmDiscard = async (): Promise<boolean> => {
+    if (!isDirty) return true
+    return askConfirm(t('ui.discardUnsavedChanges'), { danger: true })
+  }
+
+  const requestClose = async (): Promise<void> => {
+    if (await confirmDiscard()) onClose()
+  }
+
+  const startEdit = async (cast: SceneCast): Promise<void> => {
+    if (cast.id === editingId) return
+    if (!(await confirmDiscard())) return
     setEditingId(cast.id)
     setName(cast.name)
     setCharacterIds(cast.characterIds)
@@ -70,8 +91,9 @@ export function SceneCastDialog({ onClose }: { onClose: () => void }): React.JSX
   }
 
   const submit = (): void => {
+    const fallbackName = editing?.name || t('ui.castValue', casts.length + 1)
     const data = {
-      name: name.trim() || t('ui.castValue', casts.length + 1),
+      name: name.trim() || fallbackName,
       characterIds,
       charRefIds,
       vibeIds
@@ -82,13 +104,13 @@ export function SceneCastDialog({ onClose }: { onClose: () => void }): React.JSX
   }
 
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
+    <Dialog open onOpenChange={(o) => !o && void requestClose()}>
       <DialogContent className="flex h-[86vh] max-w-4xl flex-col p-0">
-        <div className="shrink-0 border-b border-line px-5 py-3.5">
+        <div className="shrink-0 border-b border-line py-3.5 pl-5 pr-12">
           <DialogTitle className="text-[15px]">{t('ui.manageCasts.5271e10')}</DialogTitle>
-          <p className="mt-1 text-[12px] text-muted">
+          <DialogDescription className="mt-1 text-[12px] text-muted">
             {t('ui.aCastIsTheCharacterReferenceSetupAttachedToQueuesSelectBelowToAdabc5220')}
-          </p>
+          </DialogDescription>
         </div>
 
         {/* ── 빌더: 선택 → 출연 추가 ── */}
@@ -101,9 +123,20 @@ export function SceneCastDialog({ onClose }: { onClose: () => void }): React.JSX
             />
             <Input
               className="h-8 max-w-xs"
+              aria-label={t('ui.name')}
               value={name}
-              placeholder={t('ui.castNameEGMikuLeaveEmptyForCastValue', casts.length + 1)}
+              placeholder={
+                editing?.name || t('ui.castNameEGMikuLeaveEmptyForCastValue', casts.length + 1)
+              }
               onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => {
+                if (
+                  e.key === 'Enter' &&
+                  !e.nativeEvent.isComposing &&
+                  (hasSelection || name.trim())
+                )
+                  submit()
+              }}
             />
             <div className="flex-1" />
             {editingId && (
@@ -234,10 +267,21 @@ export function SceneCastDialog({ onClose }: { onClose: () => void }): React.JSX
                     cast={cast}
                     editing={cast.id === editingId}
                     characters={characters}
-                    onEdit={() => startEdit(cast)}
-                    onRemove={() => {
-                      if (cast.id === editingId) resetBuilder()
-                      removeCast(cast.id)
+                    onEdit={() => void startEdit(cast)}
+                    onRemove={async () => {
+                      if (
+                        await askConfirm(t('ui.deleteCast'), {
+                          message: t(
+                            'ui.deletesTheValueCastItsRemainingQueuedImagesWillBeExcludedFromRuns',
+                            cast.name || t('ui.unnamed')
+                          ),
+                          confirmLabel: t('ui.delete'),
+                          danger: true
+                        })
+                      ) {
+                        if (cast.id === editingId) resetBuilder()
+                        removeCast(cast.id)
+                      }
                     }}
                   />
                 </SortableRow>
@@ -289,7 +333,12 @@ function CastRow({
         {cast.name || t('ui.unnamed')}
       </span>
       <span className="min-w-0 flex-1 truncate text-[11.5px] text-muted">
-        {charNames && <span title={charNames}>👤 {charNames}</span>}
+        {charNames && (
+          <span title={charNames} className="inline-flex items-center gap-1">
+            <UserRound size={11} className="shrink-0" aria-hidden />
+            {charNames}
+          </span>
+        )}
         {cast.charRefIds.length > 0 && (
           <span className="ml-2">{t('ui.refsValue', cast.charRefIds.length)}</span>
         )}
@@ -304,6 +353,7 @@ function CastRow({
         size="sm"
         variant="ghost"
         className="h-7 w-7 shrink-0 p-0 text-muted hover:text-ink"
+        aria-label={t('ui.editLoadIntoTheBuilderAbove')}
         title={t('ui.editLoadIntoTheBuilderAbove')}
         onClick={onEdit}
       >
@@ -313,6 +363,7 @@ function CastRow({
         size="sm"
         variant="ghost"
         className="h-7 w-7 shrink-0 p-0 text-danger-ink hover:text-danger-ink"
+        aria-label={t('ui.deleteCast')}
         title={t('ui.deleteCastItsQueuesAreAlsoExcludedFromRuns')}
         onClick={onRemove}
       >
@@ -335,15 +386,17 @@ function CharacterChecklist({
   onToggle: (id: number) => void
 }): React.JSX.Element {
   const t = useT()
-  const groups: { name: string; color: string | null; items: CharacterCard[] }[] = [
+  const groups: { key: string; name: string; color: string | null; items: CharacterCard[] }[] = [
     ...folders
       .map((f) => ({
+        key: `f-${f.id}`,
         name: f.name,
         color: f.color,
         items: characters.filter((c) => c.folderId === f.id)
       }))
       .filter((g) => g.items.length > 0),
     {
+      key: 'uncategorized',
       name: t('ui.uncategorized'),
       color: null,
       items: characters.filter(
@@ -355,7 +408,7 @@ function CharacterChecklist({
   return (
     <>
       {groups.map((g) => (
-        <div key={g.name}>
+        <div key={g.key}>
           {groups.length > 1 && (
             <p className="px-1 pb-0.5 pt-1.5 text-[10.5px] font-medium text-faint">
               {g.name} <span className="opacity-70">({g.items.length})</span>
@@ -366,6 +419,8 @@ function CharacterChecklist({
             return (
               <button
                 key={c.id}
+                type="button"
+                aria-pressed={checked}
                 onClick={() => onToggle(c.id)}
                 className={cn(
                   'flex w-full items-start gap-2 rounded px-1.5 py-1 text-left transition-colors',
@@ -455,7 +510,7 @@ function ThumbGrid({
                     checked ? 'border-accent bg-accent text-on-accent' : 'border-white/70'
                   )}
                 >
-                  {checked && <span className="text-[9px] leading-none text-white">✓</span>}
+                  {checked && <span className="text-[9px] leading-none">✓</span>}
                 </span>
               </button>
             )

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useLanguageStore, useT } from '../lib/i18n'
+import { hasOpenModal } from '../lib/modal-guard'
 import { PAGE_NAV_ANIMATION_MS } from './page-nav'
 import { cn } from '../lib/utils'
 import { askText } from '../stores/dialog-store'
@@ -110,7 +111,7 @@ export function WebSearchMode({ active }: { active: boolean }): React.JSX.Elemen
     if (!active || isBrowser) return
     const onKey = (e: KeyboardEvent): void => {
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.code === 'KeyL') {
-        if (document.querySelector('[role="dialog"]')) return
+        if (hasOpenModal()) return
         e.preventDefault()
         inputRef.current?.focus()
         inputRef.current?.select()

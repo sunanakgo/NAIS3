@@ -178,4 +178,57 @@ describe('backup restore keeps generation history linked to scenes', () => {
     expect(sceneOf(imageB)).toBe(sceneB)
     expect(sceneSummary().map((scene) => scene.id)).toEqual([sceneB])
   })
+
+  it('restores the same scenes without rewriting any history row', () => {
+    const db = getDb()
+    db.exec(`
+      CREATE TEMP TABLE image_writes (n INTEGER NOT NULL);
+      CREATE TEMP TRIGGER count_image_writes AFTER UPDATE ON main.images
+      BEGIN INSERT INTO image_writes VALUES (1); END;
+    `)
+    const writes = (): number =>
+      db.prepare('SELECT COUNT(*) FROM image_writes').pluck().get() as number
+
+    restoreBackupDatabase(captureBackupDatabase().database)
+    expect(writes()).toBe(0)
+
+    // Replacing scene A unlinks its three images and touches nothing else.
+    const { database } = captureBackupDatabase()
+    const row = (database.tables.gen_scenes ?? []).find((scene) => scene.id === sceneA)
+    row!.created_at = '2001-01-01 00:00:00'
+    restoreBackupDatabase(database)
+    expect(writes()).toBe(imagesA.length)
+  })
+
+  it('overwrites a kept scene with the backup, using defaults for columns it lacks', () => {
+    const db = getDb()
+    const { database } = captureBackupDatabase()
+    db.prepare("UPDATE gen_scenes SET prompt = 'edited', reserve_count = 4 WHERE id = ?").run(
+      sceneA
+    )
+    const row = (database.tables.gen_scenes ?? []).find((scene) => scene.id === sceneA)
+    // A backup from before the column existed.
+    delete row!.reserve_count
+
+    restoreBackupDatabase(database)
+
+    expect(
+      db.prepare('SELECT prompt, reserve_count FROM gen_scenes WHERE id = ?').get(sceneA)
+    ).toEqual({ prompt: '', reserve_count: 0 })
+    for (const id of imagesA) expect(sceneOf(id)).toBe(sceneA)
+  })
+
+  it('rejects a backup with a duplicate scene and leaves scenes and links untouched', () => {
+    const before = sceneSummary()
+    const { database } = captureBackupDatabase()
+    const scenes = database.tables.gen_scenes ?? []
+    const row = scenes.find((scene) => scene.id === sceneA)
+    database.tables.gen_scenes = [...scenes, { ...row!, name: 'Duplicate' }]
+
+    expect(() => restoreBackupDatabase(database)).toThrow(/UNIQUE/)
+
+    for (const id of imagesA) expect(sceneOf(id)).toBe(sceneA)
+    expect(sceneOf(imageB)).toBe(sceneB)
+    expect(sceneSummary()).toEqual(before)
+  })
 })

@@ -84,6 +84,11 @@ export const EN = {
   'ui.legacyJsonExported': 'Legacy JSON export complete',
   'ui.exportNaisArchive': 'Export .nais',
   'ui.legacyJson': 'Legacy JSON',
+  'ui.backupImporting': 'Importing…',
+  'ui.backupImportReading': 'Reading backup file…',
+  'ui.backupImportExtracting': 'Restoring image files ({0}/{1})…',
+  'ui.backupImportSnapshotting': 'Saving a backup before importing…',
+  'ui.backupImportApplying': 'Applying data…',
 
   'ui.decreasePositionGridCount': 'Decrease number of {0}',
   'ui.increasePositionGridCount': 'Increase number of {0}',

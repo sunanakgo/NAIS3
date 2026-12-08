@@ -81,6 +81,11 @@ export const KO = {
   'ui.legacyJsonExported': '레거시 JSON 내보내기 완료',
   'ui.exportNaisArchive': '.nais 내보내기',
   'ui.legacyJson': '레거시 JSON',
+  'ui.backupImporting': '불러오는 중…',
+  'ui.backupImportReading': '백업 파일을 읽는 중…',
+  'ui.backupImportExtracting': '이미지 파일 복원 중 ({0}/{1})…',
+  'ui.backupImportSnapshotting': '가져오기 전 안전 백업 만드는 중…',
+  'ui.backupImportApplying': '데이터 적용 중…',
 
   'ui.decreasePositionGridCount': '{0} 개수 줄이기',
   'ui.increasePositionGridCount': '{0} 개수 늘리기',

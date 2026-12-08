@@ -81,6 +81,11 @@ export const ZH_CN = {
   'ui.legacyJsonExported': '旧版 JSON 导出完成',
   'ui.exportNaisArchive': '导出 .nais',
   'ui.legacyJson': '旧版 JSON',
+  'ui.backupImporting': '正在导入…',
+  'ui.backupImportReading': '正在读取备份文件…',
+  'ui.backupImportExtracting': '正在恢复图片文件（{0}/{1}）…',
+  'ui.backupImportSnapshotting': '正在保存导入前备份…',
+  'ui.backupImportApplying': '正在应用数据…',
 
   'ui.decreasePositionGridCount': '减少{0}数',
   'ui.increasePositionGridCount': '增加{0}数',

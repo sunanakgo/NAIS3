@@ -11,9 +11,14 @@ export interface Toast {
 /** 자동 사라짐을 멈추는 이유 — 마우스와 키보드 포커스는 따로 풀리므로 각각 기억한다 */
 export type ToastHold = 'hover' | 'focus'
 
+export interface ToastOptions {
+  /** 자동으로 사라지지 않고 사용자가 닫거나 dismiss할 때까지 남는다 */
+  sticky?: boolean
+}
+
 interface ToastState {
   toasts: Toast[]
-  push: (message: string, type?: ToastType) => void
+  push: (message: string, type?: ToastType, options?: ToastOptions) => number
   dismiss: (id: number) => void
   pause: (id: number, reason: ToastHold) => void
   resume: (id: number, reason: ToastHold) => void
@@ -46,15 +51,16 @@ export const useToastStore = create<ToastState>((set, get) => {
 
   return {
     toasts: [],
-    push: (message, type = 'info') => {
+    push: (message, type = 'info', options) => {
       const id = ++seq
       const prev = get().toasts
       const overflow = prev.length >= MAX_TOASTS ? prev.slice(0, prev.length - MAX_TOASTS + 1) : []
       for (const old of overflow) clearToastTimer(old.id)
       const kept = overflow.length > 0 ? prev.slice(overflow.length) : prev
       set({ toasts: [...kept, { id, message, type }] })
-      // 자동 사라짐 (에러는 조금 더 오래)
-      schedule(id, type === 'error' ? 5000 : 3000)
+      // 자동 사라짐 (에러는 조금 더 오래). sticky는 타이머가 없어 hover/focus 멈춤도 해당 없음
+      if (!options?.sticky) schedule(id, type === 'error' ? 5000 : 3000)
+      return id
     },
     dismiss: (id) => {
       clearToastTimer(id)
@@ -81,6 +87,6 @@ export const useToastStore = create<ToastState>((set, get) => {
 })
 
 /** 어디서든 호출 가능한 단축 헬퍼 */
-export function toast(message: string, type?: ToastType): void {
-  useToastStore.getState().push(message, type)
+export function toast(message: string, type?: ToastType, options?: ToastOptions): number {
+  return useToastStore.getState().push(message, type, options)
 }

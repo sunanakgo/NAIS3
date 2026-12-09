@@ -901,6 +901,10 @@ export const KO = {
   'ui.downloadFailedValue': '다운로드 실패 {0}',
   'ui.automaticInstallFailedOpeningTheReleasePageValue':
     '자동 설치 실패 — 릴리즈 페이지를 엽니다 ({0})',
+  'ui.updateNetworkDisconnectedTryAgain':
+    '네트워크 연결이 끊겨 업데이트를 받지 못했습니다. 다시 시도해 주세요.',
+  'ui.updateInstallFailedDownloadFromTheReleasePageValue':
+    '자동 설치 실패 — 릴리즈 페이지에서 직접 받아 설치해 주세요 ({0})',
   'ui.exportData': '데이터 내보내기',
   'ui.importDataNais3Nais2Backup': '데이터 가져오기 (NAIS3 / NAIS2 백업)',
   'ui.nais3BackupRestoredValueItems': 'NAIS3 백업 복원 완료 ({0}개 항목)',

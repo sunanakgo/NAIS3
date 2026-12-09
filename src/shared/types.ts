@@ -1033,5 +1033,9 @@ export interface IpcEventMap {
     version?: string
     percent?: number
     message?: string
+    /** error: network = connection lost mid-download (retry), install = anything else */
+    reason?: 'network' | 'install'
+    /** error/install: the release page was opened in the background */
+    releasePageOpened?: boolean
   }
 }

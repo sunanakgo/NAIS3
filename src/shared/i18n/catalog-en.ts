@@ -922,6 +922,10 @@ export const EN = {
   'ui.downloadFailedValue': 'Download failed {0}',
   'ui.automaticInstallFailedOpeningTheReleasePageValue':
     'Automatic install failed — opening the release page ({0})',
+  'ui.updateNetworkDisconnectedTryAgain':
+    'The network connection was lost while downloading the update. Please try again.',
+  'ui.updateInstallFailedDownloadFromTheReleasePageValue':
+    'Automatic install failed — please download and install it from the release page ({0})',
   'ui.exportData': 'Export Data',
   'ui.importDataNais3Nais2Backup': 'Import Data (NAIS3 / NAIS2 backup)',
   'ui.nais3BackupRestoredValueItems': 'NAIS3 backup restored ({0} {0|item|items})',

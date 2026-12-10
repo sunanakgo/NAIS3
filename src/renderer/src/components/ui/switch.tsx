@@ -10,12 +10,12 @@ export function Switch({
   return (
     <SwitchPrimitive.Root
       className={cn(
-        'inline-flex h-[18px] w-[32px] shrink-0 items-center rounded-full border border-line bg-surface-2 outline-none transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink data-[state=checked]:border-accent data-[state=checked]:bg-accent',
+        'inline-flex h-[18px] w-[32px] shrink-0 items-center rounded-full border border-line bg-surface-2 outline-none transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-accent data-[state=checked]:bg-accent',
         className
       )}
       {...props}
     >
-      <SwitchPrimitive.Thumb className="block size-[14px] translate-x-[1.5px] rounded-full bg-paper shadow-sm transition-transform data-[state=checked]:translate-x-[15.5px]" />
+      <SwitchPrimitive.Thumb className="block size-[14px] translate-x-[1.5px] rounded-full bg-paper shadow-sm transition-transform data-[state=checked]:translate-x-[15.5px] data-[state=checked]:bg-on-accent" />
     </SwitchPrimitive.Root>
   )
 }

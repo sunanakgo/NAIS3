@@ -210,7 +210,9 @@ describe('onboarding flow', () => {
     // 예외가 나도 확인 중 상태에 멈추지 않고 다시 시도할 수 있다
     await type('pst-offline')
     await click('연결')
-    expect(container.textContent).toContain('network down')
+    // 예외 원문(IPC 내부 문구) 대신 번역된 안내를 보여 준다
+    expect(container.textContent).toContain('토큰 검증 실패')
+    expect(container.textContent).not.toContain('network down')
     expect(button('연결').disabled).toBe(false)
 
     expect(button('다음').disabled).toBe(true)

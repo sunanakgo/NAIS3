@@ -22,20 +22,32 @@ export interface SidePage {
 
 interface SidePageState {
   page: SidePage | null
+  closeHandler: (() => void) | null
   open: (page: SidePage) => void
   /** id를 주면 그 페이지가 열려 있을 때만 덮는다 (이미 다른 페이지로 바뀌었으면 그대로) */
   close: (id?: string) => void
+  /** 등록된 미저장 확인 핸들러가 있으면 우선 호출하고, 없으면 즉시 닫는다 */
+  requestClose: () => void
+  setCloseHandler: (handler: (() => void) | null) => void
   closeOwnedBy: (owner: string) => void
 }
 
 export const useSidePageStore = create<SidePageState>((set, get) => ({
   page: null,
-  open: (page) => set({ page }),
+  closeHandler: null,
+  open: (page) => set({ page, closeHandler: null }),
   close: (id) => {
     const { page } = get()
-    if (page && (id == null || page.id === id)) set({ page: null })
+    if (page && (id == null || page.id === id)) set({ page: null, closeHandler: null })
   },
+  requestClose: () => {
+    const { page, closeHandler } = get()
+    if (!page) return
+    if (closeHandler) closeHandler()
+    else set({ page: null, closeHandler: null })
+  },
+  setCloseHandler: (closeHandler) => set({ closeHandler }),
   closeOwnedBy: (owner) => {
-    if (get().page?.owner === owner) set({ page: null })
+    if (get().page?.owner === owner) set({ page: null, closeHandler: null })
   }
 }))

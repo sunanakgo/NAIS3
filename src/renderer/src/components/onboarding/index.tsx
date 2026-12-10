@@ -117,7 +117,12 @@ export function Onboarding(): React.JSX.Element {
   // 위아래 테두리(머리·발) 높이 차 — 소개 화면을 카드 정중앙에 두는 데 쓴다
   const headerRef = useRef<HTMLElement>(null)
   const footerRef = useRef<HTMLElement>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
   const chromeOffset = useHeightGap(headerRef, footerRef)
+
+  useEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = 0
+  }, [index])
   const zoom = useLargeScreenZoom()
   const step = steps[index]
   const { icon, title, View, gated } = STEP_VIEWS[step]
@@ -183,7 +188,10 @@ export function Onboarding(): React.JSX.Element {
                   </Button>
                 )}
               </motion.header>
-              <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
+              <div
+                ref={scrollRef}
+                className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden"
+              >
                 <AnimatePresence mode="wait" initial={false} custom={direction}>
                   <motion.div
                     key={step}
@@ -255,7 +263,7 @@ export function Onboarding(): React.JSX.Element {
                       aria-current={i === index ? 'step' : undefined}
                       className={cn(
                         'size-2 rounded-full transition-colors duration-300',
-                        i === index ? 'bg-ink' : 'bg-line'
+                        i === index ? 'bg-ink' : 'bg-faint/50'
                       )}
                     />
                   ))}

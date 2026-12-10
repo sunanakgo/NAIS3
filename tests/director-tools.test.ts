@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { NaisApi } from '../src/preload/index'
 import { DirectorMode } from '../src/renderer/src/components/director-mode'
+import { MosaicEditorPage } from '../src/renderer/src/components/mosaic-editor'
 import { SidePageHost } from '../src/renderer/src/components/side-page-host'
 import { useLanguageStore } from '../src/renderer/src/lib/i18n'
 import { useDirectorStore } from '../src/renderer/src/stores/director-store'
@@ -39,7 +40,7 @@ afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
   useDirectorStore.setState(initialDirectorState, true)
-  useSidePageStore.setState({ page: null })
+  useSidePageStore.setState({ page: null, closeHandler: null })
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -156,6 +157,35 @@ describe('director local editor pages', () => {
     await click(button('편집기 열기'))
     await finishDecodes()
     expect(useSidePageStore.getState().page?.id).toBe('director:mosaic')
+  })
+
+  it('keeps the close handler of a mosaic page that replaced one still turning away', async () => {
+    const cancelOld = vi.fn()
+    const cancelNew = vi.fn()
+    const page = (key: string, onCancel: () => void): ReturnType<typeof h> =>
+      h(MosaicEditorPage, {
+        key,
+        ready: false,
+        imageBase64: 'AAAA',
+        width: 8,
+        height: 8,
+        onConfirm: vi.fn(),
+        onCancel
+      })
+    // 새 페이지가 올라온 뒤에 옛 페이지가 내려간다 (페이지 넘김 애니메이션)
+    await act(async () => root.render(h('div', null, page('old', cancelOld))))
+    await act(async () =>
+      root.render(h('div', null, page('old', cancelOld), page('new', cancelNew)))
+    )
+    await act(async () => root.render(h('div', null, page('new', cancelNew))))
+
+    // 마우스 뒤로가기가 여전히 새 페이지의 미저장 확인을 거친다 (편집이 없으니 바로 닫힘)
+    useSidePageStore.getState().closeHandler?.()
+    expect(cancelNew).toHaveBeenCalledOnce()
+    expect(cancelOld).not.toHaveBeenCalled()
+
+    await act(async () => root.render(h('div')))
+    expect(useSidePageStore.getState().closeHandler).toBeNull()
   })
 
   it('leaves pages opened by other screens alone', async () => {

@@ -2,6 +2,7 @@ import { Dice5, Lock, LockOpen } from 'lucide-react'
 import type { UcPresetIndex } from '@shared/types'
 import { NOISE_SCHEDULES, SAMPLERS, UC_PRESET_OPTIONS } from '../lib/constants'
 import { useT } from '../lib/i18n'
+import { PARAMS_MODAL } from '../lib/modal-guard'
 import {
   baseModelForSelect,
   effortOf,
@@ -14,6 +15,7 @@ import {
   withEffort,
   type GenerationEffort
 } from '@shared/nai-models'
+import { snapNaiResolution } from '@shared/nai-resolution'
 import { cn } from '../lib/utils'
 import { ResolutionPicker } from './resolution-picker'
 import { useGenerationStore } from '../stores/generation-store'
@@ -66,11 +68,16 @@ function ParamsDialogBody({
   const shownSteps = medium ? MEDIUM_EFFORT_FIXED.steps : request.steps
   const shownSampler = medium ? MEDIUM_EFFORT_FIXED.sampler : request.sampler
   const shownUcPreset = medium ? MEDIUM_EFFORT_FIXED.ucPreset : request.ucPreset
+  const snappedSource = source ? snapNaiResolution(source.width, source.height) : null
 
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[420px] p-5">
-        <DialogTitle className="mb-4">{t('ui.generationParameters')}</DialogTitle>
+      <DialogContent
+        aria-describedby={undefined}
+        data-app-modal={PARAMS_MODAL}
+        className="max-h-[85vh] max-w-[420px] overflow-y-auto p-5"
+      >
+        <DialogTitle className="mb-4 pr-8">{t('ui.generationParameters')}</DialogTitle>
         <div className="grid gap-4">
           <Row label={t('ui.model')}>
             <Select
@@ -123,31 +130,48 @@ function ParamsDialogBody({
             </div>
           )}
 
-          <Row label={t('ui.resolution')}>
-            <ResolutionPicker
-              className="w-52"
-              width={request.width}
-              height={request.height}
-              ariaLabel={t('ui.resolution')}
-              onPick={(width, height) => patch({ width, height })}
-            />
-          </Row>
+          <div className="grid gap-1">
+            <Row label={t('ui.resolution')}>
+              <ResolutionPicker
+                className="w-52"
+                width={snappedSource ? snappedSource.width : request.width}
+                height={snappedSource ? snappedSource.height : request.height}
+                disabled={!!snappedSource}
+                ariaLabel={t('ui.resolution')}
+                onPick={(width, height) => patch({ width, height })}
+              />
+            </Row>
+            {snappedSource && (
+              <p className="text-right text-[11px] text-muted">
+                {t('ui.resolutionUsesSource', snappedSource.width, snappedSource.height)}
+              </p>
+            )}
+          </div>
 
           <Row label={t('ui.seed')}>
             <div className="flex w-52 items-center gap-1.5">
               <Input
                 className="font-mono"
+                inputMode="numeric"
                 aria-label={t('ui.seed')}
                 value={request.seed < 0 ? '' : String(request.seed)}
                 placeholder={t('ui.random')}
                 onChange={(e) => {
-                  const n = Number(e.target.value)
-                  patch({ seed: e.target.value === '' || Number.isNaN(n) ? -1 : n })
+                  const digits = e.target.value.replace(/\D/g, '')
+                  if (!digits) {
+                    patch({ seed: -1 })
+                    if (seedLocked) setSeedLocked(false)
+                    return
+                  }
+                  const n = Math.min(4294967295, Number.parseInt(digits, 10))
+                  if (Number.isInteger(n) && n >= 0) patch({ seed: n })
                 }}
               />
               <Button
                 size="icon"
                 variant={seedLocked ? 'accent' : 'ghost'}
+                aria-label={seedLocked ? t('ui.seedLocked') : t('ui.lockSeed')}
+                aria-pressed={seedLocked}
                 title={seedLocked ? t('ui.seedLocked') : t('ui.lockSeed')}
                 onClick={() => setSeedLocked(!seedLocked)}
               >
@@ -156,8 +180,12 @@ function ParamsDialogBody({
               <Button
                 size="icon"
                 variant="ghost"
+                aria-label={t('ui.randomSeed')}
                 title={t('ui.randomSeed')}
-                onClick={() => patch({ seed: -1 })}
+                onClick={() => {
+                  patch({ seed: -1 })
+                  if (seedLocked) setSeedLocked(false)
+                }}
               >
                 <Dice5 size={14} />
               </Button>

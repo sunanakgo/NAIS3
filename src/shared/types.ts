@@ -1021,6 +1021,8 @@ export interface IpcEventMap {
   'scenes:reservationsChanged': Record<string, never>
   /** 단축키로 앱 화면 배율이 바뀜 */
   'window:zoomChanged': { factor: number }
+  /** 웹 검색 페이지 안에서 Mod+L — 게스트의 키 입력은 앱 창에 오지 않으므로 메인이 전달 */
+  'websearch:focusAddress': Record<string, never>
   /** 바이브 인코딩 완료 — 카드의 인코딩 표시 갱신용 */
   'vibes:encoded': Record<string, never>
   /** 검색 색인 백필 진행 (시작·청크마다·끝) */

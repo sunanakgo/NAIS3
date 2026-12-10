@@ -12,7 +12,8 @@ export function useImageData(
   base64: string,
   width: number,
   height: number,
-  enabled = true
+  enabled = true,
+  onError?: () => void
 ): ImageData | null {
   const [loaded, setLoaded] = useState<{ base64: string; data: ImageData } | null>(null)
 
@@ -22,14 +23,17 @@ export function useImageData(
     const done = (data: ImageData): void => {
       if (alive) setLoaded({ base64, data })
     }
+    const fail = (): void => {
+      if (alive) onError?.()
+    }
     const stopWorker = decodeInWorker(base64, width, height, done, () => {
-      if (alive) decodeOnMainThread(base64, width, height, done)
+      if (alive) decodeOnMainThread(base64, width, height, done, fail)
     })
     return () => {
       alive = false
       stopWorker()
     }
-  }, [enabled, base64, width, height])
+  }, [enabled, base64, width, height, onError])
 
   const data = loaded?.base64 === base64 ? loaded.data : null
   return data && data.width === width && data.height === height ? data : null
@@ -68,7 +72,8 @@ function decodeOnMainThread(
   base64: string,
   width: number,
   height: number,
-  done: (data: ImageData) => void
+  done: (data: ImageData) => void,
+  fail: () => void
 ): void {
   const img = new Image()
   img.onload = () => {
@@ -76,10 +81,14 @@ function decodeOnMainThread(
     off.width = width
     off.height = height
     const ctx = off.getContext('2d')
-    if (!ctx) return
+    if (!ctx) {
+      fail()
+      return
+    }
     ctx.drawImage(img, 0, 0, width, height)
     done(ctx.getImageData(0, 0, width, height))
   }
+  img.onerror = () => fail()
   img.src = `data:image/png;base64,${base64}`
 }
 

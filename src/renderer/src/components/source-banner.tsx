@@ -84,12 +84,17 @@ export const SourceBanner = memo(function SourceBanner(): React.JSX.Element | nu
       {/* 파라미터 — 이미지 여백과 같은 배경색으로 이어지게. i2i·인페인트 모두 strength/noise 사용 */}
       <div className="flex flex-col gap-1.5 bg-surface-2 px-2.5 py-2">
         <ParamRow
-          label="Strength"
+          label={t('ui.strength')}
           value={strength}
           onChange={(v) => patch({ i2iStrength: v })}
           min={0.01}
         />
-        <ParamRow label="Noise" value={noise} onChange={(v) => patch({ i2iNoise: v })} min={0} />
+        <ParamRow
+          label={t('ui.noise')}
+          value={noise}
+          onChange={(v) => patch({ i2iNoise: v })}
+          min={0}
+        />
       </div>
     </div>
   )
@@ -111,13 +116,17 @@ function ParamRow({
     <div className="flex items-center gap-2">
       <span className="w-14 shrink-0 text-[11.5px] text-muted">{label}</span>
       <button
-        className="grid size-5 shrink-0 place-items-center rounded text-muted hover:bg-surface-2 hover:text-ink"
+        type="button"
+        disabled={value <= min}
+        aria-label={`${label} -`}
+        className="grid size-5 shrink-0 place-items-center rounded text-muted outline-none hover:bg-paper hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-35"
         onClick={() => onChange(Math.max(min, Math.round((value - step) * 100) / 100))}
       >
         <Minus size={12} />
       </button>
       <Slider
         className="flex-1"
+        aria-label={label}
         min={min}
         max={1}
         step={step}
@@ -125,7 +134,10 @@ function ParamRow({
         onValueChange={([v]) => onChange(Math.round(v * 100) / 100)}
       />
       <button
-        className="grid size-5 shrink-0 place-items-center rounded text-muted hover:bg-surface-2 hover:text-ink"
+        type="button"
+        disabled={value >= 1}
+        aria-label={`${label} +`}
+        className="grid size-5 shrink-0 place-items-center rounded text-muted outline-none hover:bg-paper hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-35"
         onClick={() => onChange(Math.min(1, Math.round((value + step) * 100) / 100))}
       >
         <Plus size={12} />

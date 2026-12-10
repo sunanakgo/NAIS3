@@ -37,8 +37,12 @@ export function ResolutionPicker({
   const [h, setH] = useState('')
   const [lastEditedDimension, setLastEditedDimension] = useState<ResolutionDimension>('height')
 
-  const customPreview =
-    w && h ? fitNaiGenerationResolution(Number(w), Number(h), lastEditedDimension) : null
+  const nw = Number(w)
+  const nh = Number(h)
+  const canAddCustom = nw > 0 && nh > 0
+  const customPreview = canAddCustom
+    ? fitNaiGenerationResolution(nw, nh, lastEditedDimension)
+    : null
 
   const currentPreset = RESOLUTIONS.find((r) => r.width === width && r.height === height)
   const currentLabel = currentPreset
@@ -81,7 +85,10 @@ export function ResolutionPicker({
           <ChevronDown size={14} className="shrink-0 text-muted" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-[var(--radix-popover-trigger-width)] p-1">
+      <PopoverContent
+        align="start"
+        className="w-[var(--radix-popover-trigger-width)] min-w-[232px] p-1"
+      >
         <div className="max-h-72 overflow-y-auto">
           {RESOLUTIONS.map((r) => (
             <button
@@ -117,9 +124,11 @@ export function ResolutionPicker({
                 {isCurrent(r.width, r.height) && <Check size={12} className="shrink-0" />}
               </button>
               <button
+                type="button"
+                aria-label={`${t('ui.delete')} ${r.label}`}
                 title={t('ui.delete')}
                 onClick={() => remove(i)}
-                className="grid size-6 shrink-0 place-items-center rounded text-faint opacity-0 transition-opacity hover:text-danger-ink group-hover:opacity-100 touch:opacity-100"
+                className="grid size-6 shrink-0 place-items-center rounded text-faint opacity-0 outline-none transition-opacity hover:text-danger-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/40 group-hover:opacity-100 touch:opacity-100"
               >
                 <Trash2 size={12} />
               </button>
@@ -131,10 +140,12 @@ export function ResolutionPicker({
         <div className="mt-1 flex items-center gap-1 border-t border-line pt-1.5">
           <input
             value={w}
+            aria-label={t('ui.width')}
             onChange={(e) => {
               setW(e.target.value.replace(/[^0-9]/g, ''))
               setLastEditedDimension('width')
             }}
+            onKeyDown={(e) => e.key === 'Enter' && doAdd()}
             placeholder={t('ui.width')}
             inputMode="numeric"
             className="h-7 w-0 flex-1 rounded border border-line bg-paper px-1.5 text-center text-[12px] outline-none focus:border-accent/50"
@@ -142,6 +153,7 @@ export function ResolutionPicker({
           <span className="text-[11px] text-faint">×</span>
           <input
             value={h}
+            aria-label={t('ui.height')}
             onChange={(e) => {
               setH(e.target.value.replace(/[^0-9]/g, ''))
               setLastEditedDimension('height')
@@ -152,13 +164,16 @@ export function ResolutionPicker({
             className="h-7 w-0 flex-1 rounded border border-line bg-paper px-1.5 text-center text-[12px] outline-none focus:border-accent/50"
           />
           <button
+            type="button"
+            disabled={!canAddCustom}
+            aria-label={t('ui.add')}
             title={
               customPreview
                 ? t('ui.addNovelaiAdjustsToValueValue', customPreview.width, customPreview.height)
                 : t('ui.add')
             }
             onClick={doAdd}
-            className="grid size-7 shrink-0 place-items-center rounded bg-accent text-on-accent hover:bg-accent-hover"
+            className="grid size-7 shrink-0 place-items-center rounded bg-accent text-on-accent hover:bg-accent-hover disabled:opacity-40"
           >
             <Plus size={14} />
           </button>

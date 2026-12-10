@@ -78,18 +78,25 @@ export function SortableRow({
       className={cn('flex items-center', DRAGGABLE_TOUCH, className)}
       {...sortable.attributes}
       {...sortable.listeners}
-      // capture 단계에서 좌표 기록 (dnd 리스너보다 먼저, 덮어쓰지 않음)
+      // capture 단계에서 좌표 기록 (dnd 리스너보다 먼저, 좌클릭만)
       onPointerDownCapture={(e) => {
-        downPos.current = { x: e.clientX, y: e.clientY }
+        downPos.current = e.button === 0 ? { x: e.clientX, y: e.clientY } : null
       }}
       onPointerUp={(e) => {
         const d = downPos.current
         downPos.current = null
-        if (!onTap || !d || sortable.isDragging) return
+        if (e.button !== 0 || !onTap || !d || sortable.isDragging) return
         // 5px 미만 이동 = 탭. 내부 인터랙션 요소(버튼/인풋)에서 시작한 클릭은 제외
         if (Math.abs(e.clientX - d.x) > 5 || Math.abs(e.clientY - d.y) > 5) return
         if ((e.target as HTMLElement).closest('button,input,[data-no-tap]')) return
         onTap()
+      }}
+      onKeyDown={(e) => {
+        if (!onTap || e.target !== e.currentTarget) return
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          onTap()
+        }
       }}
     >
       {children}

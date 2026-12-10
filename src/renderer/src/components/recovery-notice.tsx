@@ -9,23 +9,28 @@ import {
 } from '../lib/backup-recovery'
 import { useT } from '../lib/i18n'
 import { useLayoutStore } from '../stores/layout-store'
+import { toast } from '../stores/toast-store'
 import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog'
 
 /**
  * 작업 공간이 비었는데 앱 내부 백업에 데이터가 남아 있으면 시작할 때 한 번 알린다.
  * 닫으면 그 백업으로는 다시 띄우지 않고(메인이 기억), 설정의 백업 목록에서 언제든 복원할 수 있다.
- * 새 설치 온보딩 중에는 띄우지 않는다 — 온보딩의 불러오기 단계가 같은 백업을 보여 준다
+ * 온보딩으로 시작한 실행에서는 온보딩이 끝난 뒤에도 띄우지 않는다 — 온보딩의 불러오기 단계가
+ * 같은 백업을 이미 보여 준다
  */
 export function RecoveryNotice({ ready }: { ready: boolean }): React.JSX.Element {
   const t = useT()
   const [backup, setBackup] = useState<RecoverableBackup | null>(null)
+  const [busy, setBusy] = useState(false)
   const [restarting, setRestarting] = useState(false)
   const checked = useRef(false)
 
   useEffect(() => {
     if (!ready || checked.current) return
     checked.current = true
+    // 확인할 때 온보딩이 열려 있으면 이번 실행에서는 띄우지 않는다 — 온보딩이 끝난 직후에 다시
+    // 같은 백업을 묻지 않도록 상태를 구독하지 않고 이 시점의 값만 본다
     if (useLayoutStore.getState().onboardingOpen) return
     let alive = true
     void window.nais
@@ -40,14 +45,14 @@ export function RecoveryNotice({ ready }: { ready: boolean }): React.JSX.Element
   }, [ready])
 
   const dismiss = (): void => {
-    if (!backup || restarting) return
+    if (!backup || busy || restarting) return
     void window.nais.invoke('backup:dismissRecoveryNotice', { id: backup.id }).catch(() => {})
     setBackup(null)
   }
 
   return (
     <Dialog open={!!backup} onOpenChange={(open) => !open && dismiss()}>
-      <DialogContent className="max-w-[440px] p-5">
+      <DialogContent className="max-w-[440px] p-5" hideClose={busy || restarting}>
         {backup && (
           <>
             <div className="mb-2.5 flex items-center gap-2.5 pr-8">
@@ -70,15 +75,31 @@ export function RecoveryNotice({ ready }: { ready: boolean }): React.JSX.Element
               {t('ui.recoveryNoticeHint', t('ui.storage'))}
             </p>
             <div className="mt-5 flex justify-end gap-2">
-              <Button variant="ghost" disabled={restarting} onClick={dismiss}>
+              <Button variant="ghost" disabled={busy || restarting} onClick={dismiss}>
                 {t('ui.recoveryNoticeLater')}
               </Button>
               <Button
                 variant="accent"
                 autoFocus
-                disabled={restarting}
+                disabled={busy || restarting}
                 onClick={async () => {
-                  if (await restoreRecoverableBackup(backup)) setRestarting(true)
+                  if (busy || restarting) return
+                  setBusy(true)
+                  try {
+                    if (await restoreRecoverableBackup(backup)) {
+                      setRestarting(true)
+                      return
+                    }
+                  } catch (err) {
+                    toast(
+                      t(
+                        'ui.recoveryRestoreFailed',
+                        err instanceof Error ? err.message : String(err)
+                      ),
+                      'error'
+                    )
+                  }
+                  setBusy(false)
                 }}
               >
                 {restarting ? t('ui.recoveryRestartingShort') : t('ui.restoreThisBackup')}

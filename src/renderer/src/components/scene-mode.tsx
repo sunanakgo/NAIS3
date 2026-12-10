@@ -18,6 +18,7 @@ import {
   SlidersHorizontal,
   Square,
   Trash2,
+  UserRound,
   UsersRound
 } from 'lucide-react'
 import {
@@ -118,7 +119,6 @@ function PresetDropdown(): React.JSX.Element {
                   onTap={() => choose(p.id)}
                 >
                   <div
-                    onClick={() => choose(p.id)}
                     className={cn(
                       'flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px]',
                       p.id === activePresetId && 'font-semibold text-accent-ink'
@@ -127,8 +127,10 @@ function PresetDropdown(): React.JSX.Element {
                     <span className="truncate">{p.name}</span>
                   </div>
                   <button
-                    className="shrink-0 rounded p-1 text-faint opacity-0 hover:text-ink group-hover:opacity-100 touch:opacity-100"
+                    type="button"
+                    className="shrink-0 rounded p-1 text-faint opacity-0 outline-none hover:text-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/40 group-hover:opacity-100 touch:opacity-100"
                     onClick={async () => {
+                      setOpen(false)
                       const name = await askText(t('ui.presetName'), p.name)
                       if (name) void renamePreset(p.id, name)
                     }}
@@ -139,8 +141,10 @@ function PresetDropdown(): React.JSX.Element {
                   </button>
                   {presets.length > 1 && (
                     <button
-                      className="shrink-0 rounded p-1 text-faint opacity-0 hover:text-danger-ink group-hover:opacity-100 touch:opacity-100"
+                      type="button"
+                      className="shrink-0 rounded p-1 text-faint opacity-0 outline-none hover:text-danger-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/40 group-hover:opacity-100 touch:opacity-100"
                       onClick={async () => {
+                        setOpen(false)
                         if (
                           await askConfirm(t('ui.deletePreset'), {
                             message: t('ui.deletesTheValuePresetAndAllScenesInIt', p.name),
@@ -162,8 +166,10 @@ function PresetDropdown(): React.JSX.Element {
           </div>
           <div className="my-1 h-px bg-line" />
           <button
+            type="button"
             className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] text-accent-ink hover:bg-surface-2"
             onClick={async () => {
+              setOpen(false)
               const name = await askText(t('ui.newPresetName'), t('ui.newPreset'))
               if (name) void createPreset(name)
             }}
@@ -256,13 +262,20 @@ function CastSelector(): React.JSX.Element {
                       style={{ backgroundColor: c.color }}
                     />
                     <span className="min-w-0 flex-1 truncate">{c.name || t('ui.unnamed')}</span>
-                    <span className="shrink-0 font-mono text-[10px] text-faint">
-                      {c.characterIds.length > 0 && `👤${c.characterIds.length}`}
+                    <span className="flex shrink-0 items-center gap-0.5 font-mono text-[10px] text-faint">
+                      {c.characterIds.length > 0 && (
+                        <>
+                          <UserRound size={10} aria-hidden />
+                          {c.characterIds.length}
+                        </>
+                      )}
                     </span>
                   </div>
                   <button
-                    className="shrink-0 rounded p-1 text-faint opacity-0 hover:text-danger-ink group-hover:opacity-100 touch:opacity-100"
+                    type="button"
+                    className="shrink-0 rounded p-1 text-faint opacity-0 outline-none hover:text-danger-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/40 group-hover:opacity-100 touch:opacity-100"
                     onClick={async () => {
+                      setOpen(false)
                       if (
                         await askConfirm(t('ui.deleteCast'), {
                           message: t(
@@ -390,8 +403,18 @@ function SceneGrid(): React.JSX.Element {
     (s) => s.queue?.items.find((i) => i.state === 'generating')?.request.sceneId ?? null
   )
 
+  const [exporting, setExporting] = useState(false)
   async function exportJson(): Promise<void> {
-    await window.nais.invoke('scenes:exportJson', { presetId: activePresetId })
+    if (exporting) return
+    setExporting(true)
+    try {
+      const { saved } = await window.nais.invoke('scenes:exportJson', { presetId: activePresetId })
+      if (saved) toast(t('ui.exportComplete'), 'success')
+    } catch {
+      toast(t('ui.exportFailed'), 'error')
+    } finally {
+      setExporting(false)
+    }
   }
   async function importJson(): Promise<void> {
     let result: { count: number; unrecognized?: boolean; canceled?: boolean }
@@ -409,7 +432,20 @@ function SceneGrid(): React.JSX.Element {
     } else toast(t('ui.noScenesToImport'), 'info')
   }
   async function exportZip(): Promise<void> {
-    await window.nais.invoke('scenes:exportZip', { presetId: activePresetId })
+    if (exporting) return
+    if (scenes.every((s) => s.imageCount === 0)) {
+      toast(t('ui.noImagesToExport'), 'info')
+      return
+    }
+    setExporting(true)
+    try {
+      const { count } = await window.nais.invoke('scenes:exportZip', { presetId: activePresetId })
+      if (count > 0) toast(t('ui.exportedValueImages', count), 'success')
+    } catch {
+      toast(t('ui.exportFailed'), 'error')
+    } finally {
+      setExporting(false)
+    }
   }
 
   return (
@@ -448,7 +484,16 @@ function SceneGrid(): React.JSX.Element {
         <IconBtn
           icon={<CalendarX size={16} />}
           tip={t('ui.cancelAllQueued')}
-          onClick={() => void clearReserveAll()}
+          onClick={async () => {
+            if (!scenes.some((s) => s.reserveCount > 0)) return
+            if (
+              await askConfirm(t('ui.cancelAllQueued'), {
+                confirmLabel: t('ui.clear'),
+                danger: true
+              })
+            )
+              void clearReserveAll()
+          }}
         />
         <div className="mx-1 h-5 w-px bg-line" />
         {/* 카드 비율: 세로/가로/정사각 (해상도와 무관하게 고정) */}
@@ -564,9 +609,9 @@ function SceneGrid(): React.JSX.Element {
                 className="relative overflow-hidden rounded-lg border border-accent bg-surface-2 shadow-2xl"
                 style={{ aspectRatio: CARD_ASPECT[cardOrientation] }}
               >
-                {dragScene.thumbnailUrl ? (
+                {dragScene.thumbnailUrl || dragScene.thumbnailPath ? (
                   <img
-                    src={dragScene.thumbnailUrl}
+                    src={dragScene.thumbnailUrl || imageUrl(dragScene.thumbnailPath!)}
                     className="h-full w-full object-cover"
                     draggable={false}
                     alt=""
@@ -619,6 +664,7 @@ function BulkBar(): React.JSX.Element {
   const bulkClearImages = useScenesStore((s) => s.bulkClearImages)
   const bulkExportZip = useScenesStore((s) => s.bulkExportZip)
   const t = useT()
+  const [moveOpen, setMoveOpen] = useState(false)
 
   const n = selection.size
   const disabled = n === 0
@@ -668,7 +714,7 @@ function BulkBar(): React.JSX.Element {
       <div className="mx-1 h-4 w-px bg-line" />
 
       {/* 프리셋 이동 */}
-      <Popover>
+      <Popover open={moveOpen} onOpenChange={setMoveOpen}>
         <PopoverTrigger asChild>
           <Button size="sm" variant="ghost" disabled={disabled}>
             {t('ui.moveToPreset')}
@@ -678,7 +724,14 @@ function BulkBar(): React.JSX.Element {
           {presets
             .filter((p) => p.id !== activePresetId)
             .map((p) => (
-              <MenuItem key={p.id} label={p.name} onClick={() => void bulkMove(p.id)} />
+              <MenuItem
+                key={p.id}
+                label={p.name}
+                onClick={() => {
+                  setMoveOpen(false)
+                  void bulkMove(p.id)
+                }}
+              />
             ))}
           {presets.filter((p) => p.id !== activePresetId).length === 0 && (
             <p className="px-2 py-1.5 text-[12px] text-faint">{t('ui.noOtherPresets')}</p>
@@ -686,8 +739,9 @@ function BulkBar(): React.JSX.Element {
         </PopoverContent>
       </Popover>
 
-      {/* 해상도 일괄 (기본 + 커스텀) */}
+      {/* 해상도 일괄 (기본 + 커스텀) — value="" 제어로 같은 해상도를 다른 선택에도 재적용 가능 */}
       <Select
+        value=""
         onValueChange={(v) => {
           const [w, h] = v.split('x').map(Number)
           if (w && h) void bulkSetResolution(w, h)
@@ -711,15 +765,30 @@ function BulkBar(): React.JSX.Element {
       </Select>
 
       {window.nais.runtime !== 'browser' && (
-        <Button size="sm" variant="ghost" disabled={disabled} onClick={() => void bulkExportZip()}>
-          <FolderArchive size={13} /> ZIP
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={disabled}
+          aria-label={t('ui.exportZip')}
+          title={t('ui.exportZip')}
+          onClick={() => void bulkExportZip()}
+        >
+          <FolderArchive size={13} /> {t('ui.exportZip')}
         </Button>
       )}
       <Button
         size="sm"
         variant="ghost"
         disabled={disabled}
-        onClick={() => void bulkClearFavorites()}
+        onClick={async () => {
+          if (
+            await askConfirm(t('ui.removeFavorites'), {
+              confirmLabel: t('ui.clear'),
+              danger: true
+            })
+          )
+            void bulkClearFavorites()
+        }}
       >
         {t('ui.removeFavorites')}
       </Button>
@@ -839,6 +908,7 @@ const SceneCard = memo(function SceneCard({
   const casts = useScenesStore((s) => s.casts)
   const activeCastId = useScenesStore((s) => s.activeCastId)
   const sortable = useSortable({ id: `scene-${scene.id}` })
+  const [menuOpen, setMenuOpen] = useState(false)
   const t = useT()
 
   // +/- 는 현재 선택된 출연의 예약을 조작하므로 그 출연의 수만 표시 (배지가 전체 내역 담당)
@@ -966,10 +1036,11 @@ const SceneCard = memo(function SceneCard({
               {checked && <span className="text-[11px] leading-none">✓</span>}
             </span>
           ) : (
-            <Popover>
+            <Popover open={menuOpen} onOpenChange={setMenuOpen}>
               <PopoverTrigger asChild>
                 <button
-                  className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-black/55 text-white opacity-0 transition hover:bg-black/70 group-hover:opacity-100 touch:opacity-100"
+                  type="button"
+                  className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-black/55 text-white opacity-0 outline-none transition hover:bg-black/70 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-white/70 data-[state=open]:opacity-100 group-hover:opacity-100 touch:opacity-100"
                   aria-label={t('ui.namedMenu', scene.name)}
                   onClick={(e) => e.stopPropagation()}
                   onPointerDown={(e) => e.stopPropagation()}
@@ -982,23 +1053,35 @@ const SceneCard = memo(function SceneCard({
                 <MenuItem
                   icon={<Pencil size={13} />}
                   label={t('ui.rename')}
-                  onClick={() => void renameScene()}
+                  onClick={() => {
+                    setMenuOpen(false)
+                    void renameScene()
+                  }}
                 />
                 <MenuItem
                   icon={<Copy size={13} />}
                   label={t('ui.duplicate')}
-                  onClick={() => void duplicate(scene.id)}
+                  onClick={() => {
+                    setMenuOpen(false)
+                    void duplicate(scene.id)
+                  }}
                 />
                 <MenuItem
                   icon={<FolderOpen size={13} />}
                   label={t('ui.openFolder')}
-                  onClick={() => void openFolder()}
+                  onClick={() => {
+                    setMenuOpen(false)
+                    void openFolder()
+                  }}
                 />
                 <MenuItem
                   icon={<Trash2 size={13} />}
                   label={t('ui.delete')}
                   danger
-                  onClick={() => void removeScene()}
+                  onClick={() => {
+                    setMenuOpen(false)
+                    void removeScene()
+                  }}
                 />
               </PopoverContent>
             </Popover>

@@ -107,6 +107,14 @@ function createWindow(): void {
     webPreferences.contextIsolation = true
   })
   mainWindow.webContents.on('did-attach-webview', (_event, webContents) => {
+    // 페이지에 포커스가 있을 때의 Mod+L(주소창으로)은 게스트가 먹으므로 여기서 가로채 렌더러에 알린다
+    webContents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown' || input.isAutoRepeat || input.shift || input.alt) return
+      const mod = process.platform === 'darwin' ? input.meta : input.control
+      if (!mod || input.code !== 'KeyL') return
+      event.preventDefault()
+      broadcast('websearch:focusAddress', {})
+    })
     webContents.setWindowOpenHandler(({ url }) => {
       // 같은 뷰에서 열 수 있는 링크는 그대로, window.open류는 현재 뷰에서 로드
       if (url.startsWith('http')) void webContents.loadURL(url)

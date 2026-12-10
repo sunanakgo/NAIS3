@@ -19,6 +19,7 @@ export function CenterView(): React.JSX.Element {
   // 안드로이드 앱엔 <webview>가 없다
   const webActive = !isAndroid && centerMode === 'websearch' && !webHidden
   const webMounted = useWebSearchKeepAlive(webActive)
+  const resizing = useLayoutStore((s) => s.sidebarResizing)
   return (
     <>
       {centerMode === 'scene' ? (
@@ -33,7 +34,14 @@ export function CenterView(): React.JSX.Element {
       {webMounted && (
         // 떠나 있는 동안은 display:none(Electron webview의 기본 [hidden] 스타일과 같음) —
         // 게스트 프레임이 '안 보임'이 되어 그리기를 멈추고 백그라운드 타이머 제한을 받는다
-        <div className={cn('absolute inset-0 flex', !webActive && 'hidden')}>
+        // 사이드바 폭을 끄는 동안은 포인터가 webview로 새지 않게 막는다
+        <div
+          className={cn(
+            'absolute inset-0 flex',
+            !webActive && 'hidden',
+            resizing && 'pointer-events-none'
+          )}
+        >
           <WebSearchMode active={webActive} />
         </div>
       )}

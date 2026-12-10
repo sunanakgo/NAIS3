@@ -96,7 +96,6 @@ export function PromptPanel(): React.JSX.Element {
   )
   const crefOverlayOpen = useCharRefsStore((s) => s.overlayOpen)
   const setCrefOpen = useCharRefsStore((s) => s.setOverlayOpen)
-  const enabledCrefs = useCharRefsStore((s) => s.items.filter((c) => c.enabled).length)
   const source = useGenerationStore((s) => s.source)
   const opusUsage = useGenerationStore((s) => s.opusUsage)
   const capabilities = modelCapabilities(model)
@@ -111,17 +110,25 @@ export function PromptPanel(): React.JSX.Element {
     )
   )
   const estimateSize = source ? snapNaiResolution(source.width, source.height) : { width, height }
-  const [paramsOpen, setParamsOpen] = useState(false)
+  const paramsOpen = useLayoutStore((s) => s.paramsOpen)
+  const setParamsOpen = useLayoutStore((s) => s.setParamsOpen)
   const quickGenerationControlsEnabled = useLayoutStore((s) => s.quickGenerationControlsEnabled)
 
   const handlePositiveChange = useCallback((v: string) => patch({ prompt: v }), [patch])
   const handleNegativeChange = useCallback((v: string) => patch({ negativePrompt: v }), [patch])
 
+  // 모델 전환으로 미지원이 된 오버레이가 열린 채 남지 않도록 자동 닫기
   useEffect(() => {
-    const openParams = (): void => setParamsOpen((v) => !v)
-    window.addEventListener('shortcut:openParams', openParams)
-    return () => window.removeEventListener('shortcut:openParams', openParams)
-  }, [])
+    if (!capabilities.vibes && vibeOverlayOpen) setVibeOverlayOpen(false)
+    if (!capabilities.characterReferences && crefOverlayOpen) setCrefOpen(false)
+  }, [
+    capabilities.vibes,
+    capabilities.characterReferences,
+    vibeOverlayOpen,
+    crefOverlayOpen,
+    setVibeOverlayOpen,
+    setCrefOpen
+  ])
 
   // 씬 모드: 생성은 예약된 씬들을 예약 수만큼 큐에 넣는다. 예약 0이면 생성 버튼 비활성.
   const centerMode = useLayoutStore((s) => s.centerMode)
@@ -139,23 +146,33 @@ export function PromptPanel(): React.JSX.Element {
     return v >= 0.15 && v <= 0.85 ? v : 0.62
   })
   const bothOpen = !posCollapsed && !negCollapsed
+  const resizeCleanupRef = useRef<(() => void) | null>(null)
+  useEffect(() => () => resizeCleanupRef.current?.(), [])
   const startPromptResize = (e: React.MouseEvent): void => {
     e.preventDefault()
     const area = promptAreaRef.current
     if (!area) return
+    resizeCleanupRef.current?.()
     const onMove = (ev: MouseEvent): void => {
       const rect = area.getBoundingClientRect()
+      if (rect.height <= 0) return
       const r = Math.min(0.85, Math.max(0.15, (ev.clientY - rect.top) / rect.height))
       setPosRatio(r)
     }
-    const onUp = (): void => {
+    const cleanup = (): void => {
       window.removeEventListener('mousemove', onMove)
       window.removeEventListener('mouseup', onUp)
+      resizeCleanupRef.current = null
+    }
+    const onUp = (): void => {
+      cleanup()
       localStorage.setItem('prompt_pos_ratio', String(posRatioRef.current))
     }
+    resizeCleanupRef.current = cleanup
     window.addEventListener('mousemove', onMove)
     window.addEventListener('mouseup', onUp)
   }
+  const [batchDraft, setBatchDraft] = useState<string | null>(null)
   const posRatioRef = useRef(posRatio)
   useEffect(() => {
     posRatioRef.current = posRatio
@@ -278,7 +295,7 @@ export function PromptPanel(): React.JSX.Element {
       <div className="drag absolute inset-x-0 top-0 h-3" />
       {/* 오버레이는 프롬프트 영역만 덮는다 — 하단 버튼들은 항상 접근 가능 (NAIS2 2.0.7 교훈)
           셸 하나가 열림/닫힘만 애니메이션하고 내용은 즉시 전환 — 오버레이 간 전환 깜빡임 방지 */}
-      <div ref={promptAreaRef} className="relative flex min-h-0 flex-1 flex-col gap-2">
+      <div className="relative flex min-h-0 flex-1 flex-col gap-2">
         <AnimatePresence>
           {(charOverlayOpen || fragOverlayOpen || vibeOverlayOpen || crefOverlayOpen) && (
             <motion.div
@@ -318,86 +335,90 @@ export function PromptPanel(): React.JSX.Element {
         </AnimatePresence>
         {/* 프롬프트 프리셋 — 포지티브 프롬프트 위 */}
         <PromptPresetBar />
-        <div
-          className={'flex min-h-0 flex-col gap-1 ' + (posCollapsed ? 'flex-none' : 'min-h-9')}
-          style={
-            bothOpen
-              ? { flexGrow: posRatio, flexBasis: 0 }
-              : !posCollapsed
-                ? { flexGrow: 1 }
-                : undefined
-          }
-        >
-          <CollapseHeader
-            label="ui.prompt"
-            collapsed={posCollapsed}
-            onToggle={() => setPosCollapsed((v) => !v)}
-            action={
-              <div className="flex items-center gap-1">
-                {promptSplitEnabled && <TokenBadge tokens={tokenTotals.pos} limit={tokenLimit} />}
-                <SyntaxHelp />
-              </div>
-            }
-          />
-          {!posCollapsed &&
-            (promptSplitEnabled ? (
-              <SplitPromptFields
-                parts={promptParts ?? { base: prompt, additional: '', detail: '' }}
-                onChange={patchPromptParts}
-              />
-            ) : (
-              <PromptEditor
-                className="min-h-0 flex-1"
-                value={prompt}
-                tokensOverride={tokenTotals.pos}
-                tokenLimit={tokenLimit}
-                placeholder={t('ui.value1girlTagAutocompleteFragment')}
-                onValueChange={handlePositiveChange}
-              />
-            ))}
-        </div>
-        {/* 세로 비율 조절 스플리터 (둘 다 펼쳐졌을 때만) */}
-        {bothOpen && (
+        <div ref={promptAreaRef} className="flex min-h-0 flex-1 flex-col gap-2">
           <div
-            className="group -my-1 flex h-2 shrink-0 cursor-row-resize items-center justify-center"
-            onMouseDown={startPromptResize}
+            className={'flex min-h-0 flex-col gap-1 ' + (posCollapsed ? 'flex-none' : 'min-h-9')}
+            style={
+              bothOpen
+                ? { flexGrow: posRatio, flexBasis: 0 }
+                : !posCollapsed
+                  ? { flexGrow: 1 }
+                  : undefined
+            }
           >
-            <div className="h-0.5 w-8 rounded-full bg-line transition-colors group-hover:bg-accent/50" />
-          </div>
-        )}
-        <div
-          className={'flex min-h-0 flex-col gap-1 ' + (negCollapsed ? 'flex-none' : 'min-h-9')}
-          style={
-            bothOpen
-              ? { flexGrow: 1 - posRatio, flexBasis: 0 }
-              : !negCollapsed
-                ? { flexGrow: 1 }
-                : undefined
-          }
-        >
-          <CollapseHeader
-            label="ui.negative"
-            collapsed={negCollapsed}
-            onToggle={() => setNegCollapsed((v) => !v)}
-          />
-          {!negCollapsed && isMediumEffortModel(model) && (
-            // Medium effort는 사용자 UC를 보내지 않는다 (공지 권장: 프롬프트에 -3::hat:: 같은 음수 강조)
-            <p className="shrink-0 text-[11.5px] leading-snug text-faint">
-              {t('ui.negativeUnusedAtMediumEffort')}
-            </p>
-          )}
-          {!negCollapsed && (
-            <PromptEditor
-              negative
-              className="min-h-0 flex-1"
-              value={negativePrompt}
-              // Medium effort는 사용자 UC를 보내지 않으므로 토큰 수·한도 경고도 숨김
-              tokensOverride={isMediumEffortModel(model) ? null : tokenTotals.neg}
-              tokenLimit={tokenLimit}
-              placeholder={t('ui.appendedAfterTheUcPreset')}
-              onValueChange={handleNegativeChange}
+            <CollapseHeader
+              label="ui.prompt"
+              collapsed={posCollapsed}
+              onToggle={() => setPosCollapsed((v) => !v)}
+              action={
+                <div className="flex items-center gap-1">
+                  {promptSplitEnabled && <TokenBadge tokens={tokenTotals.pos} limit={tokenLimit} />}
+                  <SyntaxHelp />
+                </div>
+              }
             />
+            {!posCollapsed &&
+              (promptSplitEnabled ? (
+                <SplitPromptFields
+                  parts={promptParts ?? { base: prompt, additional: '', detail: '' }}
+                  onChange={patchPromptParts}
+                />
+              ) : (
+                <PromptEditor
+                  ariaLabel={t('ui.prompt')}
+                  className="min-h-0 flex-1"
+                  value={prompt}
+                  tokensOverride={tokenTotals.pos}
+                  tokenLimit={tokenLimit}
+                  placeholder={t('ui.value1girlTagAutocompleteFragment')}
+                  onValueChange={handlePositiveChange}
+                />
+              ))}
+          </div>
+          {/* 세로 비율 조절 스플리터 (둘 다 펼쳐졌을 때만) */}
+          {bothOpen && (
+            <div
+              className="group -my-1 flex h-2 shrink-0 cursor-row-resize items-center justify-center"
+              onMouseDown={startPromptResize}
+            >
+              <div className="h-0.5 w-8 rounded-full bg-line transition-colors group-hover:bg-accent/50" />
+            </div>
           )}
+          <div
+            className={'flex min-h-0 flex-col gap-1 ' + (negCollapsed ? 'flex-none' : 'min-h-9')}
+            style={
+              bothOpen
+                ? { flexGrow: 1 - posRatio, flexBasis: 0 }
+                : !negCollapsed
+                  ? { flexGrow: 1 }
+                  : undefined
+            }
+          >
+            <CollapseHeader
+              label="ui.negative"
+              collapsed={negCollapsed}
+              onToggle={() => setNegCollapsed((v) => !v)}
+            />
+            {!negCollapsed && isMediumEffortModel(model) && (
+              // Medium effort는 사용자 UC를 보내지 않는다 (공지 권장: 프롬프트에 -3::hat:: 같은 음수 강조)
+              <p className="shrink-0 text-[11.5px] leading-snug text-faint">
+                {t('ui.negativeUnusedAtMediumEffort')}
+              </p>
+            )}
+            {!negCollapsed && (
+              <PromptEditor
+                negative
+                ariaLabel={t('ui.negative')}
+                className="min-h-0 flex-1"
+                value={negativePrompt}
+                // Medium effort는 사용자 UC를 보내지 않으므로 토큰 수·한도 경고도 숨김
+                tokensOverride={isMediumEffortModel(model) ? null : tokenTotals.neg}
+                tokenLimit={tokenLimit}
+                placeholder={t('ui.appendedAfterTheUcPreset')}
+                onValueChange={handleNegativeChange}
+              />
+            )}
+          </div>
         </div>
       </div>
 
@@ -429,7 +450,7 @@ export function PromptPanel(): React.JSX.Element {
           active={crefOverlayOpen}
           icon={<ImageUp size={14} />}
           label="ui.reference"
-          badge={capabilities.characterReferences ? enabledCrefs : 0}
+          badge={capabilities.characterReferences ? sentCrefs : 0}
           disabled={!capabilities.characterReferences}
           onClick={() => only('cref')}
         />
@@ -449,6 +470,7 @@ export function PromptPanel(): React.JSX.Element {
           size="icon"
           variant="ghost"
           className="h-10 w-9 shrink-0"
+          aria-label={t('ui.generationParameters')}
           title={t('ui.generationParameters')}
           onClick={() => setParamsOpen(true)}
         >
@@ -459,20 +481,37 @@ export function PromptPanel(): React.JSX.Element {
             size="icon"
             variant="ghost"
             className="h-full w-7 rounded-r-none touch:w-10"
+            disabled={batchCount <= 1}
             aria-label={t('ui.decreaseBatchCount')}
-            onClick={() => setBatchCount(batchCount - 1)}
+            onClick={() => {
+              setBatchDraft(null)
+              setBatchCount(batchCount - 1)
+            }}
           >
             <Minus size={13} />
           </Button>
-          {/* 숫자 직접 입력 가능 */}
+          {/* 숫자 직접 입력 가능 — 빈 칸으로 지우고 새 숫자를 칠 수 있게 draft 유지 */}
           <input
-            className="w-8 bg-transparent text-center font-mono text-[13px] text-ink outline-none"
-            value={batchCount}
+            className="w-8 bg-transparent text-center font-mono text-[13px] text-ink outline-none disabled:cursor-not-allowed"
+            value={batchDraft ?? String(batchCount)}
             aria-label={t('ui.batchCount')}
             inputMode="numeric"
             onChange={(e) => {
-              const n = parseInt(e.target.value.replace(/[^0-9]/g, ''), 10)
-              if (!Number.isNaN(n)) setBatchCount(n)
+              const digits = e.target.value.replace(/[^0-9]/g, '')
+              setBatchDraft(digits)
+              const n = parseInt(digits, 10)
+              if (!Number.isNaN(n) && n >= 1) setBatchCount(n)
+            }}
+            onBlur={() => {
+              if (batchDraft !== null) {
+                const n = parseInt(batchDraft, 10)
+                if (!Number.isNaN(n)) setBatchCount(n)
+                setBatchDraft(null)
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.currentTarget.blur()
+              else if (e.key === 'Escape') setBatchDraft(null)
             }}
             onFocus={(e) => e.target.select()}
           />
@@ -480,8 +519,12 @@ export function PromptPanel(): React.JSX.Element {
             size="icon"
             variant="ghost"
             className="h-full w-7 rounded-l-none touch:w-10"
+            disabled={batchCount >= 99}
             aria-label={t('ui.increaseBatchCount')}
-            onClick={() => setBatchCount(batchCount + 1)}
+            onClick={() => {
+              setBatchDraft(null)
+              setBatchCount(batchCount + 1)
+            }}
           >
             <Plus size={13} />
           </Button>
@@ -584,18 +627,31 @@ const QuickGenerationControls = memo(function QuickGenerationControls(): React.J
   const width = useGenerationStore((s) => s.request.width)
   const height = useGenerationStore((s) => s.request.height)
   const steps = useGenerationStore((s) => s.request.steps)
+  const source = useGenerationStore((s) => s.source)
   const patch = useGenerationStore((s) => s.patchRequest)
   const medium = isMediumEffortModel(model)
+  const snappedSource = source ? snapNaiResolution(source.width, source.height) : null
+  const [stepsDraft, setStepsDraft] = useState<string | null>(null)
 
   return (
     <div className="grid grid-cols-2 gap-2">
-      <ResolutionPicker
-        className="h-9 w-full"
-        width={width}
-        height={height}
-        ariaLabel={t('ui.resolution')}
-        onPick={(nextWidth, nextHeight) => patch({ width: nextWidth, height: nextHeight })}
-      />
+      <div
+        className="min-w-0"
+        title={
+          snappedSource
+            ? t('ui.resolutionUsesSource', snappedSource.width, snappedSource.height)
+            : undefined
+        }
+      >
+        <ResolutionPicker
+          className="h-9 w-full"
+          width={snappedSource ? snappedSource.width : width}
+          height={snappedSource ? snappedSource.height : height}
+          disabled={!!snappedSource}
+          ariaLabel={t('ui.resolution')}
+          onPick={(nextWidth, nextHeight) => patch({ width: nextWidth, height: nextHeight })}
+        />
+      </div>
       <label
         className={
           'flex h-9 min-w-0 items-center gap-2 rounded-md border border-line bg-paper px-2.5' +
@@ -613,10 +669,25 @@ const QuickGenerationControls = memo(function QuickGenerationControls(): React.J
           step={1}
           inputMode="numeric"
           disabled={medium}
-          value={medium ? MEDIUM_EFFORT_FIXED.steps : steps}
+          value={medium ? MEDIUM_EFFORT_FIXED.steps : (stepsDraft ?? String(steps))}
           onChange={(event) => {
-            const parsed = Number.parseInt(event.target.value, 10)
-            if (!Number.isNaN(parsed)) patch({ steps: Math.max(1, Math.min(50, parsed)) })
+            const raw = event.target.value
+            setStepsDraft(raw)
+            const parsed = Number.parseInt(raw, 10)
+            if (!Number.isNaN(parsed) && parsed >= 1) {
+              patch({ steps: Math.max(1, Math.min(50, parsed)) })
+            }
+          }}
+          onBlur={() => {
+            if (stepsDraft !== null) {
+              const parsed = Number.parseInt(stepsDraft, 10)
+              if (!Number.isNaN(parsed)) patch({ steps: Math.max(1, Math.min(50, parsed)) })
+              setStepsDraft(null)
+            }
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') event.currentTarget.blur()
+            else if (event.key === 'Escape') setStepsDraft(null)
           }}
           onFocus={(event) => event.currentTarget.select()}
         />

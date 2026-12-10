@@ -86,22 +86,26 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     const filtered = hasActiveSearchFilter(filter)
     const offset = reset ? 0 : get().images.length
     set({ loading: true })
-    const res = await window.nais.invoke('library:list', {
-      stackId: currentStack?.id ?? null,
-      limit: PAGE,
-      offset,
-      ...(filtered ? { filter, searchAllStacks } : {})
-    })
-    if (seq !== loadSeq) return // 더 최신 로드가 있으면 폐기
-    set({
-      images: reset ? res.items : [...get().images, ...res.items],
-      // 루트나 전체 스택 검색 중엔 최신 스택 목록을 반영한다 (필터 중 새 스택을 만들어도 메뉴에 바로 뜨게)
-      stacks: !currentStack || (filtered && searchAllStacks) ? res.stacks : get().stacks,
-      total: res.total,
-      unfilteredTotal: res.unfilteredTotal,
-      loading: false,
-      loaded: true
-    })
+    try {
+      const res = await window.nais.invoke('library:list', {
+        stackId: currentStack?.id ?? null,
+        limit: PAGE,
+        offset,
+        ...(filtered ? { filter, searchAllStacks } : {})
+      })
+      if (seq !== loadSeq) return // 더 최신 로드가 있으면 폐기
+      set({
+        images: reset ? res.items : [...get().images, ...res.items],
+        // 루트나 전체 스택 검색 중엔 최신 스택 목록을 반영한다 (필터 중 새 스택을 만들어도 메뉴에 바로 뜨게)
+        stacks: !currentStack || (filtered && searchAllStacks) ? res.stacks : get().stacks,
+        total: res.total,
+        unfilteredTotal: res.unfilteredTotal,
+        loading: false,
+        loaded: true
+      })
+    } catch {
+      if (seq === loadSeq) set({ loading: false, loaded: true })
+    }
   },
 
   setFilter: (filter) => {

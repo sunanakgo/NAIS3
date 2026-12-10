@@ -57,7 +57,7 @@ export function goBack(): boolean {
   // 옆으로 넘겨 놓은 편집 페이지는 현재 뷰 위의 한 장 — 뒤로 가기는 먼저 그 페이지를 덮는다
   const sidePage = useSidePageStore.getState()
   if (sidePage.page) {
-    sidePage.close()
+    sidePage.requestClose()
     return true
   }
   const v = backStack.pop()

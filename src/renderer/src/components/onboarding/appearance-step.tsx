@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import type { MessageId } from '@shared/i18n'
 import { mixHex } from '../../lib/color'
 import { useT } from '../../lib/i18n'
@@ -26,10 +27,18 @@ function paletteFor(presetId: string, mode: ThemeMode): Palette | undefined {
   return preset[mode] ?? preset.dark ?? preset.light
 }
 
-/** system 모드면 지금 OS가 고른 쪽 */
-function resolvedMode(theme: Theme): ThemeMode {
-  if (theme !== 'system') return theme
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+/** OS 다크모드 설정을 실시간으로 구독한다 */
+function useSystemMode(): ThemeMode {
+  const [mode, setMode] = useState<ThemeMode>(() =>
+    window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  )
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)')
+    const onChange = (e: MediaQueryListEvent): void => setMode(e.matches ? 'dark' : 'light')
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+  return mode
 }
 
 /**
@@ -159,7 +168,8 @@ export function AppearanceStep(): React.JSX.Element {
   const setTheme = useThemeStore((s) => s.setTheme)
   const presetId = useThemeStore((s) => s.presetId)
   const setPreset = useThemeStore((s) => s.setPreset)
-  const mode = resolvedMode(theme)
+  const systemMode = useSystemMode()
+  const mode: ThemeMode = theme === 'system' ? systemMode : theme
   const phone = useCompactLayout()
   return (
     <>

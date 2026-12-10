@@ -1,6 +1,7 @@
 import {
   BatteryCharging,
   Coins,
+  Copy,
   Download,
   Eye,
   EyeOff,
@@ -9,6 +10,7 @@ import {
   Keyboard,
   KeyRound,
   Image as ImageIcon,
+  Loader2,
   Minus,
   Palette,
   Plus,
@@ -16,16 +18,18 @@ import {
   Trash2,
   Upload
 } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   displayOpusUsagePercent,
   formatOpusUsageRefill,
+  isOpusUsageDepleted,
   opusUsagePercentSegments,
   opusUsagePurchasedPercent
 } from '@shared/anlas'
 import { normalizeDailyAnlasCap } from '@shared/anlas-guard'
 import { isLang, LANGUAGES, SUPPORTED_LANGUAGES, type MessageId } from '@shared/i18n'
 import type { NaiAccountInfo, NaiTokenStoreLockReason } from '@shared/types'
+import { ZOOM_FACTORS } from '@shared/zoom'
 import discordSvg from '../assets/discord.svg'
 import nais3Logo from '../assets/nais3-logo.svg'
 import { importBackup } from '../lib/backup-import'
@@ -208,6 +212,8 @@ function AppZoomRow(): React.JSX.Element {
     void window.nais.invoke('window:zoom', { command }).then((res) => setFactor(res.factor))
   }
   const percent = Math.round(factor * 100)
+  const minPercent = Math.round(ZOOM_FACTORS[0] * 100)
+  const maxPercent = Math.round(ZOOM_FACTORS[ZOOM_FACTORS.length - 1] * 100)
   const shortcut = formatCombo('Mod')
 
   return (
@@ -218,6 +224,7 @@ function AppZoomRow(): React.JSX.Element {
           variant="ghost"
           aria-label={t('ui.zoomOut')}
           title={t('ui.zoomOut')}
+          disabled={percent <= minPercent}
           onClick={() => zoom('out')}
         >
           <Minus size={14} />
@@ -227,6 +234,7 @@ function AppZoomRow(): React.JSX.Element {
           variant="ghost"
           aria-label={t('ui.zoomIn')}
           title={t('ui.zoomIn')}
+          disabled={percent >= maxPercent}
           onClick={() => zoom('in')}
         >
           <Plus size={14} />
@@ -258,16 +266,17 @@ function PageToggles(): React.JSX.Element {
   const hiddenPages = useLayoutStore((s) => s.hiddenPages)
   const setPageHidden = useLayoutStore((s) => s.setPageHidden)
   return (
-    <div className="flex gap-1">
+    <div className="flex flex-wrap gap-1">
       {TOGGLABLE_PAGES.map((p) => {
         const on = !hiddenPages.includes(p.id)
         return (
           <button
             key={p.id}
+            type="button"
             onClick={() => setPageHidden(p.id, on)}
             aria-pressed={on}
             className={cn(
-              'rounded-full border px-2.5 py-1 text-[12px] transition-colors',
+              'rounded-full border px-2.5 py-1 text-[12px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/40',
               on
                 ? 'border-accent bg-accent/10 text-accent-ink'
                 : 'border-line text-faint hover:text-ink'
@@ -505,10 +514,25 @@ function AnlasGuardRows(): React.JSX.Element {
   const [spentToday, setSpentToday] = useState<number | null>(null)
 
   // 저장된 상한이 바뀌면 입력란도 맞춘다 (렌더 중 동기화 — effect에서 setState하지 않게)
+  const effectiveCapText = shownCap !== guard.dailyCap ? String(guard.dailyCap) : capText
   if (shownCap !== guard.dailyCap) {
     setShownCap(guard.dailyCap)
     setCapText(String(guard.dailyCap))
   }
+  const capTextRef = useRef(effectiveCapText)
+  capTextRef.current = effectiveCapText
+  const dailyCapRef = useRef(guard.dailyCap)
+  dailyCapRef.current = guard.dailyCap
+  // 입력 직후 Escape·탭 전환으로 언마운트돼도 변경한 상한을 버리지 않는다
+  useEffect(
+    () => () => {
+      const next = normalizeDailyAnlasCap(capTextRef.current)
+      if (next !== dailyCapRef.current) {
+        useGenerationStore.getState().setAnlasGuard({ dailyCap: next })
+      }
+    },
+    []
+  )
   // 생성 후 잔액이 갱신되면(메인이 로그를 먼저 남김) 오늘 사용량도 다시 읽는다
   useEffect(() => {
     const refresh = (): void => {
@@ -524,6 +548,7 @@ function AnlasGuardRows(): React.JSX.Element {
     if (dailyCap !== guard.dailyCap) setGuard({ dailyCap })
   }
   const overCap = guard.dailyCapEnabled && spentToday !== null && spentToday >= guard.dailyCap
+  const capInactive = !guard.dailyCapEnabled || guard.blockPaid
 
   return (
     <>
@@ -537,12 +562,19 @@ function AnlasGuardRows(): React.JSX.Element {
       <Row label={t('ui.anlasGuardDailyCap')} hint={t('ui.anlasGuardDailyCapHint')}>
         <div className="flex items-center gap-2">
           <span
-            className={cn('text-[11.5px] tabular-nums', overCap ? 'text-danger-ink' : 'text-muted')}
+            className={cn(
+              'text-[11.5px] tabular-nums transition-opacity',
+              overCap ? 'text-danger-ink' : 'text-muted',
+              capInactive && 'opacity-50'
+            )}
           >
             {t('ui.anlasGuardTodayValueOfValue', spentToday ?? '-', guard.dailyCap)}
           </span>
           <Input
-            className="h-8 w-20 text-right font-mono"
+            className={cn(
+              'h-8 w-20 text-right font-mono transition-opacity',
+              capInactive && 'opacity-50'
+            )}
             aria-label={t('ui.anlasGuardDailyCapAmount')}
             type="number"
             min={0}
@@ -660,6 +692,7 @@ function StorageSection(): React.JSX.Element {
   const [format, setFormat] = useSetting('image_format', 'png')
   const [dateFolders, setDateFolders] = useBoolSetting('date_folders', true)
   const [historyDeleteFile, setHistoryDeleteFile] = useBoolSetting('history_delete_file', false)
+  const [backupRefreshKey, setBackupRefreshKey] = useState(0)
 
   return (
     <div className="flex flex-col gap-3">
@@ -726,71 +759,125 @@ function StorageSection(): React.JSX.Element {
               ? t('ui.browserWorkspaceBackup')
               : t('ui.naisWorkspaceBackup')}
         </p>
-        <BackupButtons />
+        <BackupButtons onImported={() => setBackupRefreshKey((k) => k + 1)} />
       </div>
       {/* 브라우저 작업 공간(IndexedDB)에는 앱이 남기는 DB 백업이 없다 */}
-      {window.nais.runtime !== 'browser' && <RecoverableBackups />}
+      {window.nais.runtime !== 'browser' && <RecoverableBackups key={backupRefreshKey} />}
     </div>
   )
 }
 
-function BackupButtons(): React.JSX.Element {
+function BackupButtons({ onImported }: { onImported: () => void }): React.JSX.Element {
   const t = useT()
   const browser = window.nais.runtime === 'browser'
+  const [busy, setBusy] = useState<'archive' | 'legacy' | 'import' | null>(null)
+
   async function exportArchive(): Promise<void> {
-    const result = await window.nais.invoke('backup:export', undefined)
-    if (result.error) {
-      toast(t('ui.backupExportError', result.error), 'error')
-      return
+    if (busy) return
+    setBusy('archive')
+    try {
+      const result = await window.nais.invoke('backup:export', undefined)
+      if (result.error) {
+        toast(t('ui.backupExportError', result.error), 'error')
+        return
+      }
+      if (!result.saved) return
+      // The Android app picks the folder itself: say where the file went, long enough to read
+      if (result.path) {
+        toast(t('ui.backupSavedTo', result.path), 'success', 6000)
+        return
+      }
+      const skipped = result.skippedFiles
+        ? t('ui.backupMissingSourcesSkipped', result.skippedFiles)
+        : ''
+      toast(
+        browser ? t('ui.exportComplete') : t('ui.naisArchiveExported', skipped),
+        result.skippedFiles ? 'info' : 'success'
+      )
+    } catch (err) {
+      toast(t('ui.backupExportError', err instanceof Error ? err.message : String(err)), 'error')
+    } finally {
+      setBusy(null)
     }
-    if (!result.saved) return
-    // The Android app picks the folder itself: say where the file went, long enough to read
-    if (result.path) {
-      toast(t('ui.backupSavedTo', result.path), 'success', 6000)
-      return
-    }
-    const skipped = result.skippedFiles
-      ? t('ui.backupMissingSourcesSkipped', result.skippedFiles)
-      : ''
-    toast(
-      browser ? t('ui.exportComplete') : t('ui.naisArchiveExported', skipped),
-      result.skippedFiles ? 'info' : 'success'
-    )
   }
 
   async function exportLegacy(): Promise<void> {
-    const result = await window.nais.invoke('backup:exportLegacy', undefined)
-    if (result.error) {
-      toast(t('ui.backupExportError', result.error), 'error')
-      return
+    if (busy) return
+    setBusy('legacy')
+    try {
+      const result = await window.nais.invoke('backup:exportLegacy', undefined)
+      if (result.error) {
+        toast(t('ui.backupExportError', result.error), 'error')
+        return
+      }
+      if (result.saved) toast(t('ui.legacyJsonExported'), 'success')
+    } catch (err) {
+      toast(t('ui.backupExportError', err instanceof Error ? err.message : String(err)), 'error')
+    } finally {
+      setBusy(null)
     }
-    if (result.saved) toast(t('ui.legacyJsonExported'), 'success')
+  }
+
+  async function runImport(): Promise<void> {
+    if (busy) return
+    setBusy('import')
+    try {
+      const ok = await askConfirm(t('ui.importData'), {
+        message: t('ui.importingDataMayOverwriteExistingDataContinue'),
+        confirmLabel: t('ui.import'),
+        danger: true
+      })
+      if (!ok) return
+      if (await importBackup()) onImported()
+    } catch (err) {
+      toast(t('ui.importErrorValue', err instanceof Error ? err.message : String(err)), 'error')
+    } finally {
+      setBusy(null)
+    }
   }
 
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2">
-      <Button variant="default" className="gap-1.5" onClick={() => void exportArchive()}>
-        <Upload size={14} /> {browser ? t('ui.export') : t('ui.exportNaisArchive')}
+      <Button
+        variant="default"
+        className="gap-1.5"
+        disabled={busy !== null}
+        onClick={() => void exportArchive()}
+      >
+        {busy === 'archive' ? (
+          <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
+        ) : (
+          <Upload size={14} />
+        )}{' '}
+        {browser ? t('ui.export') : t('ui.exportNaisArchive')}
       </Button>
       {!browser && (
-        <Button variant="ghost" className="gap-1.5" onClick={() => void exportLegacy()}>
-          <Upload size={14} /> {t('ui.legacyJson')}
+        <Button
+          variant="ghost"
+          className="gap-1.5"
+          disabled={busy !== null}
+          onClick={() => void exportLegacy()}
+        >
+          {busy === 'legacy' ? (
+            <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
+          ) : (
+            <Upload size={14} />
+          )}{' '}
+          {t('ui.legacyJson')}
         </Button>
       )}
       <Button
         variant="default"
         className="gap-1.5"
-        onClick={async () => {
-          const ok = await askConfirm(t('ui.importData'), {
-            message: t('ui.importingDataMayOverwriteExistingDataContinue'),
-            confirmLabel: t('ui.import'),
-            danger: true
-          })
-          if (!ok) return
-          await importBackup()
-        }}
+        disabled={busy !== null}
+        onClick={() => void runImport()}
       >
-        <Download size={14} /> {t('ui.import')}
+        {busy === 'import' ? (
+          <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
+        ) : (
+          <Download size={14} />
+        )}{' '}
+        {t('ui.import')}
       </Button>
     </div>
   )
@@ -804,11 +891,16 @@ function ShortcutsSection(): React.JSX.Element {
   const setBinding = useShortcutsStore((s) => s.setBinding)
   const resetDefaults = useShortcutsStore((s) => s.resetDefaults)
 
+  // 탭 전환이나 설정창 닫힘으로 언마운트될 때 녹화 상태가 남아 전역 단축키가 막히지 않게 정리
+  useEffect(() => () => setRecording(null), [setRecording])
+
   // 녹화 중 키 입력을 캡처
   useEffect(() => {
     if (!recording) return
     const onKey = (e: KeyboardEvent): void => {
       e.preventDefault()
+      e.stopPropagation()
+      if (e.repeat) return
       if (e.key === 'Escape') {
         setRecording(null)
         return
@@ -833,9 +925,12 @@ function ShortcutsSection(): React.JSX.Element {
           <div key={action} className="flex items-center justify-between gap-4 py-2.5">
             <span className="text-[13px] text-ink">{t(SHORTCUT_LABELS[action])}</span>
             <button
+              type="button"
+              aria-pressed={recording === action}
+              aria-label={`${t(SHORTCUT_LABELS[action])}: ${recording === action ? t('ui.pressKeys') : formatCombo(bindings[action])}`}
               onClick={() => setRecording(recording === action ? null : action)}
               className={cn(
-                'min-w-24 rounded-md border px-3 py-1 text-center font-mono text-[12px] transition-colors',
+                'min-w-24 rounded-md border px-3 py-1 text-center font-mono text-[12px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/40',
                 recording === action
                   ? 'border-accent bg-accent/10 text-accent-ink'
                   : 'border-line bg-surface-2/60 text-muted hover:text-ink'
@@ -853,6 +948,7 @@ function ShortcutsSection(): React.JSX.Element {
 function AccountSection(): React.JSX.Element {
   const t = useT()
   const [draft, setDraft] = useState('')
+  const [showDraftToken, setShowDraftToken] = useState(false)
   const [label, setLabel] = useState('')
   const [status, setStatus] = useState<'idle' | 'checking' | 'ok' | 'fail'>('idle')
   const [message, setMessage] = useState('')
@@ -906,29 +1002,49 @@ function AccountSection(): React.JSX.Element {
       })
       return
     }
-    const { token } = await window.nais.invoke('nai:revealAccountToken', { id })
-    if (token) setRevealed((current) => ({ ...current, [id]: token }))
+    try {
+      const { token } = await window.nais.invoke('nai:revealAccountToken', { id })
+      if (token) setRevealed((current) => ({ ...current, [id]: token }))
+    } catch {
+      refresh(false)
+    }
+  }
+
+  async function copyToken(token: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(token)
+      toast(t('ui.copiedToClipboard'), 'success')
+    } catch {
+      toast(t('ui.copyFailed'), 'error')
+    }
   }
 
   async function addAccount(): Promise<void> {
-    if (!draft.trim()) return
+    if (!draft.trim() || status === 'checking' || locked) return
     setStatus('checking')
-    const result = await window.nais.invoke('nai:addAccount', {
-      token: draft.trim(),
-      ...(label.trim() ? { label: label.trim() } : {})
-    })
-    if (result.valid) {
-      setStatus('ok')
-      if (result.subscription) {
-        useGenerationStore.getState().setSubscriptionTier(result.subscription.tier)
+    try {
+      const result = await window.nais.invoke('nai:addAccount', {
+        token: draft.trim(),
+        ...(label.trim() ? { label: label.trim() } : {})
+      })
+      if (result.valid) {
+        setStatus('ok')
+        if (result.subscription) {
+          useGenerationStore.getState().setSubscriptionTier(result.subscription.tier)
+        }
+        setMessage(t('ui.accountAddedValue', result.subscription?.tier ?? '?'))
+        setDraft('')
+        setLabel('')
+        setShowDraftToken(false)
+        refresh()
+      } else {
+        setStatus('fail')
+        setMessage(result.error ?? t('ui.tokenValidationFailed'))
       }
-      setMessage(t('ui.accountAddedValue', result.subscription?.tier ?? '?'))
-      setDraft('')
-      setLabel('')
-      refresh()
-    } else {
+    } catch {
+      // 예외 원문은 IPC 내부 문구("Error invoking remote method ...")라 번역된 안내만 보여 준다
       setStatus('fail')
-      setMessage(result.error ?? t('ui.tokenValidationFailed'))
+      setMessage(t('ui.tokenValidationFailed'))
     }
   }
 
@@ -987,6 +1103,8 @@ function AccountSection(): React.JSX.Element {
   }
 
   const activeAccount = accounts.find((account) => account.active)
+  const opusDepleted = opusUsage ? isOpusUsageDepleted(opusUsage) : false
+  const opusPercent = opusUsage ? displayOpusUsagePercent(opusUsage) : null
   const opusUsageSegments = opusUsage ? opusUsagePercentSegments(opusUsage) : [0]
   const opusPurchased = opusUsage ? opusUsagePurchasedPercent(opusUsage) : 0
 
@@ -1014,28 +1132,43 @@ function AccountSection(): React.JSX.Element {
       <div className="grid min-w-0 grid-cols-[7rem_minmax(0,1fr)_auto] gap-1.5">
         <Input
           className="w-28 shrink-0"
+          aria-label={t('ui.nameOptional')}
           value={label}
           placeholder={t('ui.accountValue', accounts.length + 1)}
           maxLength={60}
           disabled={locked}
           onChange={(e) => setLabel(e.target.value)}
         />
-        <Input
-          className="min-w-0 font-mono"
-          value={draft}
-          placeholder="pst-..."
-          autoComplete="off"
-          spellCheck={false}
-          disabled={locked}
-          onChange={(e) => {
-            setDraft(e.target.value)
-            setStatus('idle')
-          }}
-          onKeyDown={(e) => e.key === 'Enter' && void addAccount()}
-        />
+        <div className="relative min-w-0">
+          <Input
+            type={showDraftToken ? 'text' : 'password'}
+            className="min-w-0 pr-8 font-mono"
+            aria-label={t('ui.onboardingTokenLabel')}
+            value={draft}
+            placeholder="pst-..."
+            autoComplete="off"
+            spellCheck={false}
+            disabled={locked}
+            onChange={(e) => {
+              setDraft(e.target.value)
+              setStatus('idle')
+            }}
+            onKeyDown={(e) => e.key === 'Enter' && void addAccount()}
+          />
+          <button
+            type="button"
+            disabled={locked}
+            aria-label={showDraftToken ? t('ui.hideToken') : t('ui.showToken')}
+            title={showDraftToken ? t('ui.hideToken') : t('ui.showToken')}
+            onClick={() => setShowDraftToken((v) => !v)}
+            className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1 text-faint outline-none transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40 disabled:pointer-events-none disabled:opacity-50"
+          >
+            {showDraftToken ? <EyeOff size={13} /> : <Eye size={13} />}
+          </button>
+        </div>
         <Button
           variant="accent"
-          disabled={status === 'checking' || locked}
+          disabled={!draft.trim() || status === 'checking' || locked}
           onClick={() => void addAccount()}
         >
           {status === 'checking' ? t('ui.checking') : t('ui.add')}
@@ -1044,8 +1177,16 @@ function AccountSection(): React.JSX.Element {
       {plaintextStorage && !locked && (
         <p className="text-[11.5px] text-danger-ink">{t('ui.naiTokenPlaintextStorageWarning')}</p>
       )}
-      {status === 'ok' && <span className="text-[12px] text-accent-ink">{message}</span>}
-      {status === 'fail' && <span className="text-[12px] text-danger-ink">{message}</span>}
+      {status === 'ok' && (
+        <span role="status" className="text-[12px] text-accent-ink">
+          {message}
+        </span>
+      )}
+      {status === 'fail' && (
+        <span role="alert" className="text-[12px] text-danger-ink">
+          {message}
+        </span>
+      )}
 
       <div className="min-w-0 space-y-1.5">
         {accounts.length === 0 && !locked ? (
@@ -1055,70 +1196,102 @@ function AccountSection(): React.JSX.Element {
         ) : (
           accounts.map((account) => {
             const percent = account.usage ? displayOpusUsagePercent(account.usage) : null
+            const accountDepleted = account.usage ? isOpusUsageDepleted(account.usage) : false
             const purchased = account.usage ? opusUsagePurchasedPercent(account.usage) : 0
             const masked = `${account.prefix}${'*'.repeat(Math.max(4, account.length - 8))}${account.suffix}`
+            const revealedToken = revealed[account.id]
             return (
               <div
                 key={account.id}
                 className={cn(
-                  'flex min-w-0 items-center gap-2 overflow-hidden rounded-lg border bg-surface-2/40 p-2.5',
+                  'flex min-w-0 flex-col gap-1.5 overflow-hidden rounded-lg border bg-surface-2/40 p-2.5',
                   account.active ? 'border-accent/70' : 'border-line'
                 )}
               >
-                <button
-                  type="button"
-                  className="min-w-0 flex-1 text-left"
-                  disabled={busyId !== null || account.active}
-                  onClick={() => void activateAccount(account.id)}
-                >
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span className="min-w-0 truncate text-[12.5px] font-medium text-ink">
-                      {account.label}
-                    </span>
-                    {account.active && (
-                      <span className="rounded bg-accent/15 px-1.5 py-0.5 text-[9.5px] text-accent-ink">
-                        {t('ui.active')}
+                <div className="flex min-w-0 items-center gap-2">
+                  <button
+                    type="button"
+                    className={cn(
+                      'min-w-0 flex-1 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
+                      !account.active && busyId === null && 'cursor-pointer hover:opacity-90'
+                    )}
+                    disabled={busyId !== null || account.active}
+                    onClick={() => void activateAccount(account.id)}
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="min-w-0 truncate text-[12.5px] font-medium text-ink">
+                        {account.label}
                       </span>
+                      {account.active && (
+                        <span className="rounded bg-accent/15 px-1.5 py-0.5 text-[9.5px] text-accent-ink">
+                          {t('ui.active')}
+                        </span>
+                      )}
+                      {account.tier && (
+                        <span className="text-[10px] uppercase text-faint">{account.tier}</span>
+                      )}
+                      {busyId === account.id && (
+                        <Loader2
+                          size={12}
+                          className="shrink-0 animate-spin text-muted motion-reduce:animate-none"
+                        />
+                      )}
+                    </div>
+                    {!revealedToken && (
+                      <p className="mt-1 truncate font-mono text-[10.5px] text-faint">{masked}</p>
                     )}
-                    {account.tier && (
-                      <span className="text-[10px] uppercase text-faint">{account.tier}</span>
-                    )}
+                    <p className="mt-1 text-[10.5px] text-muted">
+                      {account.tier === 'opus'
+                        ? percent === null
+                          ? t('ui.v5GaugeUnavailable')
+                          : accountDepleted
+                            ? t('ui.v5ValueDepleted', percent)
+                            : purchased > 0
+                              ? `V5 ${percent}% · ${t('ui.v5ExtraUsageValue', purchased)}`
+                              : `V5 ${percent}%`
+                        : account.tier
+                          ? `Anlas ${account.anlas?.toLocaleString() ?? '—'}`
+                          : t('ui.statusUnavailable')}
+                    </p>
+                  </button>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    aria-label={`${revealedToken ? t('ui.hideToken') : t('ui.showToken')} (${account.label})`}
+                    title={revealedToken ? t('ui.hideToken') : t('ui.showToken')}
+                    onClick={() => void toggleReveal(account.id)}
+                  >
+                    {revealedToken ? <EyeOff size={14} /> : <Eye size={14} />}
+                  </Button>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className="hover:text-danger-ink"
+                    disabled={busyId !== null}
+                    aria-label={`${t('ui.deleteAccount')} (${account.label})`}
+                    title={t('ui.deleteAccount')}
+                    onClick={() => void removeAccount(account)}
+                  >
+                    <Trash2 size={14} />
+                  </Button>
+                </div>
+                {revealedToken && (
+                  <div className="flex min-w-0 items-center gap-1.5 rounded border border-line bg-paper px-2 py-1">
+                    <code className="min-w-0 flex-1 select-text break-all font-mono text-[10.5px] text-ink">
+                      {revealedToken}
+                    </code>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="size-6 shrink-0"
+                      aria-label={`${t('ui.copyToken')} (${account.label})`}
+                      title={t('ui.copyToken')}
+                      onClick={() => void copyToken(revealedToken)}
+                    >
+                      <Copy size={12} />
+                    </Button>
                   </div>
-                  <p className="mt-1 truncate font-mono text-[10.5px] text-faint">
-                    {revealed[account.id] ?? masked}
-                  </p>
-                  <p className="mt-1 text-[10.5px] text-muted">
-                    {account.tier === 'opus'
-                      ? percent === null
-                        ? t('ui.v5GaugeUnavailable')
-                        : account.usage?.isNegative
-                          ? t('ui.v5ValueDepleted', percent)
-                          : purchased > 0
-                            ? `V5 ${percent}% · ${t('ui.v5ExtraUsageValue', purchased)}`
-                            : `V5 ${percent}%`
-                      : account.tier
-                        ? `Anlas ${account.anlas?.toLocaleString() ?? '—'}`
-                        : t('ui.statusUnavailable')}
-                  </p>
-                </button>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  title={revealed[account.id] ? t('ui.hideToken') : t('ui.showToken')}
-                  onClick={() => void toggleReveal(account.id)}
-                >
-                  {revealed[account.id] ? <EyeOff size={14} /> : <Eye size={14} />}
-                </Button>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  className="hover:text-danger-ink"
-                  disabled={busyId !== null}
-                  title={t('ui.deleteAccount')}
-                  onClick={() => void removeAccount(account)}
-                >
-                  <Trash2 size={14} />
-                </Button>
+                )}
               </div>
             )
           })
@@ -1147,26 +1320,34 @@ function AccountSection(): React.JSX.Element {
             <p className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink">
               <BatteryCharging
                 size={13}
-                className={opusUsage?.isNegative ? 'text-danger-ink' : 'text-accent-ink'}
+                className={opusDepleted ? 'text-danger-ink' : 'text-accent-ink'}
               />
               {t('ui.v5Usage')}
             </p>
             <span className="font-mono text-[15px] text-ink">
-              {opusUsage ? `${displayOpusUsagePercent(opusUsage)}%` : '—'}
+              {opusPercent !== null ? `${opusPercent}%` : '—'}
             </span>
           </div>
           {/* 부스트로 100%를 넘으면 100 단위로 칸이 늘어난다(198% = 100+98).
               flex-1 대신 grid minmax(0,1fr) — 칸이 늘어도 폭을 벗어나지 않는다 (PR #6) */}
           <div
+            role="progressbar"
+            aria-label={t('ui.v5Usage')}
+            aria-valuenow={opusPercent ?? undefined}
+            aria-valuemin={0}
+            aria-valuemax={Math.max(100, opusUsageSegments.length * 100)}
             className="grid h-2 w-full min-w-0 gap-1 overflow-hidden"
             style={{ gridTemplateColumns: `repeat(${opusUsageSegments.length}, minmax(0, 1fr))` }}
           >
             {opusUsageSegments.map((percent, index) => (
-              <div key={index} className="h-full min-w-0 overflow-hidden rounded-full bg-paper">
+              <div
+                key={index}
+                className="h-full min-w-0 overflow-hidden rounded-full bg-paper inset-ring inset-ring-faint"
+              >
                 <div
                   className={cn(
                     'h-full rounded-full transition-[width] duration-300 motion-reduce:transition-none',
-                    opusUsage?.isNegative ? 'bg-danger' : 'bg-accent'
+                    opusDepleted ? 'bg-danger' : 'bg-accent'
                   )}
                   style={{ width: `${percent}%` }}
                 />
@@ -1176,7 +1357,7 @@ function AccountSection(): React.JSX.Element {
           <p className="mt-2 text-[10.5px] text-muted">
             {/* 소진 상태에서도 충전 속도·중단 여부를 함께 보여 준다 */}
             {opusUsage
-              ? opusUsage.isNegative
+              ? opusDepleted
                 ? `${
                     canAutoSwitch && autoSwitch
                       ? t('ui.depletedWillSwitchToAnAvailableAccountBeforeTheNextV5Generation')
@@ -1336,13 +1517,19 @@ export function SettingsDialog({
     </nav>
   )
 
+  const scrollRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = 0
+  }, [shown])
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         aria-describedby={undefined}
         className={cn(
           'grid max-w-[640px] grid-rows-[1fr] gap-0 overflow-hidden p-0',
-          compact ? 'h-[85dvh]' : 'h-[62vh]'
+          compact ? 'h-[85dvh]' : 'h-[min(680px,82vh)] min-h-[460px]'
         )}
       >
         <DialogTitle className="sr-only">{t('ui.settings')}</DialogTitle>
@@ -1365,15 +1552,16 @@ export function SettingsDialog({
             {/* 헤더 — 섹션명. 우측 상단 X가 이 영역 위에 놓여 본문과 겹치지 않는다 */}
             <div
               className={cn(
-                'flex shrink-0 items-center border-b border-line py-3.5',
-                compact ? 'px-4' : 'px-6'
+                'flex shrink-0 items-center border-b border-line py-3.5 pr-12',
+                compact ? 'pl-4' : 'pl-6'
               )}
             >
-              <h2 className="text-[14px] font-semibold text-ink">
+              <h2 className="truncate text-[14px] font-semibold text-ink">
                 {t(NAV.find((n) => n.id === shown)?.label ?? 'ui.settings')}
               </h2>
             </div>
             <div
+              ref={scrollRef}
               className={cn(
                 'min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto py-5 no-scrollbar',
                 compact ? 'px-4' : 'px-6'

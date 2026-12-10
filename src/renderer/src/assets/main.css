@@ -248,6 +248,12 @@ body {
 }
 
 /* UI 크기 배율 — 하드코딩된 픽셀 텍스트 크기를 --ui-scale로 일괄 조정 (WHIMS 패턴) */
+[class*='text-[9px]'] {
+  font-size: calc(9px * var(--ui-scale)) !important;
+}
+[class*='text-[9.5px]'] {
+  font-size: calc(9.5px * var(--ui-scale)) !important;
+}
 [class*='text-[10px]'] {
   font-size: calc(10px * var(--ui-scale)) !important;
 }
@@ -269,14 +275,26 @@ body {
 [class*='text-[13px]'] {
   font-size: calc(13px * var(--ui-scale)) !important;
 }
+[class*='text-[13.5px]'] {
+  font-size: calc(13.5px * var(--ui-scale)) !important;
+}
 [class*='text-[14px]'] {
   font-size: calc(14px * var(--ui-scale)) !important;
+}
+[class*='text-[14.5px]'] {
+  font-size: calc(14.5px * var(--ui-scale)) !important;
 }
 [class*='text-[15px]'] {
   font-size: calc(15px * var(--ui-scale)) !important;
 }
 [class*='text-[16px]'] {
   font-size: calc(16px * var(--ui-scale)) !important;
+}
+[class*='text-[17px]'] {
+  font-size: calc(17px * var(--ui-scale)) !important;
+}
+[class*='text-[18px]'] {
+  font-size: calc(18px * var(--ui-scale)) !important;
 }
 
 textarea,

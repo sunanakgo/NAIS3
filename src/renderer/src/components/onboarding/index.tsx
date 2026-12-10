@@ -137,6 +137,10 @@ export function Onboarding(): React.JSX.Element {
   const chromeOffset = useHeightGap(headerRef, footerRef)
   const scrollerRef = useRef<HTMLDivElement>(null)
   const moreBelow = useMoreBelow(scrollerRef)
+
+  useEffect(() => {
+    if (scrollerRef.current) scrollerRef.current.scrollTop = 0
+  }, [index])
   const zoom = useLargeScreenZoom()
   // 휴대폰 — 카드 없이 화면 전체를 쓰고, 큰 '다음' 버튼을 엄지 자리(맨 아래)에 둔다
   const compact = useCompactLayout()
@@ -181,7 +185,7 @@ export function Onboarding(): React.JSX.Element {
           aria-current={i === index ? 'step' : undefined}
           className={cn(
             'size-2 rounded-full transition-colors duration-300',
-            i === index ? 'bg-ink' : 'bg-line'
+            i === index ? 'bg-ink' : 'bg-faint/50'
           )}
         />
       ))}

@@ -10,6 +10,7 @@ import {
 } from '../../lib/backup-recovery'
 import { useT } from '../../lib/i18n'
 import { cn } from '../../lib/utils'
+import { toast } from '../../stores/toast-store'
 import { Button } from '../ui/button'
 import { ResultBox, type StepProps } from './parts'
 import { FOOT_NOTE, PANEL } from './styles'
@@ -62,8 +63,19 @@ export function ImportStep({ done, onDone, busy, onBusyChange }: StepProps): Rea
                 disabled={busy}
                 onClick={async () => {
                   onBusyChange(true)
-                  // 성공하면 앱이 다시 시작된다 — 그때까지 온보딩 이동을 잠가 둔다
-                  if (!(await restoreRecoverableBackup(found))) onBusyChange(false)
+                  try {
+                    // 성공하면 앱이 다시 시작된다 — 그때까지 온보딩 이동을 잠가 둔다
+                    if (await restoreRecoverableBackup(found)) return
+                  } catch (err) {
+                    toast(
+                      t(
+                        'ui.recoveryRestoreFailed',
+                        err instanceof Error ? err.message : String(err)
+                      ),
+                      'error'
+                    )
+                  }
+                  onBusyChange(false)
                 }}
               >
                 <ArchiveRestore size={16} /> {t('ui.restoreThisBackup')}
@@ -81,6 +93,11 @@ export function ImportStep({ done, onDone, busy, onBusyChange }: StepProps): Rea
                   setJustImported(true)
                   onDone()
                 }
+              } catch (err) {
+                toast(
+                  t('ui.importErrorValue', err instanceof Error ? err.message : String(err)),
+                  'error'
+                )
               } finally {
                 onBusyChange(false)
               }

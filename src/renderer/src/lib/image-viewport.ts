@@ -37,6 +37,8 @@ export function useImageViewport(
   viewportRef: React.RefObject<HTMLDivElement | null>
   frameStyle: CSSProperties
   zoomLabel: string
+  canZoomIn: boolean
+  canZoomOut: boolean
   zoomIn: () => void
   zoomOut: () => void
   resetView: () => void
@@ -44,6 +46,7 @@ export function useImageViewport(
   movePan: (event: ReactPointerEvent) => boolean
   endPan: (event: ReactPointerEvent) => void
   panning: boolean
+  spaceHeld: boolean
 } {
   const imageKey = `${width}x${height}`
   const viewportRef = useRef<HTMLDivElement>(null)
@@ -58,6 +61,7 @@ export function useImageViewport(
       ? storedTransform
       : { key: imageKey, zoom: 1, pan: { x: 0, y: 0 } }
   const [panning, setPanning] = useState(false)
+  const [spaceHeldState, setSpaceHeldState] = useState(false)
   const panStart = useRef<{ pointer: Point; pan: Point; pointerId: number } | null>(null)
   const spaceHeld = useRef(false)
   // 터치 제스처는 네이티브 리스너가 다루므로, 렌더 사이의 최신 값을 ref로 넘겨 준다
@@ -80,22 +84,32 @@ export function useImageViewport(
   }, [])
 
   useEffect(() => {
+    const releaseSpace = (): void => {
+      if (!spaceHeld.current) return
+      spaceHeld.current = false
+      setSpaceHeldState(false)
+    }
     const onKeyDown = (event: KeyboardEvent): void => {
       const target = event.target as HTMLElement | null
       if (event.code !== 'Space' || target?.closest('input, textarea, [contenteditable="true"]'))
         return
-      spaceHeld.current = true
+      if (!spaceHeld.current) {
+        spaceHeld.current = true
+        setSpaceHeldState(true)
+      }
       // Keep native keyboard activation while tracking Space for the next drag.
       if (!target?.closest('button, [role="slider"]')) event.preventDefault()
     }
     const onKeyUp = (event: KeyboardEvent): void => {
-      if (event.code === 'Space') spaceHeld.current = false
+      if (event.code === 'Space') releaseSpace()
     }
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', releaseSpace)
     return () => {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('blur', releaseSpace)
     }
   }, [])
 
@@ -107,16 +121,33 @@ export function useImageViewport(
   const frameWidth = Math.max(1, Math.round(width * fitScale))
   const frameHeight = Math.max(1, Math.round(height * fitScale))
 
-  const setZoomCentered = useCallback(
-    (next: number): void => {
-      const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next))
-      setStoredTransform({
-        key: imageKey,
-        zoom,
-        pan: zoom === 1 ? { x: 0, y: 0 } : transform.pan
+  const clampPan = useCallback(
+    (pan: Point, zoom: number): Point => {
+      if (zoom <= MIN_ZOOM) return { x: 0, y: 0 }
+      const maxX = Math.max(0, (frameWidth * zoom - viewportSize.width) / 2 + 48)
+      const maxY = Math.max(0, (frameHeight * zoom - viewportSize.height) / 2 + 48)
+      return {
+        x: Math.min(maxX, Math.max(-maxX, pan.x)),
+        y: Math.min(maxY, Math.max(-maxY, pan.y))
+      }
+    },
+    [frameWidth, frameHeight, viewportSize.width, viewportSize.height]
+  )
+
+  const scaleZoomCentered = useCallback(
+    (factor: number): void => {
+      setStoredTransform((current) => {
+        const previous =
+          current.key === imageKey ? current : { key: imageKey, zoom: 1, pan: { x: 0, y: 0 } }
+        const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, previous.zoom * factor))
+        const pan =
+          zoom === MIN_ZOOM
+            ? { x: 0, y: 0 }
+            : clampPan(zoomAroundPoint(previous.pan, previous.zoom, zoom, { x: 0, y: 0 }), zoom)
+        return { key: imageKey, zoom, pan }
       })
     },
-    [imageKey, transform.pan]
+    [imageKey, clampPan]
   )
 
   const resetView = useCallback((): void => {
@@ -134,23 +165,29 @@ export function useImageViewport(
         x: event.clientX - rect.left - rect.width / 2,
         y: event.clientY - rect.top - rect.height / 2
       }
+      const deltaY =
+        event.deltaMode === 1
+          ? event.deltaY * 16
+          : event.deltaMode === 2
+            ? event.deltaY * (rect.height || 600)
+            : event.deltaY
       setStoredTransform((current) => {
         const previous =
           current.key === imageKey ? current : { key: imageKey, zoom: 1, pan: { x: 0, y: 0 } }
         const next = Math.min(
           MAX_ZOOM,
-          Math.max(MIN_ZOOM, previous.zoom * Math.exp(-event.deltaY * 0.0015))
+          Math.max(MIN_ZOOM, previous.zoom * Math.exp(-deltaY * 0.0015))
         )
         return {
           key: imageKey,
           zoom: next,
-          pan: zoomAroundPoint(previous.pan, previous.zoom, next, pointer)
+          pan: clampPan(zoomAroundPoint(previous.pan, previous.zoom, next, pointer), next)
         }
       })
     }
     viewport.addEventListener('wheel', onWheel, { passive: false })
     return () => viewport.removeEventListener('wheel', onWheel)
-  }, [imageKey])
+  }, [imageKey, clampPan])
 
   // 터치: 캡처 단계에서 먼저 받아, 핀치·끌기 중엔 안쪽 캔버스(그리기)로 이벤트를 넘기지 않는다
   useEffect(() => {
@@ -267,10 +304,13 @@ export function useImageViewport(
     setStoredTransform({
       key: imageKey,
       zoom: transform.zoom,
-      pan: {
-        x: start.pan.x + event.clientX - start.pointer.x,
-        y: start.pan.y + event.clientY - start.pointer.y
-      }
+      pan: clampPan(
+        {
+          x: start.pan.x + event.clientX - start.pointer.x,
+          y: start.pan.y + event.clientY - start.pointer.y
+        },
+        transform.zoom
+      )
     })
     return true
   }
@@ -292,12 +332,15 @@ export function useImageViewport(
       transformOrigin: 'center center'
     },
     zoomLabel: `${Math.round(transform.zoom * 100)}%`,
-    zoomIn: () => setZoomCentered(transform.zoom * 1.25),
-    zoomOut: () => setZoomCentered(transform.zoom / 1.25),
+    canZoomIn: transform.zoom < MAX_ZOOM - 0.001,
+    canZoomOut: transform.zoom > MIN_ZOOM + 0.001,
+    zoomIn: () => scaleZoomCentered(1.25),
+    zoomOut: () => scaleZoomCentered(1 / 1.25),
     resetView,
     beginPan,
     movePan,
     endPan,
-    panning
+    panning,
+    spaceHeld: spaceHeldState
   }
 }

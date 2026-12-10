@@ -143,6 +143,9 @@ export interface QueueStatus {
   delayMs: number
 }
 
+/** prompt: the system can still ask; denied: only its settings can allow notifications */
+export type NotifyPermission = 'granted' | 'prompt' | 'denied'
+
 /** Anlas 가드가 요청을 막아 큐를 멈춤 — reason은 사용자에게 보일 이유, stopped는 함께 멈춘 대기 항목 수 */
 export interface QueueHalt {
   reason: string
@@ -737,6 +740,12 @@ export interface IpcInvokeMap {
     req: { done: number; failed: number; stopped?: string }
     res: void
   }
+  /** Whether the completion notification can appear; denied: only the system settings allow it */
+  'notify:permission': { req: void; res: { state: NotifyPermission } }
+  /** Asks to allow notifications where the system can still ask (Android 13+) */
+  'notify:requestPermission': { req: void; res: { state: NotifyPermission } }
+  /** Opens the system's notification settings for the app (Android) */
+  'notify:openSettings': { req: void; res: void }
   /** 디렉터 툴 실행 — 결과를 히스토리에 저장하고 파일 경로 + 결과 base64 반환 */
   'director:run': {
     req: { method: DirectorMethod; imageBase64: string; prompt?: string; defry?: number }
@@ -808,7 +817,8 @@ export interface IpcInvokeMap {
   /** 전체 데이터 .nais 내보내기 (저장 다이얼로그) */
   'backup:export': {
     req: void
-    res: { saved: boolean; skippedFiles?: number; error?: string }
+    /** path: 앱이 위치를 정해 저장했을 때(Android) 파일 관리자에 보이는 그 파일의 위치 */
+    res: { saved: boolean; skippedFiles?: number; error?: string; path?: string }
   }
   /** 이전 NAIS3 버전에서 읽을 수 있는 JSON 내보내기 */
   'backup:exportLegacy': {

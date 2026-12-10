@@ -25,9 +25,6 @@ import {
   closestCenter,
   DndContext,
   DragOverlay,
-  PointerSensor,
-  useSensor,
-  useSensors,
   type DragEndEvent,
   type DragStartEvent
 } from '@dnd-kit/core'
@@ -43,6 +40,8 @@ import { useResolutionsStore } from '../stores/resolutions-store'
 import { askConfirm, askText } from '../stores/dialog-store'
 import { toast } from '../stores/toast-store'
 import { cn } from '../lib/utils'
+import { DRAGGABLE_TOUCH, useDragSensors } from '../lib/drag-sensors'
+import { isAndroid, useCompactLayout } from '../lib/platform'
 import { ReserveCount } from './reserve-count'
 import { SceneCastDialog } from './scene-cast-dialog'
 import { SceneDetail } from './scene-detail'
@@ -129,7 +128,7 @@ function PresetDropdown(): React.JSX.Element {
                   </div>
                   <button
                     type="button"
-                    className="shrink-0 rounded p-1 text-faint opacity-0 outline-none hover:text-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/40 group-hover:opacity-100"
+                    className="shrink-0 rounded p-1 text-faint opacity-0 outline-none hover:text-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/40 group-hover:opacity-100 touch:opacity-100"
                     onClick={async () => {
                       setOpen(false)
                       const name = await askText(t('ui.presetName'), p.name)
@@ -143,7 +142,7 @@ function PresetDropdown(): React.JSX.Element {
                   {presets.length > 1 && (
                     <button
                       type="button"
-                      className="shrink-0 rounded p-1 text-faint opacity-0 outline-none hover:text-danger-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/40 group-hover:opacity-100"
+                      className="shrink-0 rounded p-1 text-faint opacity-0 outline-none hover:text-danger-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/40 group-hover:opacity-100 touch:opacity-100"
                       onClick={async () => {
                         setOpen(false)
                         if (
@@ -274,7 +273,7 @@ function CastSelector(): React.JSX.Element {
                   </div>
                   <button
                     type="button"
-                    className="shrink-0 rounded p-1 text-faint opacity-0 outline-none hover:text-danger-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/40 group-hover:opacity-100"
+                    className="shrink-0 rounded p-1 text-faint opacity-0 outline-none hover:text-danger-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/40 group-hover:opacity-100 touch:opacity-100"
                     onClick={async () => {
                       setOpen(false)
                       if (
@@ -356,7 +355,7 @@ function SceneGrid(): React.JSX.Element {
   const create = useScenesStore((s) => s.create)
   const editMode = useScenesStore((s) => s.editMode)
   const setEditMode = useScenesStore((s) => s.setEditMode)
-  const columns = useScenesStore((s) => s.columns)
+  const storedColumns = useScenesStore((s) => s.columns)
   const setColumns = useScenesStore((s) => s.setColumns)
   const cardOrientation = useScenesStore((s) => s.cardOrientation)
   const setCardOrientation = useScenesStore((s) => s.setCardOrientation)
@@ -364,6 +363,10 @@ function SceneGrid(): React.JSX.Element {
   const clearReserveAll = useScenesStore((s) => s.clearReserveAll)
   const reorder = useScenesStore((s) => s.reorder)
   const t = useT()
+  const compact = useCompactLayout()
+  // 휴대폰 폭엔 5열이 너무 잘고 툴바도 넘친다: 2~4열만 고르게 하고, 저장된 5열은 4열로 보인다
+  const columns = compact ? Math.min(storedColumns, 4) : storedColumns
+  const columnChoices = compact ? [2, 3, 4] : [2, 3, 4, 5]
 
   // 스크롤 위치 복원 — 마운트 직후 + 씬 목록이 늦게 로드된 경우 한 번 더
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -377,7 +380,8 @@ function SceneGrid(): React.JSX.Element {
 
   // 드래그 재정렬 (5px 이동해야 시작 — 클릭과 구분).
   // DragOverlay 사용: 드래그 중엔 가벼운 클론이 커서를 따라가고 원본은 숨겨 프레임 저하 방지
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
+  // 휴대폰에선 편집 모드에서만 손가락으로 집는다: 평소엔 쓸면 스크롤, 길게 누르면 메뉴
+  const sensors = useDragSensors(5, editMode)
   const [dragScene, setDragScene] = useState<Scene | null>(null)
   const onDragStart = (e: DragStartEvent): void => {
     setDragScene(scenes.find((s) => `scene-${s.id}` === e.active.id) ?? null)
@@ -445,19 +449,24 @@ function SceneGrid(): React.JSX.Element {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-line bg-surface">
-      {/* 툴바 — 한 행: 프리셋 드롭다운 + 아이콘(툴팁) */}
-      <div className="flex items-center gap-1 border-b border-line px-2 py-1.5">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col rounded-xl border border-line bg-surface">
+      {/* 툴바 — 한 행: 프리셋 드롭다운 + 아이콘(툴팁). 좁으면(휴대폰) 여러 줄로 접힌다 */}
+      <div className="flex flex-wrap items-center gap-1 border-b border-line px-2 py-1.5">
         <PresetDropdown />
         <CastSelector />
         <div className="mx-1 h-5 w-px bg-line" />
-        <IconBtn icon={<FileDown size={16} />} tip={t('ui.exportJson')} onClick={exportJson} />
-        <IconBtn icon={<FileUp size={16} />} tip={t('ui.importJson')} onClick={importJson} />
-        <IconBtn
-          icon={<FolderArchive size={16} />}
-          tip={t('ui.exportZip')}
-          onClick={() => void exportZip()}
-        />
+        {/* 브라우저 런타임(안드로이드 포함)엔 씬 파일 내보내기·가져오기가 아직 없다 */}
+        {window.nais.runtime !== 'browser' && (
+          <>
+            <IconBtn icon={<FileDown size={16} />} tip={t('ui.exportJson')} onClick={exportJson} />
+            <IconBtn icon={<FileUp size={16} />} tip={t('ui.importJson')} onClick={importJson} />
+            <IconBtn
+              icon={<FolderArchive size={16} />}
+              tip={t('ui.exportZip')}
+              onClick={() => void exportZip()}
+            />
+          </>
+        )}
         <IconBtn
           icon={<Pencil size={16} />}
           tip={t('ui.editMode')}
@@ -521,14 +530,14 @@ function SceneGrid(): React.JSX.Element {
           aria-label={t('ui.cardColumns')}
           className="flex items-center gap-0.5 rounded-md bg-surface-2 p-0.5"
         >
-          {[2, 3, 4, 5].map((n) => (
+          {columnChoices.map((n) => (
             <button
               key={n}
               onClick={() => setColumns(n)}
               aria-label={t('ui.columnCount', n)}
               aria-pressed={columns === n}
               className={cn(
-                'grid h-6 w-6 place-items-center rounded text-[12px] font-medium transition-colors',
+                'grid h-6 w-6 place-items-center rounded text-[12px] touch:size-8 font-medium transition-colors',
                 columns === n ? 'bg-paper text-ink shadow-sm' : 'text-muted hover:text-ink'
               )}
             >
@@ -623,7 +632,12 @@ function SceneGrid(): React.JSX.Element {
         </DndContext>
         {scenes.length === 0 && (
           <p className="mt-6 text-center text-[13px] text-faint">
-            {t('ui.addASceneToSaveItsPromptAndResolutionQueueItWithThenGenerateWithf7ce9b6')}
+            {/* 휴대폰에선 생성 버튼이 왼쪽이 아니라 프롬프트 탭에 있다 */}
+            {t(
+              compact
+                ? 'ui.addASceneThenGenerateFromThePromptTab'
+                : 'ui.addASceneToSaveItsPromptAndResolutionQueueItWithThenGenerateWithf7ce9b6'
+            )}
           </p>
         )}
       </div>
@@ -750,16 +764,18 @@ function BulkBar(): React.JSX.Element {
         </SelectContent>
       </Select>
 
-      <Button
-        size="sm"
-        variant="ghost"
-        disabled={disabled}
-        aria-label={t('ui.exportZip')}
-        title={t('ui.exportZip')}
-        onClick={() => void bulkExportZip()}
-      >
-        <FolderArchive size={13} /> {t('ui.exportZip')}
-      </Button>
+      {window.nais.runtime !== 'browser' && (
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={disabled}
+          aria-label={t('ui.exportZip')}
+          title={t('ui.exportZip')}
+          onClick={() => void bulkExportZip()}
+        >
+          <FolderArchive size={13} /> {t('ui.exportZip')}
+        </Button>
+      )}
       <Button
         size="sm"
         variant="ghost"
@@ -926,13 +942,15 @@ const SceneCard = memo(function SceneCard({
 
   return (
     <ContextMenu>
-      <ContextMenuTrigger asChild>
+      {/* 휴대폰 편집 모드에선 길게 누르기가 카드를 집는다. 일괄 작업은 위 막대에 있다 */}
+      <ContextMenuTrigger asChild disabled={isAndroid && editMode}>
         <div
           ref={sortable.setNodeRef}
           {...sortable.attributes}
           {...sortable.listeners}
           className={cn(
-            'group relative touch-none overflow-hidden rounded-lg border bg-surface-2 transition',
+            'group relative overflow-hidden rounded-lg border bg-surface-2 transition',
+            DRAGGABLE_TOUCH,
             editMode && checked ? 'border-accent ring-2 ring-accent/40' : 'border-line',
             sortable.isDragging && 'shadow-xl'
           )}
@@ -1022,10 +1040,11 @@ const SceneCard = memo(function SceneCard({
               <PopoverTrigger asChild>
                 <button
                   type="button"
-                  className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-black/55 text-white opacity-0 outline-none transition hover:bg-black/70 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-white/70 data-[state=open]:opacity-100 group-hover:opacity-100"
+                  className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-black/55 text-white opacity-0 outline-none transition hover:bg-black/70 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-white/70 data-[state=open]:opacity-100 group-hover:opacity-100 touch:opacity-100"
                   aria-label={t('ui.namedMenu', scene.name)}
                   onClick={(e) => e.stopPropagation()}
                   onPointerDown={(e) => e.stopPropagation()}
+                  data-no-drag
                 >
                   <MoreVertical size={14} />
                 </button>
@@ -1092,6 +1111,7 @@ const SceneCard = memo(function SceneCard({
                 className="flex shrink-0 items-center gap-0.5 rounded-full bg-black/55 p-0.5"
                 onClick={(e) => e.stopPropagation()}
                 onPointerDown={(e) => e.stopPropagation()}
+                data-no-drag
               >
                 <button
                   className="grid size-5 place-items-center rounded-full text-white hover:bg-white/20 disabled:opacity-30"

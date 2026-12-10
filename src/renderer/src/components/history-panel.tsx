@@ -2,6 +2,7 @@ import { History, Trash2 } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { hasActiveSearchFilter } from '@shared/search-query'
 import { thumbnailFallback } from '../lib/constants'
+import { isAndroid } from '../lib/platform'
 import { cn } from '../lib/utils'
 import { useT } from '../lib/i18n'
 import { KindBadge } from '../lib/kind-icon'
@@ -50,9 +51,17 @@ export function HistoryPanel(): React.JSX.Element {
     scrollRef.current?.scrollTo({ top: 0 })
   }, [historyFilter])
   const setCenterMode = useLayoutStore((s) => s.setCenterMode)
+  const setCompactPane = useLayoutStore((s) => s.setCompactPane)
 
   const deleteOne = async (id: number, filePath: string): Promise<void> => {
-    await window.nais.invoke('images:delete', { id })
+    try {
+      await window.nais.invoke('images:delete', { id })
+    } catch (error) {
+      // A declined trash prompt (Android) keeps the image without a message
+      if (!(error instanceof Error && error.name === 'AbortError'))
+        toast(error instanceof Error ? error.message : String(error), 'error')
+      return
+    }
     if (viewingFilePath === filePath) view(null)
     void refreshHistory()
   }
@@ -74,7 +83,7 @@ export function HistoryPanel(): React.JSX.Element {
   }
 
   return (
-    <aside className="flex h-full w-[240px] flex-col rounded-xl border border-line bg-surface">
+    <aside className="flex h-full w-full flex-col rounded-xl border border-line bg-surface">
       {/* 헤더는 창 드래그 영역 */}
       <div className="drag flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
         <History size={14} className="text-muted" />
@@ -136,7 +145,8 @@ export function HistoryPanel(): React.JSX.Element {
           ) : history.length === 0 ? (
             <p className="mt-8 text-center text-[12px] text-faint">{t('ui.nothingYet')}</p>
           ) : (
-            <div className="grid grid-cols-1 gap-1.5">
+            // 데스크톱 패널(240px)은 한 줄, 휴대폰처럼 넓게 쓰면 여러 줄
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-1.5">
               {history.map((item) => (
                 <ImageContextMenu
                   key={item.id}
@@ -152,6 +162,7 @@ export function HistoryPanel(): React.JSX.Element {
                     onClick={() => {
                       view(item.filePath)
                       setCenterMode('main') // 씬/디렉터 페이지에서도 클릭 시 메인으로 이동해 원본 표시
+                      setCompactPane('view') // 휴대폰에선 고른 이미지가 보이는 칸으로
                     }}
                   >
                     {item.thumbnailUrl && (
@@ -160,8 +171,8 @@ export function HistoryPanel(): React.JSX.Element {
                         className="size-full object-cover"
                         loading="lazy"
                         {...thumbnailFallback(item.filePath)}
-                        // 프리뷰로 드래그해서 메타데이터 열기
-                        draggable
+                        // 프리뷰로 드래그해서 메타데이터 열기. 안드로이드는 끈다: 터치 끌기가 길게 눌러 여는 메뉴를 가로챈다
+                        draggable={!isAndroid}
                         onDragStart={(e) => {
                           e.dataTransfer.setData('nais/file-path', item.filePath)
                           e.dataTransfer.effectAllowed = 'copy'
@@ -170,10 +181,10 @@ export function HistoryPanel(): React.JSX.Element {
                       />
                     )}
                     <KindBadge kind={item.kind} />
-                    {/* 호버 삭제 — 기록만 삭제 (파일 보존) */}
+                    {/* 호버 삭제 — 기록만 삭제 (파일 보존). 터치에선 숨긴다: 썸네일 모서리를 잘못 눌러 지우지 않게, 길게 눌러 여는 메뉴로만 */}
                     <span
                       role="button"
-                      className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/45 text-white opacity-0 backdrop-blur transition hover:bg-danger hover:text-on-danger group-hover:opacity-100"
+                      className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/45 text-white opacity-0 backdrop-blur transition hover:bg-danger hover:text-on-danger group-hover:opacity-100 touch:hidden"
                       title={t('ui.removeFromHistoryFilePreserved')}
                       onClick={(e) => {
                         e.stopPropagation()

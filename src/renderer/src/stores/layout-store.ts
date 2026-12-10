@@ -2,6 +2,8 @@ import { create } from 'zustand'
 import { recordNav } from '../lib/nav-history'
 
 export type CenterMode = 'main' | 'scene' | 'director' | 'library' | 'websearch'
+/** The one panel a phone shows at a time (lib/platform isCompact) */
+export type CompactPane = 'prompt' | 'view' | 'history'
 
 interface LayoutState {
   leftOpen: boolean
@@ -20,11 +22,13 @@ interface LayoutState {
   onboardingOpen: boolean
   /** 이번 실행에서 온보딩을 막 마쳤다 — 작업 화면을 페이드인으로 드러낸다 */
   onboardingFinished: boolean
+  compactPane: CompactPane
   toggleLeft: () => void
   toggleRight: () => void
   setSettingsOpen: (open: boolean) => void
   setParamsOpen: (open: boolean) => void
   setCenterMode: (mode: CenterMode) => void
+  setCompactPane: (pane: CompactPane) => void
   setSidebarWidth: (w: number, save?: boolean) => void
   setSidebarResizing: (resizing: boolean) => void
   setPageHidden: (page: CenterMode, hidden: boolean) => void
@@ -95,6 +99,8 @@ export const useLayoutStore = create<LayoutState>((set, get) => ({
   },
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
   setParamsOpen: (paramsOpen) => set({ paramsOpen }),
+  compactPane: 'prompt',
+  setCompactPane: (compactPane) => set({ compactPane }),
   onboardingOpen: false,
   onboardingFinished: false,
   finishOnboarding: () => {

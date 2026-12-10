@@ -17,6 +17,7 @@ import { useMemo, useRef, useState } from 'react'
 import type { Fragment } from '@shared/types'
 import { cn } from '../lib/utils'
 import { useT } from '../lib/i18n'
+import { isAndroid } from '../lib/platform'
 import { buildDisplayRows } from '../lib/folder-list'
 import { useFragmentsStore } from '../stores/fragments-store'
 import { toast } from '../stores/toast-store'
@@ -102,6 +103,7 @@ export function FragmentOverlay(): React.JSX.Element {
           title={t('ui.rename')}
           aria-label={t('ui.rename')}
           onPointerDown={(e) => e.stopPropagation()}
+          data-no-drag
           onClick={() => setRenamingId(fragment.id)}
         >
           <Pencil size={13} />
@@ -176,18 +178,18 @@ export function FragmentOverlay(): React.JSX.Element {
         <Button
           size="icon"
           variant="ghost"
-          className="h-7 w-7"
+          className="h-7 w-7 shrink-0"
           title={t('ui.close')}
           onClick={() => setOverlayOpen(false)}
         >
           <X size={15} />
         </Button>
-        <span className="text-[13px] font-medium">{t('ui.fragmentPrompts')}</span>
+        <span className="break-keep text-[13px] font-medium">{t('ui.fragmentPrompts')}</span>
         <span className="font-mono text-[10.5px] text-faint">{items.length}</span>
         <Button
           size="icon"
           variant="ghost"
-          className="h-7 w-7"
+          className="h-7 w-7 shrink-0"
           title={t('ui.resetSequentialCountersNameStartsFromTheFirstLineAgain')}
           onClick={async () => {
             await resetSequential()
@@ -206,21 +208,26 @@ export function FragmentOverlay(): React.JSX.Element {
         >
           <FileUp size={13} /> {t('ui.import')}
         </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="gap-1 text-[11.5px]"
-          title={t('ui.exportAllFragmentsZipShareBackup')}
-          onClick={async () => {
-            const n = await exportAll()
-            if (n > 0) toast(t('ui.exportedValueFragments', n), 'success')
-          }}
-        >
-          <FileDown size={13} /> {t('ui.export')}
-        </Button>
+        {/* 브라우저 런타임(안드로이드 포함)엔 ZIP 내보내기가 아직 없다 */}
+        {window.nais.runtime !== 'browser' && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="gap-1 text-[11.5px]"
+            title={t('ui.exportAllFragmentsZipShareBackup')}
+            onClick={async () => {
+              const n = await exportAll()
+              if (n > 0) toast(t('ui.exportedValueFragments', n), 'success')
+            }}
+          >
+            <FileDown size={13} /> {t('ui.export')}
+          </Button>
+        )}
       </div>
 
-      <p className="px-1 text-[11px] text-faint">{t('ui.fragmentQuickEditHint')}</p>
+      <p className="px-1 text-[11px] text-faint">
+        {t(isAndroid ? 'ui.fragmentQuickEditHintTouch' : 'ui.fragmentQuickEditHint')}
+      </p>
 
       <div className="flex items-center gap-1.5">
         <div className="relative flex-1">

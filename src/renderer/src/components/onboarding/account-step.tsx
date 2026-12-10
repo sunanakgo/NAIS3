@@ -70,7 +70,7 @@ export function AccountStep({ done, onDone, onBusyChange }: StepProps): React.JS
       try {
         result = await window.nais.invoke('nai:addAccount', { token: draft.trim() })
       } catch {
-        // 통신 실패, 또는 브라우저 gateway가 잘못된 토큰 응답을 예외로 바꾼 경우 — 예외 원문은
+        // 통신 실패 — 잘못된 토큰은 예외가 아니라 valid: false 결과로 온다. 예외 원문은
         // "Error invoking remote method ..." 같은 내부 문구라 번역된 안내로 바꿔 보여 준다
         if (mountedRef.current) {
           setStatus('fail')

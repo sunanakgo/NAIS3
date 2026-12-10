@@ -26,6 +26,7 @@ export const ZH_CN = {
   'ui.fragmentContent': '片段内容',
   'ui.expandFragmentEditor': '展开编辑器',
   'ui.fragmentQuickEditHint': '双击提示词中的 <片段名称> 即可直接编辑。',
+  'ui.fragmentQuickEditHintTouch': '轻点两下提示词中的 <片段名称> 即可直接编辑。',
   'ui.fragmentEditorAutoSave': '更改会自动保存。',
   'ui.naisBackup': 'NAIS 备份',
   'ui.exportLegacyJson': '导出旧版 JSON',
@@ -77,6 +78,7 @@ export const ZH_CN = {
   'ui.backupExportError': '导出错误：{0}',
   'ui.backupMissingSourcesSkipped': '（已跳过 {0} 张原文件缺失的图片）',
   'ui.naisArchiveExported': '.nais 导出完成{0}',
+  'ui.backupSavedTo': '备份已保存到 {0}',
   'ui.legacyJsonExported': '旧版 JSON 导出完成',
   'ui.exportNaisArchive': '导出 .nais',
   'ui.legacyJson': '旧版 JSON',
@@ -90,6 +92,7 @@ export const ZH_CN = {
   'ui.v5CharacterPositionEditor': 'V5 角色位置编辑器',
   'ui.characterPositionInstructions':
     '将光标移到编号标记上并直接拖动。选中标记后可用方向键每次移动 0.1%，按住 Shift 每次移动 1%。',
+  'ui.characterPositionInstructionsTouch': '按住编号标记并拖到目标位置。',
   'ui.characterPositionCanvas': '角色位置画布',
   'ui.characterPositionMarker': '{0} 位置：X {1}，Y {2}',
   'ui.expandPositionEditor': '放大位置编辑器',
@@ -119,7 +122,18 @@ export const ZH_CN = {
   'ui.increaseSceneQueue': '增加“{0}”的预约数量',
   'ui.upscaleV5Description': '使用 V5 Curated 清晰放大至 2 倍',
   'ui.browserWorkspaceBackup': '浏览器工作区 JSON（不含 API 令牌）',
+  'ui.androidWorkspaceBackup': '应用工作区 JSON（不含 API 令牌和图片）',
+  'ui.androidHistoryDeleteFileHint':
+    '开启后，图库中的图片会在确认后移到回收站（Android 11 及以上）。关闭后只删除记录，保留文件',
+  'ui.androidGeneratingImages': '正在生成图像',
+  'ui.androidGenerationProgress': '第 {0} 张，共 {1} 张',
+  'ui.androidStopGeneration': '停止',
+  'ui.androidProgressChannel': '生成进度',
+  'ui.androidDoneChannel': '生成完成',
+  'ui.androidCompletionNotificationHint': 'NAIS3 在后台时，队列完成后发送通知',
+  'ui.androidNotificationsBlocked': 'NAIS3 的通知已关闭。请在 Android 设置中允许。',
   'ui.browserAccountStorage': '令牌保存在开发用浏览器配置中。生成时使用所选账号。',
+  'ui.androidAccountStorage': '令牌只保存在本设备上。生成时使用所选账号。',
   'ui.account1': '账户 1',
   'ui.account2': '账户 2',
   'ui.account3': '账户 3',
@@ -162,6 +176,8 @@ export const ZH_CN = {
   'ui.addScene': '添加场景',
   'ui.addASceneToSaveItsPromptAndResolutionQueueItWithThenGenerateWithf7ce9b6':
     '添加场景以保存提示词和分辨率，用 + 预约后点击左侧生成按钮即可生成。',
+  'ui.addASceneThenGenerateFromThePromptTab':
+    '添加场景以保存提示词和分辨率，用 + 预约后点击“提示词”标签页中的生成按钮即可生成。',
   'ui.valueSelected': '已选 {0} 个',
   'ui.selectAll': '全选',
   'ui.clear': '清除',
@@ -464,6 +480,8 @@ export const ZH_CN = {
   'ui.addImages': '添加图片',
   'ui.addOrDragImagesHere': '添加或拖入图片',
   'ui.youCanAlsoDropHistoryThumbnailsHere': '也可以拖放历史缩略图',
+  'ui.addImagesHere': '添加图片',
+  'ui.longPressAHistoryImageToAddItToTheLibrary': '也可以长按历史图片添加到图库',
   'ui.unstack': '取消堆叠',
   'ui.unstackValueTheImagesAreNotDeletedAndReturnToUncategorized':
     '取消堆叠「{0}」。图片不会删除，会回到未分类。',
@@ -506,6 +524,8 @@ export const ZH_CN = {
   'ui.noFavoritedImages': '还没有收藏的图片。',
   'ui.noImagesGeneratedYetQueueAboveAndPressTheGenerateButtonOnTheLeft':
     '尚未生成图片。请在上方预约(+)，然后点击左侧生成按钮。',
+  'ui.noImagesYetGenerateFromThePromptTab':
+    '尚未生成图片。请在上方预约(+)，然后点击“提示词”标签页中的生成按钮。',
   'ui.generating': '生成中…',
   'ui.loading': '加载中…',
   'ui.manageCasts.5271e10': '管理角色组合',
@@ -597,6 +617,8 @@ export const ZH_CN = {
   'ui.openAnotherImage': '打开另一张图片',
   'ui.openOrDragAnImageHere': '打开或拖入一张图片',
   'ui.youCanAlsoRightClickAHistoryImageToSendItHere': '也可以右键历史图片直接送到这里',
+  'ui.openAnImageHere': '点按以打开图片',
+  'ui.longPressAHistoryImageToSendItHere': '也可以长按历史图片直接送到这里',
   'ui.processing': '处理中…',
   'ui.dropHereToReplaceThisImage': '放到这里以替换为这张图片',
   'ui.openANewImageInDirectorTools': '在导演工具中打开新图片',
@@ -681,6 +703,7 @@ export const ZH_CN = {
   'ui.directorOpenEditor': '打开编辑器',
   'ui.directorAnalyze': '分析',
   'ui.directorSelectTool': '请选择工具（双击可直接执行）',
+  'ui.directorSelectToolTouch': '请选择工具（轻点两下可直接执行）',
   'ui.directorOpenImageFirst': '请先打开图片',
   'ui.directorResultSavedToHistoryOnly': '处理期间图片已更换，结果仅保存到历史',
   'ui.directorInstantRun': '导演工具即时执行',
@@ -703,6 +726,7 @@ export const ZH_CN = {
   'ui.inpaintFitToView': '适应窗口',
   'ui.inpaintMoveView': '移动画布',
   'ui.inpaintNavigationHint': '滚轮：缩放 · 空格 + 拖动 / 鼠标中键：平移',
+  'ui.inpaintNavigationHintTouch': '放大镜按钮：缩放 · 打开“移动画布”后拖动：平移',
   'ui.inpaintBrushSize': '画笔直径',
   'ui.reset': '重置',
   'ui.saved': '已保存',
@@ -969,6 +993,14 @@ export const ZH_CN = {
   'ui.onboardingImportTitle': '导入现有数据',
   'ui.onboardingImportDone': '数据已导入。',
   'ui.onboardingImportOptional': '首次使用可直接跳过。之后随时可在 设置 → 存储 中导入。',
+  'ui.onboardingNotificationsTitle': '通知',
+  'ui.onboardingNotificationsBody':
+    '使用其他应用或关闭屏幕时，NAIS3 仍会继续生成。通知会显示进度，并在队列完成时提醒你。',
+  'ui.onboardingNotificationsAllow': '允许通知',
+  'ui.onboardingNotificationsOn': '通知已开启。',
+  'ui.onboardingNotificationsBlocked':
+    'NAIS3 的通知已关闭。请在 Android 设置中开启，然后回到这里。',
+  'ui.onboardingNotificationsOptional': '没有通知也会继续生成。之后随时可在 设置 → 生成 中更改。',
   'ui.onboardingTipsTitle': '实用提示',
   'ui.onboardingTipCommentTitle': '提示词注释',
   'ui.onboardingTipComment': '以 # 开头的整行为注释，不会被发送。',
@@ -979,7 +1011,10 @@ export const ZH_CN = {
   'ui.onboardingTipTabsTitle': '顶部标签页',
   'ui.onboardingTipTabs':
     '切换到场景、导演、资料库和网页。不用的标签页可以在 设置 → 外观 → 显示的标签 中隐藏。',
+  'ui.onboardingTipTabsAndroid':
+    '切换到场景、导演和资料库。不用的标签页可以在 设置 → 外观 → 显示的标签 中隐藏。',
   'ui.onboardingTipGenerate': '按 {0} 即可直接生成。',
+  'ui.onboardingTipLongPress': '长按图片即可打开发送、复制、删除等菜单。',
   'ui.onboardingAppearanceTitle': '选择外观',
   'ui.onboardingPromptTitle': '提示词布局',
   'ui.onboardingPromptSingle': '一个框',
@@ -1010,5 +1045,6 @@ export const ZH_CN = {
   'ui.searchIndexingHint': '正在为旧图片建立索引，部分结果可能暂未显示',
   'ui.searchDragSortDisabled': '筛选时无法拖动排序',
   'ui.searchSyntaxHint': '用 -词 排除，"引号" 匹配短语，artist: char: seed: model: kind: 指定字段',
+  'ui.workspacePanes': '工作区',
   'ui.shortcutAlreadyInUse': '该快捷键已分配给“{0}”'
 } satisfies MessageCatalog

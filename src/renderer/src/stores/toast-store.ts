@@ -13,7 +13,8 @@ export type ToastHold = 'hover' | 'focus'
 
 interface ToastState {
   toasts: Toast[]
-  push: (message: string, type?: ToastType) => void
+  /** durationMs: how long it stays; by default 3 s, errors 5 s */
+  push: (message: string, type?: ToastType, durationMs?: number) => void
   dismiss: (id: number) => void
   pause: (id: number, reason: ToastHold) => void
   resume: (id: number, reason: ToastHold) => void
@@ -46,7 +47,7 @@ export const useToastStore = create<ToastState>((set, get) => {
 
   return {
     toasts: [],
-    push: (message, type = 'info') => {
+    push: (message, type = 'info', durationMs) => {
       const id = ++seq
       const prev = get().toasts
       const overflow = prev.length >= MAX_TOASTS ? prev.slice(0, prev.length - MAX_TOASTS + 1) : []
@@ -54,7 +55,7 @@ export const useToastStore = create<ToastState>((set, get) => {
       const kept = overflow.length > 0 ? prev.slice(overflow.length) : prev
       set({ toasts: [...kept, { id, message, type }] })
       // 자동 사라짐 (에러는 조금 더 오래)
-      schedule(id, type === 'error' ? 5000 : 3000)
+      schedule(id, durationMs ?? (type === 'error' ? 5000 : 3000))
     },
     dismiss: (id) => {
       clearToastTimer(id)
@@ -81,6 +82,6 @@ export const useToastStore = create<ToastState>((set, get) => {
 })
 
 /** 어디서든 호출 가능한 단축 헬퍼 */
-export function toast(message: string, type?: ToastType): void {
-  useToastStore.getState().push(message, type)
+export function toast(message: string, type?: ToastType, durationMs?: number): void {
+  useToastStore.getState().push(message, type, durationMs)
 }

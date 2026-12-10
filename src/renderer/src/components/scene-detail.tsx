@@ -10,6 +10,7 @@ import { useCharactersStore } from '../stores/characters-store'
 import { askConfirm } from '../stores/dialog-store'
 import { toast } from '../stores/toast-store'
 import { cn } from '../lib/utils'
+import { isAndroid, useCompactLayout } from '../lib/platform'
 import { ImageContextMenu } from './image-context-menu'
 import { Lightbox } from './lightbox'
 import { PromptEditor } from './prompt-editor'
@@ -20,6 +21,7 @@ import { hasOpenModal } from '../lib/modal-guard'
 
 export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
   const t = useT()
+  const compact = useCompactLayout()
   const select = useScenesStore((s) => s.select)
   const update = useScenesStore((s) => s.update)
   const adjustReserve = useScenesStore((s) => s.adjustReserve)
@@ -347,7 +349,9 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
           <p className="py-10 text-center text-[13px] text-faint">
             {favoritesOnly
               ? t('ui.noFavoritedImages')
-              : t('ui.noImagesGeneratedYetQueueAboveAndPressTheGenerateButtonOnTheLeft')}
+              : compact
+                ? t('ui.noImagesYetGenerateFromThePromptTab')
+                : t('ui.noImagesGeneratedYetQueueAboveAndPressTheGenerateButtonOnTheLeft')}
           </p>
         ) : (
           <div
@@ -392,8 +396,8 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
                     src={imageUrl(img.filePath)}
                     className="h-full w-full cursor-pointer object-cover"
                     loading="lazy"
-                    // 라이브러리/프리뷰로 드래그해서 추가 (히스토리 썸네일과 동일)
-                    draggable
+                    // 라이브러리/프리뷰로 드래그해서 추가 (히스토리 썸네일과 동일, 안드로이드는 끈다)
+                    draggable={!isAndroid}
                     onDragStart={(e) => {
                       e.dataTransfer.setData('nais/file-path', img.filePath)
                       e.dataTransfer.effectAllowed = 'copy'
@@ -409,17 +413,18 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
                       'absolute left-1 top-1 grid size-6 place-items-center rounded-full outline-none backdrop-blur transition focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/60',
                       img.favorite
                         ? 'bg-favorite/90 text-black'
-                        : 'bg-black/40 text-white opacity-0 group-hover:opacity-100'
+                        : 'bg-black/40 text-white opacity-0 group-hover:opacity-100 touch:opacity-100'
                     )}
                     onClick={() => void toggleFavorite(img.id)}
                     title={t('ui.favorites')}
                   >
                     <Star size={13} fill={img.favorite ? 'currentColor' : 'none'} />
                   </button>
+                  {/* 터치에선 숨긴다: 길게 눌러 여는 메뉴로만 지운다 */}
                   <button
                     type="button"
                     aria-label={t('ui.delete')}
-                    className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/40 text-white opacity-0 outline-none backdrop-blur transition hover:bg-danger hover:text-on-danger focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/60 group-hover:opacity-100"
+                    className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/40 text-white opacity-0 outline-none backdrop-blur transition hover:bg-danger hover:text-on-danger focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/60 group-hover:opacity-100 touch:hidden"
                     onClick={() => void confirmDeleteImage(img.id)}
                     title={t('ui.delete')}
                   >

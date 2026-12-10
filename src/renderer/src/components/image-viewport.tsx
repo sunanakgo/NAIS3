@@ -103,12 +103,12 @@ export function ZoomableImageStage({
     endPan,
     panning,
     spaceHeld
-  } = useImageViewport(width, height)
+  } = useImageViewport(width, height, 16, { oneFingerPan: true })
   return (
     <div
       ref={viewportRef}
       className={cn(
-        'absolute inset-0 overflow-hidden',
+        'absolute inset-0 touch-none overflow-hidden',
         panning ? 'cursor-grabbing' : spaceHeld ? 'cursor-grab' : 'cursor-default',
         className
       )}

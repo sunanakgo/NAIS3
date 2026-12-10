@@ -11,6 +11,7 @@ import {
   type PositionGuideSettings
 } from '../lib/character-position'
 import { useT } from '../lib/i18n'
+import { isAndroid } from '../lib/platform'
 import { cn } from '../lib/utils'
 import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog'
@@ -288,7 +289,11 @@ export function CharacterPositionEditor({
               <Move size={15} /> {t('ui.v5CharacterPositionEditor')}
             </DialogTitle>
             <DialogDescription className="mt-1.5 leading-relaxed">
-              {t('ui.characterPositionInstructions')}
+              {t(
+                isAndroid
+                  ? 'ui.characterPositionInstructionsTouch'
+                  : 'ui.characterPositionInstructions'
+              )}
             </DialogDescription>
           </div>
 

@@ -3,17 +3,21 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MessageId } from '@shared/i18n'
 import { cn } from '../lib/utils'
 import { useT } from '../lib/i18n'
+import { isAndroid } from '../lib/platform'
 import { useLayoutStore, type CenterMode } from '../stores/layout-store'
 
 type Page = CenterMode
 
-const PAGES: { id: Page; label: MessageId; icon: LucideIcon }[] = [
+const ALL_PAGES: { id: Page; label: MessageId; icon: LucideIcon }[] = [
   { id: 'main', label: 'ui.main', icon: Image },
   { id: 'scene', label: 'ui.scene', icon: LayoutGrid },
   { id: 'director', label: 'ui.director', icon: Wand2 },
   { id: 'library', label: 'ui.library', icon: Library },
   { id: 'websearch', label: 'ui.web', icon: Globe }
 ]
+
+/** 웹 탭은 Electron <webview>로 그리므로 안드로이드 앱에는 없다 */
+export const PAGES = isAndroid ? ALL_PAGES.filter((p) => p.id !== 'websearch') : ALL_PAGES
 
 /**
  * 감쇠비 0.8 스프링(살짝 튕기는 정도)을 CSS `linear()` 이징으로 샘플링한다 —
@@ -55,7 +59,12 @@ function prefersReducedMotion(): boolean {
  *  2. 클릭하면 pill부터 옮기고, 실제 페이지 전환(setCenterMode)은 그 프레임이 그려진 뒤로 미룬다.
  * (예전 motion layoutId 방식은 매 프레임 JS로 돌아서, 마운트가 끝날 때까지 pill이 멈췄다)
  */
-export const PageNav = memo(function PageNav(): React.JSX.Element {
+export const PageNav = memo(function PageNav({
+  compact = false
+}: {
+  /** 휴대폰 타이틀 바 — 아이콘만 두고, 누르면 아래 탭도 그 페이지(view)로 */
+  compact?: boolean
+}): React.JSX.Element {
   const t = useT()
   const centerMode = useLayoutStore((s) => s.centerMode)
   const hiddenPages = useLayoutStore((s) => s.hiddenPages)
@@ -81,6 +90,7 @@ export const PageNav = memo(function PageNav(): React.JSX.Element {
 
   function select(id: Page): void {
     cancelScheduled()
+    if (compact) useLayoutStore.getState().setCompactPane('view')
     if (id === centerMode) {
       setPending(null)
       return
@@ -182,14 +192,22 @@ export const PageNav = memo(function PageNav(): React.JSX.Element {
             onClick={() => select(page.id)}
             aria-current={active ? 'page' : undefined}
             className={cn(
-              'relative z-10 rounded-full px-4 py-1.5 text-[13px] font-medium transition-colors',
+              'relative z-10 rounded-full font-medium transition-colors',
+              compact ? 'grid size-9 place-items-center' : 'px-4 py-1.5 text-[13px]',
               active ? 'text-ink' : 'text-muted hover:text-ink'
             )}
           >
-            <span className="flex items-center gap-2">
-              <page.icon className="size-4" />
-              {t(page.label)}
-            </span>
+            {compact ? (
+              <>
+                <page.icon className="size-[18px]" aria-hidden />
+                <span className="sr-only">{t(page.label)}</span>
+              </>
+            ) : (
+              <span className="flex items-center gap-2">
+                <page.icon className="size-4" />
+                {t(page.label)}
+              </span>
+            )}
           </button>
         )
       })}

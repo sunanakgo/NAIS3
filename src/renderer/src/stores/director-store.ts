@@ -190,5 +190,8 @@ export async function openInDirector(filePath: string): Promise<void> {
     return
   }
   useDirectorStore.getState().setSource(res.base64)
-  useLayoutStore.getState().setCenterMode('director')
+  const layout = useLayoutStore.getState()
+  layout.setCenterMode('director')
+  // 휴대폰: 이미 디렉터 페이지면 위 전환이 칸을 바꾸지 않는다. 히스토리 칸에서 불러도 디렉터를 보여 준다
+  layout.setCompactPane('view')
 }

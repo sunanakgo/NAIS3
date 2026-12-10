@@ -463,7 +463,8 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
     await get().load()
   },
   deleteImage: async (imageId) => {
-    const target = get().images.find((i) => i.id === imageId)
+    const index = get().images.findIndex((i) => i.id === imageId)
+    const target = index >= 0 ? get().images[index] : undefined
     set({
       images: get().images.filter((i) => i.id !== imageId),
       imagesTotal: Math.max(0, get().imagesTotal - 1)
@@ -471,8 +472,21 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
     // 메인 프리뷰가 이 파일을 보고 있으면 정리 — 삭제 후 깨진(NULL) 이미지 방지 (B8)
     const gen = useGenerationStore.getState()
     if (target && gen.viewingFilePath === target.filePath) gen.view(null)
-    // 씬 상세의 명시적 삭제 — 파일까지 삭제 (히스토리 삭제와 달리)
-    await window.nais.invoke('images:delete', { id: imageId, deleteFile: true })
+    try {
+      // 씬 상세의 명시적 삭제 — 파일까지 삭제 (히스토리 삭제와 달리)
+      await window.nais.invoke('images:delete', { id: imageId, deleteFile: true })
+    } catch (error) {
+      // The image stays: put it back where it was. A declined trash prompt (Android) needs no
+      // message, since the person chose it
+      if (target && !get().images.some((i) => i.id === imageId)) {
+        const images = [...get().images]
+        images.splice(Math.min(index, images.length), 0, target)
+        set({ images, imagesTotal: get().imagesTotal + 1 })
+      }
+      if (!(error instanceof Error && error.name === 'AbortError'))
+        toast(error instanceof Error ? error.message : String(error), 'error')
+      return
+    }
     await get().load()
     void gen.refreshHistory()
   },

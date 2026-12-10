@@ -4,7 +4,7 @@ import { isValidElement, useContext, useEffect, useRef, useState } from 'react'
 import { cn } from '../../lib/utils'
 import { IntroContext } from './intro-context'
 
-/** 단계 본문이 받는 값 — 마쳐야 넘어가는 단계(계정·불러오기)와 온보딩 전체의 이동 잠금 */
+/** 단계 본문이 받는 값 — 마쳐야 넘어가는 단계(알림·계정·불러오기)와 온보딩 전체의 이동 잠금 */
 export interface StepProps {
   /** 이 단계를 마쳤는지 (다시 열어도 유지) */
   done: boolean
@@ -57,7 +57,8 @@ export function StepHeading({
       <motion.h2
         ref={ref}
         tabIndex={-1}
-        className="text-[34px] font-semibold tracking-tight text-ink outline-none shorter:text-[30px]"
+        // 좁은 화면에서 줄을 바꿀 때 낱말 가운데를 끊지 않는다 (휴대폰의 '환영합 / 니다')
+        className="break-keep text-balance text-[34px] font-semibold tracking-tight text-ink outline-none shorter:text-[30px]"
         {...enter(1)}
       >
         {title}

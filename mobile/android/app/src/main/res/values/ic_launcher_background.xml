@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Behind the adaptive icon's foreground; close to the icon's own dark edge -->
+    <color name="ic_launcher_background">#1F1F1F</color>
+</resources>

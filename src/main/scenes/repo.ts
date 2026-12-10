@@ -493,7 +493,7 @@ export function sceneImages(
   ).c
   const rows = db
     .prepare(
-      `SELECT id, file_path, seed, favorite FROM images
+      `SELECT id, file_path, seed, favorite, created_at, length(thumbnail) AS thumb_size FROM images
        WHERE scene_id = ?${fav} ORDER BY id DESC LIMIT ? OFFSET ?`
     )
     .all(sceneId, limit, offset) as {
@@ -501,12 +501,15 @@ export function sceneImages(
     file_path: string
     seed: number | null
     favorite: number
+    created_at: string
+    thumb_size: number | null
   }[]
   return {
     total,
     items: rows.map((r) => ({
       id: r.id,
       filePath: r.file_path,
+      thumbnailUrl: storedThumbnailUrl('image', r.id, r.created_at, r.thumb_size),
       seed: r.seed,
       favorite: r.favorite === 1
     }))

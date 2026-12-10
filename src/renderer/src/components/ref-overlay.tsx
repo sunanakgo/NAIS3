@@ -181,6 +181,8 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
             <img
               src={`data:image/webp;base64,${item.thumbnail}`}
               className="size-7 shrink-0 rounded object-cover"
+              loading="lazy"
+              decoding="async"
               alt=""
               draggable={false}
             />
@@ -210,6 +212,8 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
           <img
             src={`data:image/webp;base64,${item.thumbnail}`}
             className="size-7 shrink-0 rounded object-cover"
+            loading="lazy"
+            decoding="async"
             alt=""
             onMouseEnter={(e) => showPreview(e, item.thumbnail)}
             onMouseLeave={() => setPreview(null)}

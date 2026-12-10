@@ -443,6 +443,8 @@ export interface Scene {
 export interface SceneImage {
   id: number
   filePath: string
+  /** Stored webp thumbnail URL ('' if none) */
+  thumbnailUrl: string
   seed: number | null
   favorite: boolean
 }

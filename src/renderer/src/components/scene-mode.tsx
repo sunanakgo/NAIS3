@@ -951,6 +951,8 @@ const SceneCard = memo(function SceneCard({
               src={src}
               className="h-full w-full cursor-pointer object-cover"
               draggable={false}
+              loading="lazy"
+              decoding="async"
               {...thumbnailFallback(scene.thumbnailPath)}
               alt=""
             />

@@ -494,6 +494,8 @@ function ThumbGrid({
                       !checked && 'opacity-55 grayscale hover:opacity-90 hover:grayscale-0'
                     )}
                     draggable={false}
+                    loading="lazy"
+                    decoding="async"
                     alt=""
                   />
                 ) : (

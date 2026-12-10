@@ -3,7 +3,12 @@ import { app } from 'electron'
 import { mkdirSync, readdirSync, writeFileSync } from 'fs'
 import { isAbsolute, join, relative } from 'path'
 import sharp from '../sharp'
-import { isThumbnailSource, thumbnailUrl, type ThumbnailSource } from '../../shared/thumbnail-url'
+import {
+  isThumbnailSource,
+  STORED_THUMBNAIL_MAX_EDGE,
+  thumbnailUrl,
+  type ThumbnailSource
+} from '../../shared/thumbnail-url'
 import type {
   DirectorMethod,
   HistoryItem,
@@ -155,7 +160,7 @@ export async function saveEphemeralImage(input: {
   memoryImages.set(filePath, buffer)
 
   const thumbnail = await sharp(input.png)
-    .resize(640, 640, { fit: 'inside' })
+    .resize(STORED_THUMBNAIL_MAX_EDGE, STORED_THUMBNAIL_MAX_EDGE, { fit: 'inside' })
     .webp({ quality: 90 })
     .toBuffer()
   const db = getDb()
@@ -257,7 +262,7 @@ export async function saveGeneratedImage(input: {
   try {
     // 썸네일: 카드가 커질 수 있어 640px로 (화질 열화 방지). webp q90
     const thumbnail = await sharp(input.png)
-      .resize(640, 640, { fit: 'inside' })
+      .resize(STORED_THUMBNAIL_MAX_EDGE, STORED_THUMBNAIL_MAX_EDGE, { fit: 'inside' })
       .webp({ quality: 90 })
       .toBuffer()
 

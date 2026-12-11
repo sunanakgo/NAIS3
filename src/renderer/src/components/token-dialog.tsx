@@ -28,11 +28,11 @@ import {
 } from '@shared/anlas'
 import { normalizeDailyAnlasCap } from '@shared/anlas-guard'
 import { isLang, LANGUAGES, SUPPORTED_LANGUAGES, type MessageId } from '@shared/i18n'
-import type { NaiAccountInfo, NaiTokenStoreLockReason } from '@shared/types'
+import type { BackupImportProgress, NaiAccountInfo, NaiTokenStoreLockReason } from '@shared/types'
 import { ZOOM_FACTORS } from '@shared/zoom'
 import discordSvg from '../assets/discord.svg'
 import nais3Logo from '../assets/nais3-logo.svg'
-import { importBackup } from '../lib/backup-import'
+import { formatImportProgress, importBackup } from '../lib/backup-import'
 import { useBoolSetting, useSaveDir, useSetting } from '../lib/setting-hooks'
 import { playChime } from '../lib/completion-alert'
 import { useLanguageStore, useT } from '../lib/i18n'
@@ -713,6 +713,7 @@ function BackupButtons({ onImported }: { onImported: () => void }): React.JSX.El
   const t = useT()
   const browser = window.nais.runtime === 'browser'
   const [busy, setBusy] = useState<'archive' | 'legacy' | 'import' | null>(null)
+  const [importProgress, setImportProgress] = useState<BackupImportProgress | null>(null)
 
   async function exportArchive(): Promise<void> {
     if (busy) return
@@ -765,57 +766,64 @@ function BackupButtons({ onImported }: { onImported: () => void }): React.JSX.El
         danger: true
       })
       if (!ok) return
-      if (await importBackup()) onImported()
+      if (await importBackup(setImportProgress)) onImported()
     } catch (err) {
       toast(t('ui.importErrorValue', err instanceof Error ? err.message : String(err)), 'error')
     } finally {
+      setImportProgress(null)
       setBusy(null)
     }
   }
 
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-2">
-      <Button
-        variant="default"
-        className="gap-1.5"
-        disabled={busy !== null}
-        onClick={() => void exportArchive()}
-      >
-        {busy === 'archive' ? (
-          <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
-        ) : (
-          <Upload size={14} />
-        )}{' '}
-        {browser ? t('ui.export') : t('ui.exportNaisArchive')}
-      </Button>
-      {!browser && (
+    <div>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
         <Button
-          variant="ghost"
+          variant="default"
           className="gap-1.5"
           disabled={busy !== null}
-          onClick={() => void exportLegacy()}
+          onClick={() => void exportArchive()}
         >
-          {busy === 'legacy' ? (
+          {busy === 'archive' ? (
             <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
           ) : (
             <Upload size={14} />
           )}{' '}
-          {t('ui.legacyJson')}
+          {browser ? t('ui.export') : t('ui.exportNaisArchive')}
         </Button>
-      )}
-      <Button
-        variant="default"
-        className="gap-1.5"
-        disabled={busy !== null}
-        onClick={() => void runImport()}
-      >
-        {busy === 'import' ? (
-          <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
-        ) : (
-          <Download size={14} />
-        )}{' '}
-        {t('ui.import')}
-      </Button>
+        {!browser && (
+          <Button
+            variant="ghost"
+            className="gap-1.5"
+            disabled={busy !== null}
+            onClick={() => void exportLegacy()}
+          >
+            {busy === 'legacy' ? (
+              <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
+            ) : (
+              <Upload size={14} />
+            )}{' '}
+            {t('ui.legacyJson')}
+          </Button>
+        )}
+        <Button
+          variant="default"
+          className="gap-1.5"
+          disabled={busy !== null}
+          onClick={() => void runImport()}
+        >
+          {busy === 'import' ? (
+            <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
+          ) : (
+            <Download size={14} />
+          )}{' '}
+          {t('ui.import')}
+        </Button>
+      </div>
+      {/* Kept mounted so screen readers announce each progress update */}
+      <p className={cn('text-[11.5px] text-muted', importProgress && 'mt-1.5')} aria-live="polite">
+        {busy === 'import' && importProgress ? formatImportProgress(t, importProgress) : null}
+      </p>
     </div>
   )
 }

@@ -66,6 +66,7 @@ export const EN = {
   'ui.recoveryDatabaseBusy':
     'The current database is still in use, so nothing was changed. Restart NAIS3 and try again.',
   'ui.recoveryQueueRunning': 'Generation is in progress. Restore after it finishes or is stopped.',
+  'ui.recoveryImportRunning': 'A backup is being imported. Restore after it finishes.',
   'ui.onboardingRecoveryFound': 'Found your earlier data',
   'ui.recoverableBackups': 'Restorable backups',
   'ui.recoverableBackupsHint':
@@ -83,6 +84,11 @@ export const EN = {
   'ui.legacyJsonExported': 'Legacy JSON export complete',
   'ui.exportNaisArchive': 'Export .nais',
   'ui.legacyJson': 'Legacy JSON',
+  'ui.backupImporting': 'Importing…',
+  'ui.backupImportReading': 'Reading backup file…',
+  'ui.backupImportExtracting': 'Restoring image files ({0}/{1})…',
+  'ui.backupImportSnapshotting': 'Saving a backup before importing…',
+  'ui.backupImportApplying': 'Applying data…',
 
   'ui.decreasePositionGridCount': 'Decrease number of {0}',
   'ui.increasePositionGridCount': 'Increase number of {0}',

@@ -1,11 +1,13 @@
 import { randomUUID } from 'crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { mkdir, rm, writeFile } from 'fs/promises'
 import { extname, join } from 'path'
-import { readNaisArchive, writeNaisArchive } from './archive'
+import { extractNaisArchive, readNaisArchive, writeNaisArchive } from './archive'
 import { legacyNais3ToBackupDatabase, LEGACY_BACKUP_TABLES } from './legacy'
 import {
   BACKUP_FORMAT_VERSION,
   BACKUP_TABLES,
+  type AsyncImportOptions,
   type BackupArchiveSource,
   type BackupDatabaseV1,
   type BackupFile,
@@ -155,7 +157,9 @@ function tableColumns(table: BackupTableName): Set<string> {
   return new Set(rows.map((row) => row.name))
 }
 
-function validateRows(database: BackupDatabaseV1): Partial<Record<BackupTableName, BackupRow[]>> {
+function validateRows(
+  database: Omit<BackupDatabaseV1, 'files'>
+): Partial<Record<BackupTableName, BackupRow[]>> {
   if (database.version !== BACKUP_FORMAT_VERSION) {
     throw new Error(`Unsupported backup database version: ${database.version}`)
   }
@@ -226,6 +230,76 @@ function keptSceneIds(db: ReturnType<typeof getDb>, backupScenes: BackupRow[]): 
   return kept
 }
 
+function replaceDatabaseTables(
+  includedTables: BackupTableName[],
+  tables: Partial<Record<BackupTableName, BackupRow[]>>,
+  mainParams: string | null
+): { imported: number } {
+  let imported = 0
+  const db = getDb()
+  const included = new Set(includedTables)
+  let replacedSceneIds: number[] = []
+  const sceneColumns = included.has('gen_scenes')
+    ? [...tableColumns('gen_scenes')].filter((column) => column !== 'id')
+    : []
+  const insertStatements = new Map<string, ReturnType<typeof db.prepare<unknown[]>>>()
+  const statementFor = (
+    table: BackupTableName,
+    columns: string[],
+    overwriteScene: boolean
+  ): ReturnType<typeof db.prepare<unknown[]>> => {
+    const key = `${table}\0${overwriteScene ? 'upsert' : 'insert'}\0${columns.join('\0')}`
+    let stmt = insertStatements.get(key)
+    if (!stmt) {
+      const placeholders = columns.map(() => '?').join(', ')
+      let sql = `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders})`
+      // Overwrite a kept scene in place. Columns the backup lacks take their defaults
+      // through `excluded`, exactly as a fresh insert would; each id is overwritten once,
+      // so a duplicate row in the backup still fails on the primary key.
+      if (overwriteScene) {
+        const assignments = sceneColumns.map((column) => `${column} = excluded.${column}`)
+        sql += ` ON CONFLICT(id) DO UPDATE SET ${assignments.join(', ')}`
+      }
+      stmt = db.prepare<unknown[]>(sql)
+      insertStatements.set(key, stmt)
+    }
+    return stmt
+  }
+
+  const transaction = db.transaction(() => {
+    const keptScenes = included.has('gen_scenes')
+      ? keptSceneIds(db, tables.gen_scenes ?? [])
+      : new Set<number>()
+    for (const table of [...BACKUP_TABLES].reverse()) {
+      if (!included.has(table)) continue
+      if (table === 'gen_scenes') {
+        const ids = db.prepare('SELECT id FROM gen_scenes').pluck().all() as number[]
+        replacedSceneIds = ids.filter((id) => !keptScenes.has(id))
+        const remove = db.prepare('DELETE FROM gen_scenes WHERE id = ?')
+        for (const id of replacedSceneIds) remove.run(id)
+      } else {
+        db.prepare(`DELETE FROM ${table}`).run()
+      }
+    }
+    for (const table of BACKUP_TABLES) {
+      if (!included.has(table)) continue
+      for (const row of tables[table] ?? []) {
+        const columns = Object.keys(row)
+        if (columns.length === 0) throw new Error(`${table} contains an empty row`)
+        const overwriteScene = table === 'gen_scenes' && keptScenes.delete(row.id as number)
+        statementFor(table, columns, overwriteScene).run(...columns.map((column) => row[column]))
+        imported++
+      }
+    }
+    if (typeof mainParams === 'string') {
+      setSetting('main_params', mainParams)
+    }
+  })
+  transaction()
+  if (replacedSceneIds.length > 0) sceneEvents.emit('deleted', replacedSceneIds)
+  return { imported }
+}
+
 /** Restore a validated snapshot, replacing only the tables declared by that format. */
 export function restoreBackupDatabase(
   database: BackupDatabaseV1,
@@ -248,63 +322,19 @@ export function restoreBackupDatabase(
           importRoot,
           `${table}_${row.id}${normalizedExtension(file.extension)}`
         )
-        mkdirSync(importRoot, { recursive: true })
+        if (!wroteFiles) {
+          mkdirSync(importRoot, { recursive: true })
+          wroteFiles = true
+        }
         writeFileSync(destination, file.data, { flag: 'wx' })
         row.file_path = destination
-        wroteFiles = true
       }
     }
 
     // After the files, so a backup with a missing file is rejected without a snapshot; a
     // failing hook still removes the files written above.
     options.beforeReplace?.()
-    let imported = 0
-    const db = getDb()
-    const included = new Set(database.includedTables)
-    let replacedSceneIds: number[] = []
-    const transaction = db.transaction(() => {
-      const keptScenes = included.has('gen_scenes')
-        ? keptSceneIds(db, tables.gen_scenes ?? [])
-        : new Set<number>()
-      for (const table of [...BACKUP_TABLES].reverse()) {
-        if (!included.has(table)) continue
-        if (table === 'gen_scenes') {
-          const ids = db.prepare('SELECT id FROM gen_scenes').pluck().all() as number[]
-          replacedSceneIds = ids.filter((id) => !keptScenes.has(id))
-          const remove = db.prepare('DELETE FROM gen_scenes WHERE id = ?')
-          for (const id of replacedSceneIds) remove.run(id)
-        } else {
-          db.prepare(`DELETE FROM ${table}`).run()
-        }
-      }
-      const sceneColumns = included.has('gen_scenes')
-        ? [...tableColumns('gen_scenes')].filter((column) => column !== 'id')
-        : []
-      for (const table of BACKUP_TABLES) {
-        if (!included.has(table)) continue
-        for (const row of tables[table] ?? []) {
-          const columns = Object.keys(row)
-          if (columns.length === 0) throw new Error(`${table} contains an empty row`)
-          const placeholders = columns.map(() => '?').join(', ')
-          let sql = `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders})`
-          // Overwrite a kept scene in place. Columns the backup lacks take their defaults
-          // through `excluded`, exactly as a fresh insert would; each id is overwritten once,
-          // so a duplicate row in the backup still fails on the primary key.
-          if (table === 'gen_scenes' && keptScenes.delete(row.id as number)) {
-            const assignments = sceneColumns.map((column) => `${column} = excluded.${column}`)
-            sql += ` ON CONFLICT(id) DO UPDATE SET ${assignments.join(', ')}`
-          }
-          db.prepare(sql).run(...columns.map((column) => row[column]))
-          imported++
-        }
-      }
-      if (typeof database.mainParams === 'string') {
-        setSetting('main_params', database.mainParams)
-      }
-    })
-    transaction()
-    if (replacedSceneIds.length > 0) sceneEvents.emit('deleted', replacedSceneIds)
-    return { imported }
+    return replaceDatabaseTables(database.includedTables, tables, database.mainParams)
   } catch (error) {
     if (wroteFiles && existsSync(importRoot)) {
       rmSync(importRoot, { recursive: true, force: true })
@@ -313,11 +343,111 @@ export function restoreBackupDatabase(
   }
 }
 
-export async function importNais(
-  input: Buffer,
-  options: ImportOptions = {}
+const PROGRESS_INTERVAL_MS = 80
+
+/** Non-blocking variant of restoreBackupDatabase for async file writes and async pre-import snapshots. */
+export async function restoreBackupDatabaseAsync(
+  database: BackupDatabaseV1,
+  options: AsyncImportOptions = {}
 ): Promise<{ imported: number }> {
-  return restoreBackupDatabase(await readNaisArchive(input), options)
+  const tables = validateRows(database)
+  const fileMap = new Map(
+    database.files.map((file) => [`${file.table}:${file.rowId}:${file.column}`, file])
+  )
+  const pending: { row: BackupRow; destination: string; data: Buffer }[] = []
+  const importRoot = join(libraryRoot(), '_imported', randomUUID())
+
+  for (const table of database.includedTables) {
+    if (!FILE_BACKED_TABLES.has(table)) continue
+    for (const row of tables[table] ?? []) {
+      const file = fileMap.get(`${table}:${row.id}:file_path`)
+      if (!file) throw new Error(`Backup is missing the file for ${table} row ${row.id}`)
+      pending.push({
+        row,
+        destination: join(importRoot, `${table}_${row.id}${normalizedExtension(file.extension)}`),
+        data: file.data
+      })
+    }
+  }
+
+  let wroteFiles = false
+  try {
+    if (pending.length > 0) {
+      await mkdir(importRoot, { recursive: true })
+      wroteFiles = true
+      let lastReported = 0
+      options.onProgress?.({ phase: 'extracting', completed: 0, total: pending.length })
+      for (let index = 0; index < pending.length; index++) {
+        const entry = pending[index]
+        await writeFile(entry.destination, entry.data, { flag: 'wx' })
+        entry.row.file_path = entry.destination
+        const completed = index + 1
+        const now = Date.now()
+        if (completed === pending.length || now - lastReported >= PROGRESS_INTERVAL_MS) {
+          lastReported = now
+          options.onProgress?.({ phase: 'extracting', completed, total: pending.length })
+        }
+      }
+    }
+
+    options.onProgress?.({ phase: 'snapshotting' })
+    await options.beforeReplace?.()
+    options.onProgress?.({ phase: 'applying' })
+    return replaceDatabaseTables(database.includedTables, tables, database.mainParams)
+  } catch (error) {
+    if (wroteFiles) {
+      await rm(importRoot, { recursive: true, force: true }).catch(() => {})
+    }
+    throw error
+  }
+}
+
+/**
+ * Streams a .nais archive directly from `filePath` into a staging folder under `library/_imported`,
+ * runs the pre-replace snapshot hook, and replaces the declared tables in one transaction.
+ */
+export async function importNaisFile(
+  filePath: string,
+  options: AsyncImportOptions = {}
+): Promise<{ imported: number }> {
+  const importRoot = join(libraryRoot(), '_imported', randomUUID())
+  let wroteFiles = false
+  try {
+    const staged = await extractNaisArchive(filePath, importRoot, {
+      validate: (database, pendingFileKeys) => {
+        const checked = validateRows(database)
+        for (const table of database.includedTables) {
+          if (!FILE_BACKED_TABLES.has(table)) continue
+          for (const row of checked[table] ?? []) {
+            if (!pendingFileKeys.has(`${table}:${row.id}:file_path`)) {
+              throw new Error(`Backup is missing the file for ${table} row ${row.id}`)
+            }
+          }
+        }
+      },
+      onProgress: options.onProgress
+    })
+    wroteFiles = staged.wroteFiles
+    const tables = validateRows(staged)
+
+    options.onProgress?.({ phase: 'snapshotting' })
+    await options.beforeReplace?.()
+    options.onProgress?.({ phase: 'applying' })
+    return replaceDatabaseTables(staged.includedTables, tables, staged.mainParams)
+  } catch (error) {
+    if (wroteFiles || existsSync(importRoot)) {
+      await rm(importRoot, { recursive: true, force: true }).catch(() => {})
+    }
+    throw error
+  }
+}
+
+export async function importNais(
+  input: Buffer | string,
+  options: AsyncImportOptions = {}
+): Promise<{ imported: number }> {
+  if (typeof input === 'string') return importNaisFile(input, options)
+  return restoreBackupDatabaseAsync(await readNaisArchive(input), options)
 }
 
 export function importLegacyJson(
@@ -329,6 +459,17 @@ export function importLegacyJson(
 } {
   const { database, skippedFiles } = legacyNais3ToBackupDatabase(data)
   return { ...restoreBackupDatabase(database, options), skippedFiles }
+}
+
+export async function importLegacyJsonAsync(
+  data: Record<string, unknown>,
+  options: AsyncImportOptions = {}
+): Promise<{
+  imported: number
+  skippedFiles: number
+}> {
+  const { database, skippedFiles } = legacyNais3ToBackupDatabase(data)
+  return { ...(await restoreBackupDatabaseAsync(database, options)), skippedFiles }
 }
 
 // Compatibility exports for existing main-process call sites.

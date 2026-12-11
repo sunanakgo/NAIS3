@@ -64,6 +64,7 @@ export const KO = {
   'ui.recoveryDatabaseBusy':
     '지금 DB가 아직 사용 중이라 아무것도 바꾸지 않았습니다. 앱을 다시 시작한 뒤 시도하세요.',
   'ui.recoveryQueueRunning': '생성이 진행 중입니다. 끝나거나 멈춘 뒤 복원하세요.',
+  'ui.recoveryImportRunning': '백업을 불러오는 중입니다. 끝난 뒤 복원하세요.',
   'ui.onboardingRecoveryFound': '이전에 쓰던 데이터를 찾았습니다',
   'ui.recoverableBackups': '복원할 수 있는 백업',
   'ui.recoverableBackupsHint': '업데이트·가져오기·복원 직전에 앱이 데이터 폴더에 남긴 DB입니다.',
@@ -80,6 +81,11 @@ export const KO = {
   'ui.legacyJsonExported': '레거시 JSON 내보내기 완료',
   'ui.exportNaisArchive': '.nais 내보내기',
   'ui.legacyJson': '레거시 JSON',
+  'ui.backupImporting': '불러오는 중…',
+  'ui.backupImportReading': '백업 파일을 읽는 중…',
+  'ui.backupImportExtracting': '이미지 파일 복원 중 ({0}/{1})…',
+  'ui.backupImportSnapshotting': '가져오기 전 안전 백업 만드는 중…',
+  'ui.backupImportApplying': '데이터 적용 중…',
 
   'ui.decreasePositionGridCount': '{0} 개수 줄이기',
   'ui.increasePositionGridCount': '{0} 개수 늘리기',

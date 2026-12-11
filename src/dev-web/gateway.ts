@@ -24,6 +24,12 @@ import { referencesSentFor, referenceTypeForModel } from '../shared/precise-refe
 import { prepareReferenceImage } from '../main/refs/reference-image'
 import { parseSubscriptionResponse, type NaiSubscriptionResponse } from '../shared/subscription'
 import { countWithQwenTokenizer, loadQwenTokenizer } from '../main/nai/qwen-tokenizer-core'
+import { isWikiTranslationTarget } from '../shared/danbooru-wiki'
+import {
+  createDanbooruClient,
+  type DanbooruClient,
+  type DanbooruCredentials
+} from '../main/danbooru-client'
 import {
   buildTagIndex,
   createTagSearcher,
@@ -310,7 +316,47 @@ async function route(
     return { items: tags().search(String(body.query ?? ''), Number(body.limit)) }
   }
 
+  // 단부루 결과는 { error } 모양도 정상 응답이므로 result로 감싸 보낸다 (gateway()는 error를 예외로 본다)
+  if (path === 'danbooru-verify') {
+    return {
+      result: await danbooru().verify(String(body.userId ?? ''), String(body.apiKey ?? ''))
+    }
+  }
+
+  if (path === 'danbooru-wiki') {
+    return {
+      result: await danbooru().wiki(
+        String(body.tag ?? ''),
+        danbooruCredentials(body.credentials),
+        isWikiTranslationTarget(body.lang) ? body.lang : null,
+        body.refresh === true
+      )
+    }
+  }
+
   throw new Error(`Unknown browser gateway route: ${path}`)
+}
+
+let danbooruClient: DanbooruClient | null = null
+function danbooru(): DanbooruClient {
+  danbooruClient ??= createDanbooruClient({
+    version: () =>
+      String(
+        (JSON.parse(readFileSync(resolve('package.json'), 'utf8')) as { version?: unknown })
+          .version ?? '0'
+      ),
+    findTag: async (name) => tags().exact(name)
+  })
+  return danbooruClient
+}
+
+function danbooruCredentials(value: unknown): DanbooruCredentials | null {
+  if (!value || typeof value !== 'object') return null
+  const { username, apiKey, userId } = value as Record<string, unknown>
+  if (typeof username !== 'string' || !username) return null
+  if (typeof apiKey !== 'string' || !apiKey) return null
+  if (typeof userId !== 'number' || !Number.isSafeInteger(userId) || userId <= 0) return null
+  return { username, apiKey, userId }
 }
 
 export function browserGateway(): Plugin {

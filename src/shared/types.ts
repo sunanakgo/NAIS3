@@ -1,3 +1,5 @@
+import type { DanbooruAccountInfo, DanbooruFailure, DanbooruWikiResult } from './danbooru-wiki'
+
 // 메인 프로세스와 렌더러가 공유하는 타입.
 // 규칙: 렌더러는 이 타입들로만 메인과 대화한다 (IPC 계약).
 
@@ -706,6 +708,16 @@ export interface IpcInvokeMap {
     req: { query: string; limit?: number }
     res: { items: { tag: string; count: number; type: string; rank: number }[] }
   }
+  /** 단부루 계정 (태그 위키 툴팁) — API 키는 렌더러로 돌려주지 않는다 */
+  'danbooru:getAccount': { req: void; res: { account: DanbooruAccountInfo | null } }
+  /** 숫자 ID(사용자가 넣은 문자열 그대로)로 이름을 받아 /profile.json으로 확인한 뒤에만 저장 */
+  'danbooru:setAccount': {
+    req: { userId: string; apiKey: string }
+    res: { account: DanbooruAccountInfo } | DanbooruFailure
+  }
+  'danbooru:clearAccount': { req: void; res: void }
+  /** 태그 하나의 위키 요약 (+ 앱 언어 번역) */
+  'danbooru:wiki': { req: { tag: string; refresh?: boolean }; res: DanbooruWikiResult }
   /** 모델별 토큰 카운트 (V5=Qwen 3.5, 이전 모델=T5) */
   'tokens:count': { req: { texts: string[]; model: string }; res: { counts: number[] } }
   /** 히스토리 이미지를 i2i/인페인트 소스로 읽기 */

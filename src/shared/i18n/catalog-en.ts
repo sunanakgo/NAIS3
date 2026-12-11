@@ -1048,5 +1048,43 @@ export const EN = {
   'ui.searchDragSortDisabled': 'Drag sorting is off while filtering',
   'ui.searchSyntaxHint':
     'Use -word to exclude, "quotes" for phrases, and artist: char: seed: model: kind: for fields',
-  'ui.shortcutAlreadyInUse': 'Shortcut already assigned to "{0}"'
+  'ui.shortcutAlreadyInUse': 'Shortcut already assigned to "{0}"',
+  'ui.danbooruSection': 'Danbooru',
+  'ui.danbooruAccount': 'Danbooru account',
+  'ui.danbooruAccountHint':
+    "Hover a tag in a prompt to see its Danbooru wiki summary. Your numeric user ID and API key are required to avoid Danbooru's bot checks; the key is encrypted with the OS keychain.",
+  'ui.danbooruApiKeyLink': 'Get an API key (Settings > Advanced > API keys)',
+  'ui.danbooruApiKeyScopeHint':
+    'If you limit permissions, the key needs users:profile, tags:index and tag_aliases:index',
+  'ui.danbooruUserIdInput': 'User ID',
+  'ui.danbooruUserIdInputHint':
+    'The number in your profile URL /users/<number>. Danbooru requires it on every request',
+  'ui.danbooruApiKey': 'API key',
+  'ui.danbooruConnect': 'Connect',
+  'ui.danbooruDisconnect': 'Disconnect',
+  'ui.danbooruUserId': 'User #{0}',
+  'ui.danbooruConnectErrorUnauthorized':
+    'The API key does not belong to this account, or it lacks the users:profile permission',
+  'ui.danbooruConnectErrorUserNotFound': 'No Danbooru user has this ID',
+  'ui.danbooruWikiTooltip': 'Tag wiki tooltip',
+  'ui.danbooruWikiTooltipHint': 'Danbooru requests are limited to one per second',
+  'ui.danbooruWikiLanguage': 'Translation language',
+  'ui.danbooruWikiLanguageHint':
+    'Language for wiki summaries, translated with unofficial Google Translate. With an English app language, the original text is shown',
+  'ui.danbooruWikiLanguageApp': 'Follow app language',
+  'ui.danbooruWikiLanguageOff': "Don't translate (original)",
+  'ui.danbooruWikiLoading': 'Loading wiki…',
+  'ui.danbooruWikiEmpty': 'No wiki page',
+  'ui.danbooruWikiAliasedFrom': 'Aliased from {0}',
+  'ui.danbooruWikiShowOriginal': 'Show original',
+  'ui.danbooruWikiRefresh': 'Reload',
+  'ui.danbooruWikiOpen': 'Open on Danbooru',
+  'ui.danbooruWikiTranslateFailed': 'Translation failed; showing the original',
+  'ui.danbooruWikiErrorNoAccount': 'Connect an account in Settings > Danbooru',
+  'ui.danbooruWikiErrorUnauthorized':
+    'Danbooru rejected the account. Check the API key and its permissions',
+  'ui.danbooruWikiErrorChallenge': "Blocked by Danbooru's bot check (Cloudflare). Try again later",
+  'ui.danbooruWikiErrorRateLimited': 'Too many requests. Try again later',
+  'ui.danbooruWikiErrorNetwork': 'Could not reach Danbooru',
+  'ui.danbooruWikiErrorHttp': 'Danbooru error (HTTP {0})'
 } as const satisfies MessageCatalog

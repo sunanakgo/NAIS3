@@ -12,6 +12,10 @@ import {
 import { highlightRanges } from '../lib/prompt-weights'
 import { cachedTagSuggestions, rememberTagSuggestions } from '../lib/tag-suggestions'
 import { fragmentAtSelection, fragmentPaths, useFragmentsStore } from '../stores/fragments-store'
+import { useDanbooruTooltipActive } from '../stores/danbooru-store'
+import { textOffsetAtPoint } from '../lib/mirror-hit-test'
+import { TagWikiTooltip } from './tag-wiki-tooltip'
+import { promptTagAt } from '@shared/danbooru-wiki'
 import type { TagEntry } from '@shared/tag-search'
 
 /**
@@ -35,6 +39,9 @@ type Suggestion =
   { kind: 'frag'; path: string } | { kind: 'tag'; tag: string; count: number; type: string }
 
 const TAG_SUGGESTION_LIMIT = 8
+// 마우스가 이만큼 멈춰야 위키 툴팁을 띄운다 (지나가는 마우스로 단부루에 묻지 않게)
+const WIKI_HOVER_DELAY_MS = 450
+const WIKI_CLOSE_DELAY_MS = 200
 const CARET_NAV_KEYS = new Set([
   'ArrowLeft',
   'ArrowRight',
@@ -125,10 +132,64 @@ export const PromptEditor = memo(function PromptEditor({
   const completingRef = useRef(false)
   const [popupPos, setPopupPos] = useState<{ left: number; top: number } | null>(null)
 
+  // 단부루 태그 위키 툴팁 — 태그 위에 마우스를 멈추면 뜬다
+  const wikiActive = useDanbooruTooltipActive()
+  const [wiki, setWiki] = useState<{
+    tag: string
+    start: number
+    end: number
+    anchor: { x: number; y: number }
+  } | null>(null)
+  const wikiHoverTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const wikiCloseTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined)
+
+  const closeWiki = (): void => {
+    clearTimeout(wikiHoverTimerRef.current)
+    clearTimeout(wikiCloseTimerRef.current)
+    setWiki(null)
+  }
+  const keepWiki = (): void => clearTimeout(wikiCloseTimerRef.current)
+  const scheduleCloseWiki = (): void => {
+    clearTimeout(wikiHoverTimerRef.current)
+    clearTimeout(wikiCloseTimerRef.current)
+    wikiCloseTimerRef.current = setTimeout(() => setWiki(null), WIKI_CLOSE_DELAY_MS)
+  }
+
+  const hoverWiki = (x: number, y: number): void => {
+    clearTimeout(wikiHoverTimerRef.current)
+    wikiHoverTimerRef.current = setTimeout(() => {
+      const mirror = mirrorRef.current
+      const ta = textareaRef.current
+      if (!mirror || !ta) return
+      const offset = textOffsetAtPoint(mirror, x, y)
+      const hit = offset === null ? null : promptTagAt(ta.value, offset)
+      if (!hit) {
+        scheduleCloseWiki()
+        return
+      }
+      keepWiki()
+      // 마지막 동작이 이긴다: 마우스로 태그를 짚으면 자동완성을 닫고 툴팁을 띄운다
+      // (쉼표로 닫지 않은 태그 끝에 커서가 있으면 추천이 열려 있어 툴팁이 막혔다).
+      // 다시 타자를 치면 onKeyDown이 툴팁을 닫고 onChange가 추천을 되연다
+      closeSuggestions()
+      setWiki((prev) =>
+        prev && prev.tag === hit.tag && prev.start === hit.start
+          ? prev
+          : { ...hit, anchor: { x, y } }
+      )
+    }, WIKI_HOVER_DELAY_MS)
+  }
+
+  useEffect(() => {
+    if (!wikiActive) closeWiki()
+  }, [wikiActive])
+
   useEffect(
     () => () => {
       clearTimeout(debounceRef.current)
       clearTimeout(blurTimerRef.current)
+      clearTimeout(wikiHoverTimerRef.current)
+      clearTimeout(wikiCloseTimerRef.current)
     },
     []
   )
@@ -485,10 +546,22 @@ export const PromptEditor = memo(function PromptEditor({
         placeholder={placeholder}
         onChange={(e) => {
           caretMovePendingRef.current = false
+          closeWiki()
           onValueChange(e.target.value)
           refreshSuggestions(e.target.value, e.target.selectionStart)
         }}
-        onScroll={syncScroll}
+        onScroll={() => {
+          syncScroll()
+          closeWiki()
+        }}
+        onMouseMove={(e) => {
+          if (wikiActive && e.buttons === 0) hoverWiki(e.clientX, e.clientY)
+        }}
+        onMouseLeave={() => {
+          if (wiki) scheduleCloseWiki()
+          else clearTimeout(wikiHoverTimerRef.current)
+        }}
+        onMouseDown={closeWiki}
         onFocus={() => {
           clearTimeout(blurTimerRef.current)
           caretMovePendingRef.current = false
@@ -521,6 +594,7 @@ export const PromptEditor = memo(function PromptEditor({
           useFragmentsStore.getState().openEditor(fragment.id)
         }}
         onKeyDown={(e) => {
+          if (wiki) closeWiki()
           if (e.nativeEvent.isComposing || e.keyCode === 229) return
           if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
             e.preventDefault()
@@ -676,6 +750,16 @@ export const PromptEditor = memo(function PromptEditor({
         >
           {tokens}/{tokenLimit}
         </span>
+      )}
+
+      {wiki && wikiActive && suggestions.length === 0 && (
+        <TagWikiTooltip
+          key={wiki.tag}
+          tag={wiki.tag}
+          anchor={wiki.anchor}
+          onPointerEnter={keepWiki}
+          onPointerLeave={scheduleCloseWiki}
+        />
       )}
 
       {suggestions.length > 0 &&

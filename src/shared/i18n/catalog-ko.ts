@@ -1026,7 +1026,45 @@ export const KO = {
   'ui.searchDragSortDisabled': '필터 중에는 끌어서 정렬할 수 없음',
   'ui.searchSyntaxHint':
     '-단어로 빼기, "따옴표"로 구절, artist: char: seed: model: kind: 로 항목 지정',
-  'ui.shortcutAlreadyInUse': '이미 "{0}"에 지정된 단축키입니다'
+  'ui.shortcutAlreadyInUse': '이미 "{0}"에 지정된 단축키입니다',
+  'ui.danbooruSection': '단부루',
+  'ui.danbooruAccount': '단부루 계정',
+  'ui.danbooruAccountHint':
+    '프롬프트의 태그 위에 마우스를 올리면 단부루 위키 요약을 보여 줍니다. 단부루의 봇 차단을 피하려면 숫자 사용자 ID와 API 키가 필요하며, 키는 OS 키체인으로 암호화해 저장합니다.',
+  'ui.danbooruApiKeyLink': 'API 키 발급 (Settings > Advanced > API keys)',
+  'ui.danbooruApiKeyScopeHint':
+    '권한을 지정한다면 users:profile, tags:index, tag_aliases:index가 필요합니다',
+  'ui.danbooruUserIdInput': '사용자 ID',
+  'ui.danbooruUserIdInputHint':
+    '프로필 주소 /users/숫자의 숫자입니다. 단부루는 요청마다 이 ID를 요구합니다',
+  'ui.danbooruApiKey': 'API 키',
+  'ui.danbooruConnect': '연결',
+  'ui.danbooruDisconnect': '연결 해제',
+  'ui.danbooruUserId': '사용자 #{0}',
+  'ui.danbooruConnectErrorUnauthorized':
+    'API 키가 이 계정의 것이 아니거나, 키에 users:profile 권한이 없습니다',
+  'ui.danbooruConnectErrorUserNotFound': '단부루에 이 사용자 ID가 없습니다',
+  'ui.danbooruWikiTooltip': '태그 위키 툴팁',
+  'ui.danbooruWikiTooltipHint': '단부루 요청은 1초에 하나로 제한합니다',
+  'ui.danbooruWikiLanguage': '번역 언어',
+  'ui.danbooruWikiLanguageHint':
+    '위키 요약을 비공식 Google 번역으로 옮길 언어입니다. 앱 언어가 영어면 원문을 그대로 보여 줍니다',
+  'ui.danbooruWikiLanguageApp': '앱 언어 따르기',
+  'ui.danbooruWikiLanguageOff': '번역하지 않음 (원문)',
+  'ui.danbooruWikiLoading': '위키를 불러오는 중…',
+  'ui.danbooruWikiEmpty': '위키 문서가 없습니다',
+  'ui.danbooruWikiAliasedFrom': '{0}의 별칭 대상',
+  'ui.danbooruWikiShowOriginal': '원문 보기',
+  'ui.danbooruWikiRefresh': '다시 불러오기',
+  'ui.danbooruWikiOpen': '단부루에서 열기',
+  'ui.danbooruWikiTranslateFailed': '번역하지 못해 원문을 표시합니다',
+  'ui.danbooruWikiErrorNoAccount': '설정 > 단부루에서 계정을 연결하세요',
+  'ui.danbooruWikiErrorUnauthorized': '단부루 계정 인증에 실패했습니다. API 키와 권한을 확인하세요',
+  'ui.danbooruWikiErrorChallenge':
+    '단부루 봇 차단(Cloudflare)에 걸렸습니다. 잠시 후 다시 시도하세요',
+  'ui.danbooruWikiErrorRateLimited': '요청이 너무 많습니다. 잠시 후 다시 시도하세요',
+  'ui.danbooruWikiErrorNetwork': '단부루에 연결하지 못했습니다',
+  'ui.danbooruWikiErrorHttp': '단부루 오류 (HTTP {0})'
 } as const
 
 export type MessageId = keyof typeof KO

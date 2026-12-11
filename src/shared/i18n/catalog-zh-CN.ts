@@ -1010,5 +1010,41 @@ export const ZH_CN = {
   'ui.searchIndexingHint': '正在为旧图片建立索引，部分结果可能暂未显示',
   'ui.searchDragSortDisabled': '筛选时无法拖动排序',
   'ui.searchSyntaxHint': '用 -词 排除，"引号" 匹配短语，artist: char: seed: model: kind: 指定字段',
-  'ui.shortcutAlreadyInUse': '该快捷键已分配给“{0}”'
+  'ui.shortcutAlreadyInUse': '该快捷键已分配给“{0}”',
+  'ui.danbooruSection': 'Danbooru',
+  'ui.danbooruAccount': 'Danbooru 账号',
+  'ui.danbooruAccountHint':
+    '将鼠标悬停在提示词中的标签上即可查看 Danbooru 维基摘要。需要数字用户 ID 和 API 密钥以避开 Danbooru 的机器人验证，密钥使用系统钥匙串加密保存。',
+  'ui.danbooruApiKeyLink': '获取 API 密钥（Settings > Advanced > API keys）',
+  'ui.danbooruApiKeyScopeHint':
+    '如果限制权限，密钥需要 users:profile、tags:index 和 tag_aliases:index',
+  'ui.danbooruUserIdInput': '用户 ID',
+  'ui.danbooruUserIdInputHint':
+    '即个人资料地址 /users/数字 中的数字。Danbooru 要求每个请求都带上此 ID',
+  'ui.danbooruApiKey': 'API 密钥',
+  'ui.danbooruConnect': '连接',
+  'ui.danbooruDisconnect': '断开连接',
+  'ui.danbooruUserId': '用户 #{0}',
+  'ui.danbooruConnectErrorUnauthorized': 'API 密钥不属于此账号，或密钥缺少 users:profile 权限',
+  'ui.danbooruConnectErrorUserNotFound': 'Danbooru 上没有此用户 ID',
+  'ui.danbooruWikiTooltip': '标签维基提示',
+  'ui.danbooruWikiTooltipHint': '对 Danbooru 的请求限制为每秒一次',
+  'ui.danbooruWikiLanguage': '翻译语言',
+  'ui.danbooruWikiLanguageHint':
+    '维基摘要通过非官方 Google 翻译译成的语言。应用语言为英语时显示原文',
+  'ui.danbooruWikiLanguageApp': '跟随应用语言',
+  'ui.danbooruWikiLanguageOff': '不翻译（原文）',
+  'ui.danbooruWikiLoading': '正在加载维基…',
+  'ui.danbooruWikiEmpty': '没有维基页面',
+  'ui.danbooruWikiAliasedFrom': '由 {0} 别名而来',
+  'ui.danbooruWikiShowOriginal': '显示原文',
+  'ui.danbooruWikiRefresh': '重新加载',
+  'ui.danbooruWikiOpen': '在 Danbooru 中打开',
+  'ui.danbooruWikiTranslateFailed': '翻译失败，显示原文',
+  'ui.danbooruWikiErrorNoAccount': '请在 设置 > Danbooru 中连接账号',
+  'ui.danbooruWikiErrorUnauthorized': 'Danbooru 账号验证失败，请检查 API 密钥及其权限',
+  'ui.danbooruWikiErrorChallenge': '被 Danbooru 的机器人验证（Cloudflare）拦截，请稍后再试',
+  'ui.danbooruWikiErrorRateLimited': '请求过多，请稍后再试',
+  'ui.danbooruWikiErrorNetwork': '无法连接 Danbooru',
+  'ui.danbooruWikiErrorHttp': 'Danbooru 错误（HTTP {0}）'
 } satisfies MessageCatalog

@@ -44,6 +44,12 @@ import {
   type BrowserState
 } from './browser-db'
 import { browserSearchFacets, filterBrowserImages, filterBrowserLibrary } from './browser-search'
+import {
+  DANBOORU_WIKI_LANGUAGE_KEY,
+  resolveWikiLanguage,
+  type DanbooruFailure,
+  type DanbooruWikiResult
+} from '@shared/danbooru-wiki'
 
 const listeners = new Map<keyof IpcEventMap, Set<(payload: unknown) => void>>()
 const queue: QueueStatus = { items: [], running: false, delayMs: 600 }
@@ -82,6 +88,28 @@ async function gateway<T>(route: string, body: unknown, signal?: AbortSignal): P
   if (!response.ok || result.error)
     throw new Error(result.error ?? `Gateway error ${response.status}`)
   return result
+}
+
+const DANBOORU_CREDENTIALS_KEY = 'danbooru_credentials'
+
+interface BrowserDanbooruCredentials {
+  username: string
+  apiKey: string
+  userId: number
+}
+
+function browserDanbooruCredentials(state: BrowserState): BrowserDanbooruCredentials | null {
+  const raw = state.settings[DANBOORU_CREDENTIALS_KEY]
+  if (!raw) return null
+  try {
+    const value = JSON.parse(raw) as Partial<BrowserDanbooruCredentials>
+    if (typeof value.username !== 'string' || !value.username) return null
+    if (typeof value.apiKey !== 'string' || !value.apiKey) return null
+    if (typeof value.userId !== 'number' || value.userId <= 0) return null
+    return { username: value.username, apiKey: value.apiKey, userId: value.userId }
+  } catch {
+    return null
+  }
 }
 
 function accountInfo(account: BrowserAccount): BrowserAccount {
@@ -1000,6 +1028,45 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
   if (channel === 'backup:dismissRecoveryNotice') return undefined
   if (channel === 'backup:restore') return { error: 'Browser runtime has no database backups' }
   if (channel === 'update:status') return undefined
+  // 단부루 위키 툴팁은 데스크톱 전용 — 브라우저에서는 계정이 없는 것처럼 보인다
+  // 단부루 계정은 NAI 토큰처럼 이 개발용 브라우저 프로필에 둔다 (작업 공간 백업에는 들어가지 않는다)
+  if (channel === 'danbooru:getAccount') {
+    const credentials = browserDanbooruCredentials(await readBrowserState())
+    return {
+      account: credentials ? { username: credentials.username, userId: credentials.userId } : null
+    }
+  }
+  if (channel === 'danbooru:setAccount') {
+    const { result } = await gateway<{
+      result: { credentials: BrowserDanbooruCredentials } | DanbooruFailure
+    }>('danbooru-verify', { userId: request.userId, apiKey: request.apiKey })
+    if ('error' in result) return result
+    await mutateBrowserState((state) => {
+      state.settings[DANBOORU_CREDENTIALS_KEY] = JSON.stringify(result.credentials)
+    })
+    return {
+      account: { username: result.credentials.username, userId: result.credentials.userId }
+    }
+  }
+  if (channel === 'danbooru:clearAccount') {
+    await mutateBrowserState((state) => {
+      delete state.settings[DANBOORU_CREDENTIALS_KEY]
+    })
+    return undefined
+  }
+  if (channel === 'danbooru:wiki') {
+    const state = await readBrowserState()
+    const { result } = await gateway<{ result: DanbooruWikiResult }>('danbooru-wiki', {
+      tag: request.tag,
+      refresh: request.refresh === true,
+      credentials: browserDanbooruCredentials(state),
+      lang: resolveWikiLanguage(
+        state.settings[DANBOORU_WIKI_LANGUAGE_KEY],
+        state.settings.ui_language
+      )
+    })
+    return result
+  }
 
   throw new Error(`Browser runtime does not support ${channel}`)
 }

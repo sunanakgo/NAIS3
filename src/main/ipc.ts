@@ -11,6 +11,12 @@ import {
 import type { IpcMainInvokeEvent, NativeImage } from 'electron'
 import { showOpenDialog, showSaveDialog } from './dialogs'
 import { applyZoom } from './zoom'
+import {
+  connectDanbooruAccount,
+  disconnectDanbooruAccount,
+  getDanbooruAccount,
+  getDanbooruWiki
+} from './danbooru'
 import type {
   IpcEventMap,
   IpcInvokeMap,
@@ -732,6 +738,12 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
   })
 
   handle('tags:search', async ({ query, limit }) => ({ items: await searchTags(query, limit) }))
+  handle('danbooru:getAccount', () => ({ account: getDanbooruAccount() }))
+  handle('danbooru:setAccount', ({ userId, apiKey }) => connectDanbooruAccount(userId, apiKey))
+  handle('danbooru:clearAccount', () => {
+    disconnectDanbooruAccount()
+  })
+  handle('danbooru:wiki', ({ tag, refresh }) => getDanbooruWiki(tag, refresh))
   handle('tokens:count', async ({ texts, model }) => {
     // 토큰 수는 실제 전송본 기준 — 조각(<이름>)·주석을 치환/제거한 결과로 센다.
     // rng 고정(항상 첫 줄)이라 결정적이고, peek이라 <*이름> 순차 카운터를 소모하지 않는다.

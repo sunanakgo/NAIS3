@@ -9,6 +9,7 @@ import {
   exportNais,
   importLegacyJson,
   importNais,
+  importNaisFile,
   restoreBackupDatabase
 } from '../src/main/backup/repo'
 import { sceneEvents } from '../src/main/scenes/events'
@@ -98,6 +99,42 @@ describe('backup restore keeps generation history linked to scenes', () => {
     for (const id of imagesA) expect(sceneOf(id)).toBe(sceneA)
     expect(sceneOf(imageB)).toBe(sceneB)
     expect(sceneSummary()).toEqual(before)
+  })
+
+  it('re-links images through the streamed .nais file import', async () => {
+    const before = sceneSummary()
+    const destination = join(environment.directory, 'backup.nais')
+    await exportNais(destination, 'test')
+
+    await importNaisFile(destination)
+
+    for (const id of imagesA) expect(sceneOf(id)).toBe(sceneA)
+    expect(sceneOf(imageB)).toBe(sceneB)
+    expect(sceneOf(unlinkedImage)).toBeNull()
+    expect(sceneSummary()).toEqual(before)
+  })
+
+  it('unlinks only scenes missing from the backup in the streamed .nais file import', async () => {
+    const destination = join(environment.directory, 'backup.nais')
+    await exportNais(destination, 'test')
+    const sceneC = createScene(presetId, 'Scene C')
+    const imageC = insertImage(sceneC)
+    const deleted: number[][] = []
+    const onDeleted = (ids: number[]): void => {
+      deleted.push(ids)
+    }
+    sceneEvents.on('deleted', onDeleted)
+
+    try {
+      await importNaisFile(destination)
+    } finally {
+      sceneEvents.off('deleted', onDeleted)
+    }
+
+    expect(sceneOf(imageC)).toBeNull()
+    for (const id of imagesA) expect(sceneOf(id)).toBe(sceneA)
+    expect(sceneOf(imageB)).toBe(sceneB)
+    expect(deleted).toEqual([[sceneC]])
   })
 
   it('re-links images through the legacy NAIS3 JSON import', () => {

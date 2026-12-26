@@ -116,6 +116,8 @@ function AppearanceSection(): React.JSX.Element {
   const setUiSize = useThemeStore((s) => s.setUiSize)
   const promptSize = useThemeStore((s) => s.promptSize)
   const setPromptSize = useThemeStore((s) => s.setPromptSize)
+  const studioLayout = useLayoutStore((s) => s.uiLayout === 'studio')
+  const setUiLayout = useLayoutStore((s) => s.setUiLayout)
 
   return (
     <div className="divide-y divide-line">
@@ -190,6 +192,15 @@ function AppearanceSection(): React.JSX.Element {
           onValueChange={([v]) => setPromptSize(v)}
         />
       </Row>
+      {!isAndroid && (
+        <Row label={t('ui.studioLayout')} hint={t('ui.studioLayoutHint')}>
+          <Switch
+            aria-label={t('ui.studioLayout')}
+            checked={studioLayout}
+            onCheckedChange={(on) => setUiLayout(on ? 'studio' : 'classic')}
+          />
+        </Row>
+      )}
       <Row label={t('ui.visibleTabs')} hint={t('ui.tabsTurnedOffAreHiddenFromTheTopBar')}>
         <PageToggles />
       </Row>

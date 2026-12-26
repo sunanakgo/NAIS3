@@ -5,6 +5,7 @@ import { isMediumEffortModel, promptTokenLimit } from '@shared/nai-models'
 import { imageUrl, thumbnailFallback, thumbnailSrcSet } from '../lib/constants'
 import { ResolutionPicker } from './resolution-picker'
 import { useGenerationStore } from '../stores/generation-store'
+import { useLayoutStore } from '../stores/layout-store'
 import { useScenesStore, appendPrompt } from '../stores/scenes-store'
 import { useCharactersStore } from '../stores/characters-store'
 import { askConfirm } from '../stores/dialog-store'
@@ -16,6 +17,7 @@ import { Lightbox } from './lightbox'
 import { PromptEditor } from './prompt-editor'
 import { ReserveCount } from './reserve-count'
 import { Button } from './ui/button'
+import { Segmented } from './ui/segmented'
 import { useT } from '../lib/i18n'
 import { hasOpenModal } from '../lib/modal-guard'
 
@@ -54,6 +56,7 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
   )
   const streaming = generatingSceneId === scene.id
   const sentinelRef = useRef<HTMLDivElement>(null)
+  const studio = useLayoutStore((s) => s.uiLayout === 'studio')
   const [cols, setColsState] = useState(() => {
     const saved = Number(localStorage.getItem('scene_detail_columns'))
     return saved >= 2 && saved <= 5 ? saved : 3
@@ -350,22 +353,36 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
           >
             <Trash2 size={12} /> {t('ui.declutter')}
           </button>
-          <div role="group" className="flex items-center gap-0.5 rounded-md bg-surface-2 p-0.5">
-            {[2, 3, 4, 5].map((n) => (
-              <button
-                key={n}
-                type="button"
-                aria-pressed={cols === n}
-                onClick={() => setCols(n)}
-                className={cn(
-                  'grid h-5 w-5 place-items-center rounded text-[11px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
-                  cols === n ? 'bg-paper text-ink' : 'text-muted hover:text-ink'
-                )}
-              >
-                {n}
-              </button>
-            ))}
-          </div>
+          {studio ? (
+            <Segmented
+              value={String(cols)}
+              options={['2', '3', '4', '5'].map((n) => ({
+                value: n,
+                label: n,
+                name: t('ui.columnCount', n)
+              }))}
+              onChange={(n) => setCols(Number(n))}
+              label={t('ui.cardColumns')}
+              itemClassName="w-7"
+            />
+          ) : (
+            <div role="group" className="flex items-center gap-0.5 rounded-md bg-surface-2 p-0.5">
+              {[2, 3, 4, 5].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  aria-pressed={cols === n}
+                  onClick={() => setCols(n)}
+                  className={cn(
+                    'grid h-5 w-5 place-items-center rounded text-[11px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
+                    cols === n ? 'bg-paper text-ink' : 'text-muted hover:text-ink'
+                  )}
+                >
+                  {n}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {images.length === 0 && !imagesLoading && !showTile ? (

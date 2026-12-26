@@ -17,7 +17,11 @@ import {
 } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Fragment, memo, useCallback, useEffect, useRef, useState } from 'react'
-import { displayOpusUsagePercent, formatAnlasEstimate, opusUsagePurchasedPercent } from '@shared/anlas'
+import {
+  displayOpusUsagePercent,
+  formatAnlasEstimate,
+  opusUsagePurchasedPercent
+} from '@shared/anlas'
 import { formatAnlasPaidReasons } from '@shared/anlas-guard'
 import type { MessageId } from '@shared/i18n'
 import { snapNaiResolution } from '@shared/nai-resolution'
@@ -68,17 +72,9 @@ export function PromptPanel(): React.JSX.Element {
     (s) =>
       s.queue?.items.filter((i) => i.state === 'pending' || i.state === 'generating').length ?? 0
   )
-  const queuePaused = useGenerationStore((s) => s.queue?.paused ?? false)
-  const pauseFinishing = useGenerationStore(
-    (s) => s.queue?.items.some((i) => i.state === 'generating') ?? false
-  )
-  const pausedWaiting = useGenerationStore(
-    (s) => s.queue?.items.filter((i) => i.state === 'pending').length ?? 0
-  )
   const batchCount = useGenerationStore((s) => s.batchCount)
   const generate = useGenerationStore((s) => s.generate)
   const cancelAll = useGenerationStore((s) => s.cancelAll)
-  const setQueuePaused = useGenerationStore((s) => s.setQueuePaused)
   const charOverlayOpen = useCharactersStore((s) => s.overlayOpen)
   const toggleCharOverlay = useCharactersStore((s) => s.toggleOverlay)
   const fragOverlayOpen = useFragmentsStore((s) => s.overlayOpen)
@@ -359,13 +355,7 @@ export function PromptPanel(): React.JSX.Element {
         </p>
       )}
 
-      {generating && queuePaused && (
-        <p className="px-1 text-[11.5px] text-accent-ink" role="status">
-          {pauseFinishing
-            ? t('ui.queuePausingAfterCurrentImage')
-            : t('ui.queuePausedValueWaiting', pausedWaiting)}
-        </p>
-      )}
+      {generating && <QueuePauseStatus />}
 
       {/* 생성 행: 파라미터 / 배치 / 생성 */}
       <div className="flex items-center gap-2">
@@ -380,19 +370,7 @@ export function PromptPanel(): React.JSX.Element {
           <SlidersHorizontal size={16} />
         </Button>
         <BatchStepper />
-        {generating && (
-          // 일시정지해도 지금 생성 중인 장은 끝까지 간다 (이미 보낸 요청은 Anlas가 든다)
-          <Button
-            size="icon"
-            variant={queuePaused ? 'accent' : 'default'}
-            className="h-10 w-10 shrink-0"
-            aria-label={queuePaused ? t('ui.resumeQueue') : t('ui.pauseQueueAfterCurrentImage')}
-            title={queuePaused ? t('ui.resumeQueue') : t('ui.pauseQueueAfterCurrentImage')}
-            onClick={() => void setQueuePaused(!queuePaused)}
-          >
-            {queuePaused ? <Play size={15} /> : <Pause size={15} />}
-          </Button>
-        )}
+        {generating && <QueuePauseButton />}
         {generating ? (
           <Button variant="danger" size="lg" className="flex-1" onClick={() => void cancelAll()}>
             <Square size={14} /> {t('ui.cancel')} ({queueCount})
@@ -482,6 +460,42 @@ function GenerateCaption({ estimate }: { estimate?: string }): React.JSX.Element
         </span>
       )}
     </p>
+  )
+}
+
+export function QueuePauseStatus(): React.JSX.Element | null {
+  const t = useT()
+  const paused = useGenerationStore((s) => s.queue?.paused ?? false)
+  const finishing = useGenerationStore(
+    (s) => s.queue?.items.some((i) => i.state === 'generating') ?? false
+  )
+  const waiting = useGenerationStore(
+    (s) => s.queue?.items.filter((i) => i.state === 'pending').length ?? 0
+  )
+  if (!paused) return null
+  return (
+    <p className="px-1 text-[11.5px] text-accent-ink" role="status">
+      {finishing ? t('ui.queuePausingAfterCurrentImage') : t('ui.queuePausedValueWaiting', waiting)}
+    </p>
+  )
+}
+
+export function QueuePauseButton(): React.JSX.Element {
+  const t = useT()
+  const paused = useGenerationStore((s) => s.queue?.paused ?? false)
+  const setQueuePaused = useGenerationStore((s) => s.setQueuePaused)
+  const label = t(paused ? 'ui.resumeQueue' : 'ui.pauseQueueAfterCurrentImage')
+  return (
+    <Button
+      size="icon"
+      variant={paused ? 'accent' : 'default'}
+      className="h-10 w-10 shrink-0"
+      aria-label={label}
+      title={label}
+      onClick={() => void setQueuePaused(!paused)}
+    >
+      {paused ? <Play size={15} /> : <Pause size={15} />}
+    </Button>
   )
 }
 

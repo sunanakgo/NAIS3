@@ -23,9 +23,12 @@ import { CompactWorkspace } from './components/compact-workspace'
 import { InpaintHost } from './components/inpaint-host'
 import { ArtistTagsDialog } from './components/artist-tags-dialog'
 import { MetadataDialog } from './components/metadata-dialog'
+import { PanelResizeHandle } from './components/panel-resize-handle'
 import { SidePageHost } from './components/side-page-host'
 import { PromptPanel } from './components/prompt-panel'
 import { RecoveryNotice } from './components/recovery-notice'
+import { StudioHistory } from './components/studio/studio-history'
+import { StudioPromptPanel } from './components/studio/studio-prompt-panel'
 import { Titlebar } from './components/titlebar'
 import { SettingsDialog } from './components/token-dialog'
 import { TextPromptHost } from './components/text-prompt-host'
@@ -52,7 +55,16 @@ import {
 } from './lib/page-turn'
 import { isAndroid, useCompactLayout } from './lib/platform'
 import { cn } from './lib/utils'
-import { SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, useLayoutStore } from './stores/layout-store'
+import {
+  HISTORY_CLASSIC_WIDTH,
+  HISTORY_DEFAULT,
+  HISTORY_MAX,
+  HISTORY_MIN,
+  SIDEBAR_DEFAULT,
+  SIDEBAR_MAX,
+  SIDEBAR_MIN,
+  useLayoutStore
+} from './stores/layout-store'
 import { useThemeStore } from './stores/theme-store'
 
 // 좌우 패널 접기/펴기 — 페이지 넘김(SidePageHost)과 같은 연출 (lib/page-turn).
@@ -73,6 +85,7 @@ const loadOnboarding = (): Promise<ComponentType> =>
 export default function App(): React.JSX.Element {
   const settingsOpen = useLayoutStore((s) => s.settingsOpen)
   const setSettingsOpen = useLayoutStore((s) => s.setSettingsOpen)
+  const studio = useLayoutStore((s) => s.uiLayout === 'studio')
   const onboardingOpen = useLayoutStore((s) => s.onboardingOpen)
   const compact = useCompactLayout()
   const [ready, setReady] = useState(false)
@@ -162,7 +175,12 @@ export default function App(): React.JSX.Element {
                 <>
                   <LeftPanel />
                   {/* 접히는 패널이 이 아래로 들어간다 — 바탕을 칠하고 위에 쌓아 패널을 가린다 */}
-                  <main className="relative z-10 flex min-h-0 min-w-0 flex-1 bg-paper">
+                  <main
+                    className={cn(
+                      'relative z-10 flex min-h-0 min-w-0 flex-1 bg-paper',
+                      studio && '@container'
+                    )}
+                  >
                     <CoverShadow side="left" />
                     <CoverShadow side="right" />
                     <CenterView />
@@ -188,6 +206,35 @@ export default function App(): React.JSX.Element {
   )
 }
 
+// 창 양옆 여백(px-3 두 번)과, 패널이 넓어져도 메인 영역에 남겨 둘 최소 폭
+const WINDOW_PADDING = 24
+const MAIN_MIN = 320
+
+// 히스토리는 그림을 고르는 곳이라, 좁은 창에서는 그림을 보는 메인 영역에 먼저 자리를 내준다
+const STUDIO_MAIN_MIN = 420
+
+/** 스튜디오 히스토리의 최대 폭 — 지금 프롬프트 패널 폭과 메인 최소 폭을 남긴다 */
+function historyMax(): number {
+  const { leftOpen, sidebarWidth } = useLayoutStore.getState()
+  return Math.max(
+    HISTORY_MIN,
+    Math.min(
+      HISTORY_MAX,
+      window.innerWidth -
+        (leftOpen ? sidebarWidth + PANEL_GAP : 0) -
+        PANEL_GAP -
+        WINDOW_PADDING -
+        STUDIO_MAIN_MIN
+    )
+  )
+}
+
+/** 화면에 그릴 히스토리 폭 — 기존 배치는 고정 폭 */
+function renderedHistoryWidth(): number {
+  const { uiLayout, historyWidth } = useLayoutStore.getState()
+  return uiLayout === 'studio' ? Math.min(historyWidth, historyMax()) : HISTORY_CLASSIC_WIDTH
+}
+
 /** 창 폭과 히스토리 패널 열림에 따른 프롬프트 패널 최대 폭 */
 function sidebarMax(): number {
   const rightOpen = useLayoutStore.getState().rightOpen
@@ -195,13 +242,17 @@ function sidebarMax(): number {
     SIDEBAR_MIN,
     Math.min(
       SIDEBAR_MAX,
-      window.innerWidth - (rightOpen ? 240 + PANEL_GAP : 0) - PANEL_GAP - 24 - 320
+      window.innerWidth -
+        (rightOpen ? renderedHistoryWidth() + PANEL_GAP : 0) -
+        PANEL_GAP -
+        WINDOW_PADDING -
+        MAIN_MIN
     )
   )
 }
 
-/** 창 크기와 레이아웃 스토어를 함께 구독 — 계산한 최대 폭이 실제로 바뀔 때만 다시 그린다 */
-function subscribeSidebarMax(onChange: () => void): () => void {
+/** 창 크기와 레이아웃 스토어를 함께 구독 — 계산한 폭이 실제로 바뀔 때만 다시 그린다 */
+function subscribePanelWidths(onChange: () => void): () => void {
   window.addEventListener('resize', onChange)
   const unsubscribe = useLayoutStore.subscribe(onChange)
   return () => {
@@ -218,73 +269,16 @@ function LeftPanel(): React.JSX.Element {
   const t = useT()
   const leftOpen = useLayoutStore((s) => s.leftOpen)
   const sidebarWidth = useLayoutStore((s) => s.sidebarWidth)
-  const availableMax = useSyncExternalStore(subscribeSidebarMax, sidebarMax)
+  const setSidebarWidth = useLayoutStore((s) => s.setSidebarWidth)
+  const availableMax = useSyncExternalStore(subscribePanelWidths, sidebarMax)
   const [resizing, setResizing] = useState(false)
-  // 진행 중인 드래그를 끝내고 그때까지의 폭을 저장한다 (놓기·창 전환·패널 닫힘·언마운트 공통)
-  const finishDragRef = useRef<(() => void) | null>(null)
   // 패널 내용은 폭과 무관하다 — 드래그·창 크기 변경으로 이 칸이 다시 그려져도 따라 그리지 않게 고정
-  const promptPanel = useMemo(() => <PromptPanel />, [])
-
-  useEffect(() => () => finishDragRef.current?.(), [])
-
-  useEffect(() => {
-    if (!leftOpen) finishDragRef.current?.()
-  }, [leftOpen])
-
+  const uiLayout = useLayoutStore((s) => s.uiLayout)
+  const promptPanel = useMemo(
+    () => (uiLayout === 'studio' ? <StudioPromptPanel /> : <PromptPanel />),
+    [uiLayout]
+  )
   const renderedWidth = Math.min(sidebarWidth, availableMax)
-
-  // 사이드바 폭 드래그 조절
-  const startResize = (e: React.MouseEvent): void => {
-    if (e.button !== 0) return
-    e.preventDefault()
-    finishDragRef.current?.()
-    setResizing(true)
-    useLayoutStore.getState().setSidebarResizing(true)
-    const prevCursor = document.body.style.cursor
-    document.body.style.cursor = 'col-resize'
-    const startX = e.clientX
-    const startW = renderedWidth
-    let latest = startW
-    const onMove = (ev: MouseEvent): void => {
-      latest = Math.min(availableMax, Math.max(SIDEBAR_MIN, startW + (ev.clientX - startX)))
-      useLayoutStore.getState().setSidebarWidth(latest, false)
-    }
-    const cleanup = (): void => {
-      setResizing(false)
-      useLayoutStore.getState().setSidebarResizing(false)
-      document.body.style.cursor = prevCursor
-      window.removeEventListener('mousemove', onMove)
-      window.removeEventListener('mouseup', onUp)
-      window.removeEventListener('blur', onUp)
-      finishDragRef.current = null
-    }
-    const onUp = (): void => {
-      cleanup()
-      useLayoutStore.getState().setSidebarWidth(latest, true)
-    }
-    finishDragRef.current = onUp
-    window.addEventListener('mousemove', onMove)
-    window.addEventListener('mouseup', onUp)
-    window.addEventListener('blur', onUp)
-  }
-
-  const onHandleKeyDown = (e: React.KeyboardEvent): void => {
-    const step = e.shiftKey ? 48 : 16
-    if (e.key === 'ArrowLeft') {
-      e.preventDefault()
-      useLayoutStore.getState().setSidebarWidth(Math.max(SIDEBAR_MIN, renderedWidth - step))
-    } else if (e.key === 'ArrowRight') {
-      e.preventDefault()
-      useLayoutStore.getState().setSidebarWidth(Math.min(availableMax, renderedWidth + step))
-    } else if (e.key === 'Home') {
-      e.preventDefault()
-      useLayoutStore.getState().setSidebarWidth(SIDEBAR_MIN)
-    } else if (e.key === 'End') {
-      e.preventDefault()
-      useLayoutStore.getState().setSidebarWidth(availableMax)
-    }
-  }
-
   const transition = usePanelTransition()
 
   return (
@@ -307,22 +301,15 @@ function LeftPanel(): React.JSX.Element {
             className="absolute inset-y-0 left-0"
           >
             {promptPanel}
-            {/* 폭 조절 핸들 */}
-            <div
-              role="separator"
-              aria-orientation="vertical"
-              aria-label={t('ui.resizeSidebar')}
-              aria-valuenow={renderedWidth}
-              aria-valuemin={SIDEBAR_MIN}
-              aria-valuemax={availableMax}
-              tabIndex={0}
-              className={cn(
-                'absolute inset-y-0 right-0 z-10 w-1.5 cursor-col-resize outline-none transition-colors hover:bg-accent/30 focus-visible:bg-accent/50',
-                resizing && 'bg-accent/40'
-              )}
-              onMouseDown={startResize}
-              onDoubleClick={() => useLayoutStore.getState().setSidebarWidth(SIDEBAR_DEFAULT)}
-              onKeyDown={onHandleKeyDown}
+            <PanelResizeHandle
+              side="left"
+              label={t('ui.resizeSidebar')}
+              width={renderedWidth}
+              min={SIDEBAR_MIN}
+              max={availableMax}
+              onResize={setSidebarWidth}
+              onReset={() => setSidebarWidth(SIDEBAR_DEFAULT)}
+              onResizingChange={setResizing}
             />
           </PanelBody>
         </motion.div>
@@ -333,7 +320,14 @@ function LeftPanel(): React.JSX.Element {
 
 /** 히스토리 패널 칸 — LeftPanel과 같은 이유로 열림 구독을 따로 둔다 */
 function RightPanel(): React.JSX.Element {
+  const t = useT()
   const rightOpen = useLayoutStore((s) => s.rightOpen)
+  const studio = useLayoutStore((s) => s.uiLayout === 'studio')
+  const setHistoryWidth = useLayoutStore((s) => s.setHistoryWidth)
+  const width = useSyncExternalStore(subscribePanelWidths, renderedHistoryWidth)
+  const availableMax = useSyncExternalStore(subscribePanelWidths, historyMax)
+  const [resizing, setResizing] = useState(false)
+  const historyPanel = useMemo(() => (studio ? <StudioHistory /> : <HistoryPanel />), [studio])
   const transition = usePanelTransition()
   return (
     <AnimatePresence initial={false}>
@@ -343,16 +337,29 @@ function RightPanel(): React.JSX.Element {
           className="relative h-full shrink-0"
           style={CLIP_OUTER_RIGHT}
           initial={{ width: 0, marginLeft: -PANEL_GAP }}
-          animate={{ width: 240, marginLeft: 0 }}
+          animate={{ width, marginLeft: 0 }}
           exit={{ width: 0, marginLeft: -PANEL_GAP }}
-          transition={transition}
+          transition={resizing ? PAGE_SWAP : transition}
         >
           <PanelBody
             shift={RECEDE_SHIFT}
             transition={transition}
-            className="absolute inset-y-0 right-0 w-[240px]"
+            style={{ width }}
+            className="absolute inset-y-0 right-0"
           >
-            <HistoryPanel />
+            {historyPanel}
+            {studio && (
+              <PanelResizeHandle
+                side="right"
+                label={t('ui.studioResizeHistory')}
+                width={width}
+                min={HISTORY_MIN}
+                max={availableMax}
+                onResize={setHistoryWidth}
+                onReset={() => setHistoryWidth(HISTORY_DEFAULT)}
+                onResizingChange={setResizing}
+              />
+            )}
           </PanelBody>
         </motion.div>
       )}

@@ -1185,7 +1185,17 @@ export const KO = {
   'ui.studioUndo': '되돌리기',
   'ui.studioZoom': '이미지 확대',
   'ui.studioActualSize': '실제 크기',
-  'ui.studioZoomedArea': '확대한 이미지. 화살표 키로 옮깁니다'
+  'ui.studioZoomedArea': '확대한 이미지. 화살표 키로 옮깁니다',
+  'ui.studioQueue': '대기열',
+  'ui.studioQueueClear': '대기 모두 빼기',
+  'ui.studioQueueNext': '다음 차례로',
+  'ui.studioQueueMoveUp': '한 칸 위로',
+  'ui.studioQueueMoveDown': '한 칸 아래로',
+  'ui.studioQueueMoveLast': '맨 뒤로',
+  'ui.studioQueueHandleValue': '{0} 순서 옮기기',
+  'ui.studioQueueHandleHint': '끌거나 위아래 화살표 키로 순서를 바꿉니다. 누르면 메뉴가 열립니다',
+  'ui.studioQueueMovedValue': '{0}: {1}번째로 옮겼습니다',
+  'ui.studioQueueShowMoreValue': '{0}장 더 보기'
 } as const
 
 export type MessageId = keyof typeof KO

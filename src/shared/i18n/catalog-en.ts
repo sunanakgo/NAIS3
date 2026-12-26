@@ -1212,5 +1212,15 @@ export const EN = {
   'ui.studioUndo': 'Undo',
   'ui.studioZoom': 'Image zoom',
   'ui.studioActualSize': 'Actual size',
-  'ui.studioZoomedArea': 'Zoomed image. Use the arrow keys to move around'
+  'ui.studioZoomedArea': 'Zoomed image. Use the arrow keys to move around',
+  'ui.studioQueue': 'Queue',
+  'ui.studioQueueClear': 'Remove all waiting',
+  'ui.studioQueueNext': 'Make next',
+  'ui.studioQueueMoveUp': 'Move up',
+  'ui.studioQueueMoveDown': 'Move down',
+  'ui.studioQueueMoveLast': 'Move to end',
+  'ui.studioQueueHandleValue': 'Reorder {0}',
+  'ui.studioQueueHandleHint': 'Drag or use the up and down arrow keys to reorder. Click for a menu',
+  'ui.studioQueueMovedValue': '{0}: moved to position {1}',
+  'ui.studioQueueShowMoreValue': 'Show {0} more'
 } as const satisfies MessageCatalog

@@ -8,6 +8,7 @@ import type {
   QueueStatus,
   SearchIndexStatus
 } from '@shared/types'
+import { reorderPending } from '@shared/queue-status'
 import { hasActiveSearchFilter } from '@shared/search-query'
 import {
   ANLAS_GUARD_KEYS,
@@ -105,6 +106,8 @@ interface GenerationState {
   cancelAll: () => Promise<void>
   /** 큐 일시정지/재개 — 일시정지해도 지금 생성 중인 장은 끝까지 간다 */
   setQueuePaused: (paused: boolean) => Promise<void>
+  /** 대기 순서 바꾸기. 놓은 자리가 되돌아갔다 오지 않게 화면부터 바꾸고 큐에 알린다 */
+  reorderQueue: (ids: string[]) => Promise<void>
   /** 첫 페이지부터 지금 보이는 만큼 다시 읽는다 (새 생성·삭제 후) */
   refreshHistory: () => Promise<void>
   /** 다음 페이지 (무한 스크롤) */
@@ -323,6 +326,11 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
       .filter((i) => i.state === 'pending' || i.state === 'generating')
       .map((i) => i.id)
     await window.nais.invoke('queue:cancel', { ids })
+  },
+  reorderQueue: async (ids) => {
+    const { queue } = get()
+    if (queue) set({ queue: { ...queue, items: reorderPending(queue.items, ids) } })
+    await window.nais.invoke('queue:reorder', { ids })
   },
 
   setQueuePaused: async (paused) => {

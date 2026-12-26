@@ -60,6 +60,9 @@ interface StudioState {
   /** 비교 기준으로 고정한 이미지. 고정 중에는 보고 있는 이미지와 나란히 보인다 */
   comparePath: string | null
   setComparePath: (filePath: string | null) => void
+  /** 히스토리 맨 앞의 대기 칸을 순서를 바꿀 수 있는 목록으로 펼쳤는지 */
+  queueListOpen: boolean
+  setQueueListOpen: (open: boolean) => void
   undoSnapshot: ApplySnapshot | null
   applyFromImage: (filePath: string, parts: ImageApplyPart[]) => Promise<void>
   /** 가져오기 전 상태로 돌아간다. 그 사이 고친 내용도 잃지 않게, 한 번 더 부르면 다시 돌아온다 */
@@ -100,6 +103,13 @@ async function applyCharacters(
 export const useStudioStore = create<StudioState>((set, get) => ({
   comparePath: null,
   setComparePath: (comparePath) => set({ comparePath }),
+  queueListOpen: false,
+  setQueueListOpen: (queueListOpen) => {
+    set({ queueListOpen })
+    // 목록은 히스토리 안에 펼쳐진다 — 접혀 있으면 함께 연다
+    if (queueListOpen && !useLayoutStore.getState().rightOpen)
+      useLayoutStore.getState().toggleRight()
+  },
   undoSnapshot: null,
 
   applyFromImage: async (filePath, parts) => {

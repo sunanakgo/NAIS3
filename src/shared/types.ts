@@ -661,6 +661,8 @@ export interface IpcInvokeMap {
   }
   'queue:cancel': { req: { ids: string[] }; res: void }
   'queue:setPaused': { req: { paused: boolean }; res: void }
+  /** 대기 중인 항목을 ids 순서로 — 이미 시작했거나 끝난 항목의 id는 무시한다 */
+  'queue:reorder': { req: { ids: string[] }; res: void }
   'queue:status': { req: void; res: QueueStatus }
   /** filter가 있으면 일치하는 기록만 — total은 일치 수, unfilteredTotal은 전체 기록 수 */
   'images:list': {

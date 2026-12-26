@@ -33,3 +33,17 @@ export function queueItemSnapshot(item: QueueItem): QueueItem {
   delete request.source
   return { ...item, request }
 }
+
+/**
+ * Puts the pending items in the order of `ids`. Running and finished items keep their place, ids
+ * that are no longer pending are ignored, and pending items missing from `ids` (queued while the
+ * user was still dragging) stay behind the listed ones.
+ */
+export function reorderPending(items: readonly QueueItem[], ids: readonly string[]): QueueItem[] {
+  const rank = new Map(ids.map((id, index) => [id, index]))
+  const pending = items
+    .filter((item) => item.state === 'pending')
+    .sort((a, b) => (rank.get(a.id) ?? ids.length) - (rank.get(b.id) ?? ids.length))
+  let next = 0
+  return items.map((item) => (item.state === 'pending' ? pending[next++] : item))
+}

@@ -1,7 +1,7 @@
-import { History, Loader2, Trash2, X } from 'lucide-react'
+import { History, Trash2, X } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { hasActiveSearchFilter } from '@shared/search-query'
-import type { HistoryItem, QueueItem } from '@shared/types'
+import type { HistoryItem } from '@shared/types'
 import { thumbnailFallback } from '../../lib/constants'
 import { dayLabel, groupByDay, parseCreatedAt } from '../../lib/history-groups'
 import { useLanguageStore, useT } from '../../lib/i18n'
@@ -16,14 +16,12 @@ import { useStudioStore } from '../../stores/studio-store'
 import { toast } from '../../stores/toast-store'
 import { ImageContextMenu } from '../image-context-menu'
 import { ImageSearchCount, ImageSearchPanel, ImageSearchPill } from '../image-filter-bar'
+import { TILE_FRAME, TILE_GRID } from './history-tile'
 import { handleImageShortcut } from './image-shortcuts'
+import { StudioQueue } from './studio-queue'
 
-/** 격자 앞자리에 세우는 대기 항목 수 — 큰 배치가 기록을 화면 밖으로 밀어내지 않게 */
-const MAX_QUEUE_TILES = 6
 /** 배지를 달지 않는 일반 생성 — 브라우저 작업 공간은 'generated'로 기록한다 */
 const PLAIN_KINDS = new Set(['t2i', 'generated'])
-const TILE_FRAME = 'relative aspect-[3/4] overflow-hidden rounded-md border border-line bg-paper'
-const GRID = 'grid grid-cols-[repeat(auto-fill,minmax(84px,1fr))] gap-1.5'
 
 /** 화살표 키로 옮겨 갈 타일. 위아래는 바로 윗줄·아랫줄에서 가장 가까운 칸을 고른다 */
 function nextTile(tiles: HTMLElement[], current: HTMLElement, key: string): HTMLElement | null {
@@ -211,7 +209,7 @@ export function StudioHistory(): React.JSX.Element {
           unfilteredTotal={historyUnfilteredTotal}
         />
         <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto p-2">
-          {!filtered && <QueueTiles />}
+          <StudioQueue hideTiles={filtered} />
           {history.length === 0 && filtered ? (
             <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
               <p className="text-[12px] text-muted">{t('ui.searchNoResults')}</p>
@@ -231,7 +229,7 @@ export function StudioHistory(): React.JSX.Element {
               return (
                 <section key={group.day ?? 'unknown'} aria-label={label} className="mb-3">
                   <h3 className="mb-1.5 text-[12px] text-muted">{label}</h3>
-                  <ul className={GRID}>
+                  <ul className={TILE_GRID}>
                     {group.items.map((item) => (
                       <HistoryTile
                         key={item.id}
@@ -354,95 +352,5 @@ function HistoryTile({
         </button>
       </li>
     </ImageContextMenu>
-  )
-}
-
-/** 만드는 중·기다리는 이미지를 기록과 같은 크기의 칸으로 보여 주고, 기다리는 것은 하나씩 뺄 수 있다 */
-function QueueTiles(): React.JSX.Element | null {
-  const t = useT()
-  const items = useGenerationStore((s) => s.queue?.items)
-  const active = useMemo(
-    () => (items ?? []).filter((i) => i.state === 'generating' || i.state === 'pending'),
-    [items]
-  )
-  if (active.length === 0) return null
-  const shown = active.slice(0, MAX_QUEUE_TILES)
-  const rest = active.length - shown.length
-  return (
-    <section aria-label={t('ui.generating')} className="mb-3">
-      <h3 className="mb-1.5 text-[12px] text-muted">
-        {t('ui.generating')}
-        {rest > 0 && ` · +${rest}`}
-      </h3>
-      <ul className={GRID}>
-        {shown.map((item) =>
-          item.state === 'generating' ? (
-            <GeneratingTile key={item.id} />
-          ) : (
-            <PendingTile key={item.id} item={item} />
-          )
-        )}
-      </ul>
-    </section>
-  )
-}
-
-function GeneratingTile(): React.JSX.Element {
-  const t = useT()
-  const previewPng = useGenerationStore((s) => s.previewPng)
-  const progress = useGenerationStore((s) => s.progress)
-  const setCenterMode = useLayoutStore((s) => s.setCenterMode)
-  const pct = progress?.totalSteps ? (progress.stepIx / progress.totalSteps) * 100 : 0
-  return (
-    <li>
-      <button
-        type="button"
-        aria-label={t('ui.returnToLivePreview')}
-        title={t('ui.returnToLivePreview')}
-        onClick={() => {
-          useGenerationStore.setState({ viewPinned: false })
-          setCenterMode('main')
-        }}
-        className={cn(
-          TILE_FRAME,
-          'grid w-full place-items-center border-accent/60 outline-none focus-visible:ring-2 focus-visible:ring-accent'
-        )}
-      >
-        {progress && previewPng ? (
-          <img
-            src={`data:image/png;base64,${previewPng}`}
-            alt=""
-            className="size-full object-contain"
-          />
-        ) : (
-          <Loader2
-            size={18}
-            aria-hidden
-            className="animate-spin text-accent-ink motion-reduce:animate-none"
-          />
-        )}
-        <span className="absolute inset-x-0 bottom-0 h-1 bg-surface-2">
-          <span className="block h-full bg-accent" style={{ width: `${pct}%` }} />
-        </span>
-      </button>
-    </li>
-  )
-}
-
-function PendingTile({ item }: { item: QueueItem }): React.JSX.Element {
-  const t = useT()
-  return (
-    <li className={cn(TILE_FRAME, 'grid place-items-center border-dashed text-[12px] text-muted')}>
-      {t('ui.studioWaiting')}
-      <button
-        type="button"
-        aria-label={t('ui.studioRemoveFromQueue')}
-        title={t('ui.studioRemoveFromQueue')}
-        onClick={() => void window.nais.invoke('queue:cancel', { ids: [item.id] })}
-        className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-surface-2 text-muted outline-none hover:bg-danger hover:text-on-danger focus-visible:ring-2 focus-visible:ring-accent"
-      >
-        <X size={13} aria-hidden />
-      </button>
-    </li>
   )
 }

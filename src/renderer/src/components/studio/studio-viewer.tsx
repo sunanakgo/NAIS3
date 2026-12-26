@@ -24,6 +24,7 @@ import { Button } from '../ui/button'
 import { CompareStage } from './compare-stage'
 import { handleImageShortcut, handlePanKey, handleZoomKey } from './image-shortcuts'
 import { ImageToolbar, type ToolbarDensity } from './image-toolbar'
+import { QueueListToggle } from './studio-queue'
 import { ZoomableImage, ZoomControls } from './zoomable-image'
 
 /** 동작 막대를 한 줄에 담을 수 있는 가장 넉넉한 모습. 두 줄이 되면 생성이 끝날 때마다 그림이 튄다 */
@@ -266,7 +267,13 @@ function LiveProgress({
           avgMs={avgDurationMs}
           className={standing ? 'border-l-0 pl-0' : undefined}
         />
-        {pending > 0 && <span>{t('ui.studioPendingValue', pending)}</span>}
+        {pending > 0 && (
+          <QueueListToggle
+            count={pending}
+            compact={!labeled}
+            className={labeled ? 'text-[11.5px]' : 'text-[11px]'}
+          />
+        )}
       </span>
     </>
   )

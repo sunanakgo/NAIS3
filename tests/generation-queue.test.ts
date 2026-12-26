@@ -284,6 +284,59 @@ describe('GenerationQueue broadcast slimming', () => {
   })
 })
 
+describe('GenerationQueue 대기 순서', () => {
+  it('바꾼 순서대로 실행하고, 이미 시작한 항목과 모르는 id는 무시한다', async () => {
+    const seeds: number[] = []
+    const releases: (() => void)[] = []
+    const q = new GenerationQueue((request) => {
+      seeds.push(request.seed)
+      return new Promise<string>((resolve) => releases.push(() => resolve('/img.png')))
+    })
+    q.setDelayMs(0)
+    const [running, a, b, c] = q.enqueue({ ...REQ, seed: 1 }, 4)
+    await vi.waitFor(() => expect(releases).toHaveLength(1))
+
+    q.reorder([c, running, 'gone', a, b])
+    expect(q.status().items.map((item) => item.id)).toEqual([running, c, a, b])
+
+    for (let done = 1; done <= 4; done++) {
+      releases[done - 1]()
+      if (done < 4) await vi.waitFor(() => expect(releases).toHaveLength(done + 1))
+    }
+    expect(seeds).toEqual([1, 4, 2, 3])
+  })
+
+  it('일시정지 중 순서를 바꿔도 재개할 때까지 기다리고 새 순서대로 생성한다', async () => {
+    const { generate, calls } = controlledGenerate()
+    const q = new GenerationQueue(generate)
+    q.setDelayMs(0)
+    const [first, a, b] = q.enqueue(REQ, 3)
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+    q.setPaused(true)
+    calls[0].resolve('/1.png')
+    await vi.waitFor(() => expect(q.status().running).toBe(false))
+
+    q.reorder([b, a])
+    expect(q.status()).toMatchObject({ paused: true, running: false })
+    expect(calls).toHaveLength(1)
+    q.setPaused(false)
+    await vi.waitFor(() => expect(calls).toHaveLength(2))
+    calls[1].resolve('/2.png')
+    await vi.waitFor(() => expect(calls).toHaveLength(3))
+    calls[2].resolve('/3.png')
+    await vi.waitFor(() => expect(q.status().running).toBe(false))
+    expect(calls.map((call) => call.id)).toEqual([first, b, a])
+  })
+
+  it('순서를 바꾸는 사이에 들어온 항목은 맨 뒤에 남는다', async () => {
+    const q = new GenerationQueue(() => new Promise<string>(() => {}))
+    const [running, a, b] = q.enqueue({ ...REQ, seed: 1 }, 3)
+    const [late] = q.enqueue({ ...REQ, seed: 9 }, 1)
+    q.reorder([b, a])
+    expect(q.status().items.map((item) => item.id)).toEqual([running, b, a, late])
+  })
+})
+
 describe('FinishedQueueLog', () => {
   it('returns the earliest-finished ids beyond the limit', () => {
     const log = new FinishedQueueLog(2)

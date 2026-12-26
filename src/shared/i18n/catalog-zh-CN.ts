@@ -1160,5 +1160,15 @@ export const ZH_CN = {
   'ui.studioUndo': '撤销',
   'ui.studioZoom': '图像缩放',
   'ui.studioActualSize': '实际大小',
-  'ui.studioZoomedArea': '已放大的图像。使用方向键移动'
+  'ui.studioZoomedArea': '已放大的图像。使用方向键移动',
+  'ui.studioQueue': '队列',
+  'ui.studioQueueClear': '移除全部等待项',
+  'ui.studioQueueNext': '设为下一个',
+  'ui.studioQueueMoveUp': '上移一位',
+  'ui.studioQueueMoveDown': '下移一位',
+  'ui.studioQueueMoveLast': '移到最后',
+  'ui.studioQueueHandleValue': '调整 {0} 的顺序',
+  'ui.studioQueueHandleHint': '拖动或用上下方向键调整顺序，点击可打开菜单',
+  'ui.studioQueueMovedValue': '{0}：已移到第 {1} 位',
+  'ui.studioQueueShowMoreValue': '再显示 {0} 张'
 } satisfies MessageCatalog

@@ -3,17 +3,15 @@ import { useEffect, useState } from 'react'
 import nais3Logo from '../assets/nais3-logo.svg'
 import { imageUrl } from '../lib/constants'
 import { useGenerationStore } from '../stores/generation-store'
-import { useMetadataStore } from '../stores/metadata-store'
-import { toast } from '../stores/toast-store'
 import { cn } from '../lib/utils'
-import { isLeavingDropZone, useDragEndCleanup } from '../lib/drop-zone'
 import { useT } from '../lib/i18n'
 import { greetingFor } from '../lib/greeting'
+import { useMetadataDrop } from '../lib/use-metadata-drop'
 import { DropOverlay } from './drop-overlay'
 import { ImageContextMenu } from './image-context-menu'
 
 /** 빈 미리보기의 시간대별 인사. 변형은 마운트 때 한 번 고르고, 시간대는 1분마다 다시 판정 */
-function Greeting(): React.JSX.Element {
+export function Greeting(): React.JSX.Element {
   const t = useT()
   const [pick] = useState(Math.random)
   const [hour, setHour] = useState(() => new Date().getHours())
@@ -65,14 +63,12 @@ export function PreviewPane(): React.JSX.Element {
         ? `data:image/png;base64,${previewPng}`
         : null
 
-  const showMeta = useMetadataStore((s) => s.show)
   const seedLocked = useGenerationStore((s) => s.seedLocked)
   const requestSeed = useGenerationStore((s) => s.request.seed)
   const setSeedLocked = useGenerationStore((s) => s.setSeedLocked)
   const patchRequest = useGenerationStore((s) => s.patchRequest)
   const view = useGenerationStore((s) => s.view)
-  const [dragOver, setDragOver] = useState(false)
-  useDragEndCleanup(() => setDragOver(false))
+  const { dragOver, dropProps } = useMetadataDrop()
 
   // 보고 있는 완성작의 해상도·시드 (하단 반투명 칩) — 파일이 바뀌면 메타데이터 로드
   const [info, setInfo] = useState<{ width?: number; height?: number; seed?: number } | null>(null)
@@ -105,41 +101,7 @@ export function PreviewPane(): React.JSX.Element {
         'relative flex min-w-0 flex-1 items-center justify-center overflow-hidden rounded-xl border bg-surface p-2 transition-colors',
         dragOver ? 'border-accent' : 'border-line'
       )}
-      onDragOver={(e) => {
-        // 외부 파일 또는 히스토리 썸네일(내부 드래그) 둘 다 허용
-        if (
-          e.dataTransfer.types.includes('Files') ||
-          e.dataTransfer.types.includes('nais/file-path')
-        ) {
-          e.preventDefault()
-          setDragOver(true)
-        }
-      }}
-      onDragLeave={(e) => {
-        if (isLeavingDropZone(e)) setDragOver(false)
-      }}
-      onDrop={(e) => {
-        e.preventDefault()
-        setDragOver(false)
-        // 히스토리 썸네일 드래그 → 해당 이미지 메타데이터
-        const internalPath = e.dataTransfer.getData('nais/file-path')
-        if (internalPath) {
-          void showMeta({ filePath: internalPath })
-          return
-        }
-        const file = e.dataTransfer.files?.[0]
-        if (!file?.type.startsWith('image/')) {
-          toast(t('ui.imageFilesOnly'), 'info')
-          return
-        }
-        const reader = new FileReader()
-        reader.onload = (ev) => {
-          const base64 = (ev.target?.result as string) ?? ''
-          void showMeta({ base64 })
-        }
-        reader.onerror = () => toast(t('ui.fileReadFailed'), 'error')
-        reader.readAsDataURL(file)
-      }}
+      {...dropProps}
     >
       {/* 상단 스트립을 창 드래그 영역으로 (이미지 위쪽) */}
       <div className="drag absolute inset-x-0 top-0 z-20 h-6" />
@@ -276,7 +238,7 @@ export function PreviewPane(): React.JSX.Element {
 }
 
 /** 이전 기록 기반 남은 시간 표시 (매초 갱신) */
-function Eta({
+export function Eta({
   startAt,
   avgMs
 }: {

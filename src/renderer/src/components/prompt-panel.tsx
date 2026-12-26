@@ -16,28 +16,24 @@ import {
   UsersRound
 } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import {
-  displayOpusUsagePercent,
-  effectiveGenerationStrength,
-  estimateAnlas,
-  formatAnlasEstimate,
-  isOpusUsageDepleted,
-  opusUsagePurchasedPercent,
-  type AnlasEstimateInput
-} from '@shared/anlas'
-import { formatAnlasPaidReasons, generationCharge } from '@shared/anlas-guard'
+import { Fragment, memo, useCallback, useEffect, useRef, useState } from 'react'
+import { displayOpusUsagePercent, formatAnlasEstimate, opusUsagePurchasedPercent } from '@shared/anlas'
+import { formatAnlasPaidReasons } from '@shared/anlas-guard'
 import type { MessageId } from '@shared/i18n'
 import { snapNaiResolution } from '@shared/nai-resolution'
 import {
-  inpaintingModelFor,
   isMediumEffortModel,
   isV5Model,
   MEDIUM_EFFORT_FIXED,
   modelCapabilities,
   promptTokenLimit
 } from '@shared/nai-models'
-import { sentReferenceCount } from '@shared/precise-reference'
+import {
+  useAnlasEstimate,
+  useEnabledCharacterPrompts,
+  usePromptTokenTotals,
+  useSentReferenceCount
+} from '../lib/generation-summary'
 import { useT } from '../lib/i18n'
 import { isAndroid, useCompactLayout } from '../lib/platform'
 import { cn } from '../lib/utils'
@@ -65,10 +61,6 @@ export function PromptPanel(): React.JSX.Element {
   const prompt = useGenerationStore((s) => s.request.prompt)
   const negativePrompt = useGenerationStore((s) => s.request.negativePrompt)
   const promptParts = useGenerationStore((s) => s.request.promptParts)
-  const width = useGenerationStore((s) => s.request.width)
-  const height = useGenerationStore((s) => s.request.height)
-  const steps = useGenerationStore((s) => s.request.steps)
-  const i2iStrength = useGenerationStore((s) => s.request.i2iStrength)
   const patch = useGenerationStore((s) => s.patchRequest)
   const patchPromptParts = useGenerationStore((s) => s.patchPromptParts)
   const promptSplitEnabled = useGenerationStore((s) => s.promptSplitEnabled)
@@ -84,42 +76,22 @@ export function PromptPanel(): React.JSX.Element {
     (s) => s.queue?.items.filter((i) => i.state === 'pending').length ?? 0
   )
   const batchCount = useGenerationStore((s) => s.batchCount)
-  const setBatchCount = useGenerationStore((s) => s.setBatchCount)
   const generate = useGenerationStore((s) => s.generate)
   const cancelAll = useGenerationStore((s) => s.cancelAll)
   const setQueuePaused = useGenerationStore((s) => s.setQueuePaused)
   const charOverlayOpen = useCharactersStore((s) => s.overlayOpen)
   const toggleCharOverlay = useCharactersStore((s) => s.toggleOverlay)
-  const enabledCharPromptsJoined = useCharactersStore((s) =>
-    s.items
-      .filter((c) => c.enabled && c.prompt.trim())
-      .map((c) => c.prompt)
-      .join('\0')
-  )
   const fragOverlayOpen = useFragmentsStore((s) => s.overlayOpen)
   const setFragOverlayOpen = useFragmentsStore((s) => s.setOverlayOpen)
   const vibeOverlayOpen = useVibesStore((s) => s.overlayOpen)
   const setVibeOverlayOpen = useVibesStore((s) => s.setOverlayOpen)
   const enabledVibes = useVibesStore((s) => s.items.filter((v) => v.enabled).length)
-  const unencodedVibes = useVibesStore(
-    (s) => s.items.filter((v) => v.enabled && !v.encodedModels?.includes(model)).length
-  )
   const crefOverlayOpen = useCharRefsStore((s) => s.overlayOpen)
   const setCrefOpen = useCharRefsStore((s) => s.setOverlayOpen)
   const source = useGenerationStore((s) => s.source)
-  const opusUsage = useGenerationStore((s) => s.opusUsage)
   const capabilities = modelCapabilities(model)
   const tokenLimit = promptTokenLimit(model)
-  const estimateModel = source?.maskBase64 ? inpaintingModelFor(model) : model
-  // 실제로 보낼 레퍼런스만 (Outfit 미지원 모델의 Outfit, V5 인페인트는 제외 — 각 5 Anlas)
-  const sentCrefs = useCharRefsStore((s) =>
-    sentReferenceCount(
-      s.items.filter((c) => c.enabled).map((c) => c.refType),
-      estimateModel,
-      Boolean(source?.maskBase64)
-    )
-  )
-  const estimateSize = source ? snapNaiResolution(source.width, source.height) : { width, height }
+  const sentCrefs = useSentReferenceCount()
   const paramsOpen = useLayoutStore((s) => s.paramsOpen)
   const setParamsOpen = useLayoutStore((s) => s.setParamsOpen)
   const quickGenerationControlsEnabled = useLayoutStore((s) => s.quickGenerationControlsEnabled)
@@ -182,102 +154,15 @@ export function PromptPanel(): React.JSX.Element {
     window.addEventListener('mousemove', onMove)
     window.addEventListener('mouseup', onUp)
   }
-  const [batchDraft, setBatchDraft] = useState<string | null>(null)
   const posRatioRef = useRef(posRatio)
   useEffect(() => {
     posRatioRef.current = posRatio
   }, [posRatio])
 
-  const subscriptionTier = useGenerationStore((s) => s.subscriptionTier)
   const generating = queueCount > 0
-  const enabledCharPrompts = useMemo(
-    () => (enabledCharPromptsJoined ? enabledCharPromptsJoined.split('\0') : []),
-    [enabledCharPromptsJoined]
-  )
-  const activeChars = enabledCharPrompts.length
-
-  // 토큰 표시: 포지티브는 기본+캐릭터 합산(공홈과 동일), 네거티브는 메인 것만 —
-  // 공홈이 메인 네거와 캐릭터 네거를 별개로 세므로 합산하지 않는다 (캐릭 네거는 카드에서 자체 표시)
-  const [tokenTotals, setTokenTotals] = useState<{ pos: number | null; neg: number | null }>({
-    pos: null,
-    neg: null
-  })
-  useEffect(() => {
-    const posTexts = [prompt, ...enabledCharPrompts].filter((t) => t.trim())
-    const negTexts = [negativePrompt].filter((t) => t.trim())
-    if (posTexts.length === 0 && negTexts.length === 0) {
-      const timer = setTimeout(() => setTokenTotals({ pos: null, neg: null }))
-      return () => clearTimeout(timer)
-    }
-    let cancelled = false
-    const timer = setTimeout(() => {
-      void window.nais
-        .invoke('tokens:count', { texts: [...posTexts, ...negTexts], model })
-        .then(({ counts }) => {
-          if (cancelled) return
-          // 캡션별로 센 결과를 그대로 합산한다 (T5만 각 캡션에 EOS 포함).
-          const sum = (arr: number[]): number | null =>
-            arr.length === 0 ? null : arr.reduce((a, b) => a + b, 0)
-          setTokenTotals({
-            pos: sum(counts.slice(0, posTexts.length)),
-            neg: sum(counts.slice(posTexts.length))
-          })
-        })
-        .catch(() => {
-          if (!cancelled) setTokenTotals({ pos: null, neg: null })
-        })
-    }, 250)
-    return () => {
-      cancelled = true
-      clearTimeout(timer)
-    }
-  }, [model, prompt, negativePrompt, enabledCharPrompts])
-
-  const estimateInput = useMemo(
-    (): AnlasEstimateInput => ({
-      model: estimateModel,
-      width: estimateSize.width,
-      height: estimateSize.height,
-      steps,
-      strength: effectiveGenerationStrength(
-        Boolean(source),
-        Boolean(source?.maskBase64),
-        i2iStrength
-      ),
-      charRefCount: sentCrefs,
-      isOpus: subscriptionTier === 'opus',
-      // 메인 판정(isOpusUsageExhausted)과 같은 기준이어야 미리 알림이 실제 차단과 맞는다
-      opusUsageExhausted: opusUsage ? isOpusUsageDepleted(opusUsage) : undefined,
-      batchCount,
-      vibeCount: capabilities.vibes ? enabledVibes : 0,
-      unencodedVibes: capabilities.vibes ? unencodedVibes : 0
-    }),
-    [
-      estimateModel,
-      estimateSize.width,
-      estimateSize.height,
-      steps,
-      i2iStrength,
-      source,
-      subscriptionTier,
-      opusUsage,
-      batchCount,
-      sentCrefs,
-      enabledVibes,
-      unencodedVibes,
-      capabilities.vibes
-    ]
-  )
-  const anlas = useMemo(() => estimateAnlas(estimateInput), [estimateInput])
-  // 무료 범위 지킴이를 켰으면 막힐 요청을 생성 전에 미리 알린다 (실제 차단은 메인)
-  const blockPaid = useGenerationStore((s) => s.anlasGuard.blockPaid)
-  const paidReasons = useMemo(
-    () =>
-      blockPaid && window.nais.runtime !== 'browser'
-        ? generationCharge(estimateInput, subscriptionTier !== null).reasons
-        : [],
-    [blockPaid, estimateInput, subscriptionTier]
-  )
+  const activeChars = useEnabledCharacterPrompts().length
+  const tokenTotals = usePromptTokenTotals()
+  const { anlas, paidReasons } = useAnlasEstimate()
 
   // 오버레이는 하나만 열림 — 서로 배타
   const only = (target: 'char' | 'frag' | 'vibe' | 'cref'): void => {
@@ -494,59 +379,7 @@ export function PromptPanel(): React.JSX.Element {
         >
           <SlidersHorizontal size={16} />
         </Button>
-        <div className="flex h-10 items-center rounded-md border border-line bg-paper">
-          <Button
-            size="icon"
-            variant="ghost"
-            className="h-full w-7 rounded-r-none touch:w-10"
-            disabled={batchCount <= 1}
-            aria-label={t('ui.decreaseBatchCount')}
-            onClick={() => {
-              setBatchDraft(null)
-              setBatchCount(batchCount - 1)
-            }}
-          >
-            <Minus size={13} />
-          </Button>
-          {/* 숫자 직접 입력 가능 — 빈 칸으로 지우고 새 숫자를 칠 수 있게 draft 유지 */}
-          <input
-            className="w-8 bg-transparent text-center font-mono text-[13px] text-ink outline-none disabled:cursor-not-allowed"
-            value={batchDraft ?? String(batchCount)}
-            aria-label={t('ui.batchCount')}
-            inputMode="numeric"
-            onChange={(e) => {
-              const digits = e.target.value.replace(/[^0-9]/g, '')
-              setBatchDraft(digits)
-              const n = parseInt(digits, 10)
-              if (!Number.isNaN(n) && n >= 1) setBatchCount(n)
-            }}
-            onBlur={() => {
-              if (batchDraft !== null) {
-                const n = parseInt(batchDraft, 10)
-                if (!Number.isNaN(n)) setBatchCount(n)
-                setBatchDraft(null)
-              }
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') e.currentTarget.blur()
-              else if (e.key === 'Escape') setBatchDraft(null)
-            }}
-            onFocus={(e) => e.target.select()}
-          />
-          <Button
-            size="icon"
-            variant="ghost"
-            className="h-full w-7 rounded-l-none touch:w-10"
-            disabled={batchCount >= 99}
-            aria-label={t('ui.increaseBatchCount')}
-            onClick={() => {
-              setBatchDraft(null)
-              setBatchCount(batchCount + 1)
-            }}
-          >
-            <Plus size={13} />
-          </Button>
-        </div>
+        <BatchStepper />
         {generating && (
           // 일시정지해도 지금 생성 중인 장은 끝까지 간다 (이미 보낸 요청은 Anlas가 든다)
           <Button
@@ -649,6 +482,69 @@ function GenerateCaption({ estimate }: { estimate?: string }): React.JSX.Element
         </span>
       )}
     </p>
+  )
+}
+
+/** 배치 수 — 버튼으로 ±1, 숫자 직접 입력 가능 */
+export function BatchStepper(): React.JSX.Element {
+  const t = useT()
+  const batchCount = useGenerationStore((s) => s.batchCount)
+  const setBatchCount = useGenerationStore((s) => s.setBatchCount)
+  // 빈 칸으로 지우고 새 숫자를 칠 수 있게 draft 유지
+  const [batchDraft, setBatchDraft] = useState<string | null>(null)
+  return (
+    <div className="flex h-10 shrink-0 items-center rounded-md border border-line bg-paper">
+      <Button
+        size="icon"
+        variant="ghost"
+        className="h-full w-7 rounded-r-none touch:w-10"
+        disabled={batchCount <= 1}
+        aria-label={t('ui.decreaseBatchCount')}
+        onClick={() => {
+          setBatchDraft(null)
+          setBatchCount(batchCount - 1)
+        }}
+      >
+        <Minus size={13} />
+      </Button>
+      <input
+        className="w-8 bg-transparent text-center font-mono text-[13px] text-ink outline-none disabled:cursor-not-allowed"
+        value={batchDraft ?? String(batchCount)}
+        aria-label={t('ui.batchCount')}
+        inputMode="numeric"
+        onChange={(e) => {
+          const digits = e.target.value.replace(/[^0-9]/g, '')
+          setBatchDraft(digits)
+          const n = parseInt(digits, 10)
+          if (!Number.isNaN(n) && n >= 1) setBatchCount(n)
+        }}
+        onBlur={() => {
+          if (batchDraft !== null) {
+            const n = parseInt(batchDraft, 10)
+            if (!Number.isNaN(n)) setBatchCount(n)
+            setBatchDraft(null)
+          }
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur()
+          else if (e.key === 'Escape') setBatchDraft(null)
+        }}
+        onFocus={(e) => e.target.select()}
+      />
+      <Button
+        size="icon"
+        variant="ghost"
+        className="h-full w-7 rounded-l-none touch:w-10"
+        disabled={batchCount >= 99}
+        aria-label={t('ui.increaseBatchCount')}
+        onClick={() => {
+          setBatchDraft(null)
+          setBatchCount(batchCount + 1)
+        }}
+      >
+        <Plus size={13} />
+      </Button>
+    </div>
   )
 }
 
@@ -755,7 +651,7 @@ function CollapseHeader({
   )
 }
 
-function TokenBadge({
+export function TokenBadge({
   tokens,
   limit
 }: {
@@ -824,7 +720,7 @@ function loadSplitSizes(): Record<SplitPartKey, number> {
   }
 }
 
-function SplitPromptFields({
+export function SplitPromptFields({
   parts,
   onChange
 }: {
@@ -964,7 +860,7 @@ function SplitField({
 }
 
 /** 프롬프트 문법 도움말 — ⓘ 팝오버 (주석·조각·순차·랜덤·가중치) */
-function SyntaxHelp(): React.JSX.Element {
+export function SyntaxHelp(): React.JSX.Element {
   const t = useT()
   const rows: { syntax: MessageId; desc: MessageId }[] = [
     { syntax: 'ui.note', desc: 'ui.linesStartingWithAreCommentsNotSent' },

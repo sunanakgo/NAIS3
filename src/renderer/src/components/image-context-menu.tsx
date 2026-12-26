@@ -11,8 +11,8 @@ import {
   Trash2,
   Wand2
 } from 'lucide-react'
-import { toast } from '../stores/toast-store'
 import { useT } from '../lib/i18n'
+import { copyImage, saveImageAs, showImageInFolder } from '../lib/image-actions'
 import { openInDirector } from '../stores/director-store'
 import { setI2iSource, useGenerationStore } from '../stores/generation-store'
 import { addToLibrary } from '../stores/library-store'
@@ -73,40 +73,13 @@ export function ImageContextMenu({
         <ContextMenuItem onSelect={() => void showMeta({ filePath })}>
           <FileText size={13} className="text-hue-sky" /> {t('ui.viewMetadata')}
         </ContextMenuItem>
-        <ContextMenuItem
-          onSelect={async () => {
-            try {
-              const { copied } = await window.nais.invoke('images:copy', { filePath })
-              toast(
-                copied ? t('ui.copiedToClipboard') : t('ui.copyFailed'),
-                copied ? 'success' : 'error'
-              )
-            } catch {
-              toast(t('ui.copyFailed'), 'error')
-            }
-          }}
-        >
+        <ContextMenuItem onSelect={() => void copyImage(filePath)}>
           <Copy size={13} className="text-hue-teal" /> {t('ui.copyImage')}
         </ContextMenuItem>
-        <ContextMenuItem
-          onSelect={async () => {
-            try {
-              const { saved } = await window.nais.invoke('images:saveAs', { filePath })
-              if (saved) toast(t('ui.saved'), 'success')
-            } catch {
-              toast(t('ui.saveFailed'), 'error')
-            }
-          }}
-        >
+        <ContextMenuItem onSelect={() => void saveImageAs(filePath)}>
           <Download size={13} className="text-hue-emerald" /> {t('ui.saveAs')}
         </ContextMenuItem>
-        <ContextMenuItem
-          onSelect={() => {
-            void window.nais.invoke('images:showInFolder', { filePath }).catch(() => {
-              toast(t('ui.noGeneratedImageFolderYet'), 'info')
-            })
-          }}
-        >
+        <ContextMenuItem onSelect={() => void showImageInFolder(filePath)}>
           <FolderOpen size={13} className="text-hue-amber" /> {t('ui.showInFileExplorer')}
         </ContextMenuItem>
         <ContextMenuSeparator />

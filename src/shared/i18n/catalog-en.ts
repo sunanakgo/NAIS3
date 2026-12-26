@@ -1222,5 +1222,9 @@ export const EN = {
   'ui.studioQueueHandleValue': 'Reorder {0}',
   'ui.studioQueueHandleHint': 'Drag or use the up and down arrow keys to reorder. Click for a menu',
   'ui.studioQueueMovedValue': '{0}: moved to position {1}',
-  'ui.studioQueueShowMoreValue': 'Show {0} more'
+  'ui.studioQueueShowMoreValue': 'Show {0} more',
+  'ui.studioCardShape': 'Card shape',
+  'ui.studioCardPortrait': 'Portrait',
+  'ui.studioCardLandscape': 'Landscape',
+  'ui.studioCardSquare': 'Square'
 } as const satisfies MessageCatalog

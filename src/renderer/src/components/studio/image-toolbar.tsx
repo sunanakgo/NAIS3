@@ -42,6 +42,7 @@ import {
 import { useStudioStore } from '../../stores/studio-store'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
 import { IMAGE_KEYS, toggleCompare } from './image-shortcuts'
+import { MenuAction } from './menu-action'
 
 /** full: 글자까지 · icons: 아이콘만 · compact: 자주 쓰는 것만 남기고 나머지는 ⋯ 안으로 */
 export type ToolbarDensity = 'full' | 'icons' | 'compact'
@@ -411,22 +412,15 @@ function MoreMenu({
       </PopoverTrigger>
       <PopoverContent align="end" side={side} className="flex w-64 flex-col p-1">
         {info && <div className="mb-1 border-b border-line px-1 pb-1">{info}</div>}
-        {actions.map(({ icon: Icon, label, danger, run }) => (
-          <button
-            key={label}
-            type="button"
-            onClick={() => {
+        {actions.map(({ run, ...action }) => (
+          <MenuAction
+            key={action.label}
+            {...action}
+            onSelect={() => {
               setOpen(false)
               run()
             }}
-            className={cn(
-              'flex min-h-8 items-center gap-2 rounded px-2 text-left text-[12.5px] outline-none hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent/40',
-              danger ? 'mt-1 border-t border-line text-danger-ink' : 'text-ink'
-            )}
-          >
-            <Icon size={14} aria-hidden className={danger ? undefined : 'text-muted'} />
-            {label}
-          </button>
+          />
         ))}
       </PopoverContent>
     </Popover>

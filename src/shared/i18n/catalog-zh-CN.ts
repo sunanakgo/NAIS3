@@ -1170,5 +1170,9 @@ export const ZH_CN = {
   'ui.studioQueueHandleValue': '调整 {0} 的顺序',
   'ui.studioQueueHandleHint': '拖动或用上下方向键调整顺序，点击可打开菜单',
   'ui.studioQueueMovedValue': '{0}：已移到第 {1} 位',
-  'ui.studioQueueShowMoreValue': '再显示 {0} 张'
+  'ui.studioQueueShowMoreValue': '再显示 {0} 张',
+  'ui.studioCardShape': '卡片形状',
+  'ui.studioCardPortrait': '竖向',
+  'ui.studioCardLandscape': '横向',
+  'ui.studioCardSquare': '方形'
 } satisfies MessageCatalog

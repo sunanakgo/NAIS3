@@ -893,7 +893,8 @@ export function SyntaxHelp(): React.JSX.Element {
     <Popover>
       <PopoverTrigger asChild>
         <button
-          className="tap-area relative grid size-5 place-items-center rounded text-faint transition-colors hover:text-ink"
+          className="tap-area relative grid size-6 place-items-center rounded text-faint transition-colors hover:text-ink"
+          aria-label={t('ui.promptSyntaxHelp')}
           title={t('ui.promptSyntaxHelp')}
         >
           <Info size={13} />

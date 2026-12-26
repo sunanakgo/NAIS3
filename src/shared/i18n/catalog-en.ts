@@ -1207,5 +1207,10 @@ export const EN = {
   'ui.studioCompareAdded': 'Added tags',
   'ui.studioCompareRemoved': 'Removed tags',
   'ui.studioViewer': 'Image viewer',
-  'ui.studioCancelGeneration': 'Cancel generation'
+  'ui.studioCancelGeneration': 'Cancel generation',
+  'ui.studioSave': 'Save',
+  'ui.studioUndo': 'Undo',
+  'ui.studioZoom': 'Image zoom',
+  'ui.studioActualSize': 'Actual size',
+  'ui.studioZoomedArea': 'Zoomed image. Use the arrow keys to move around'
 } as const satisfies MessageCatalog

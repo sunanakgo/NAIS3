@@ -1155,5 +1155,10 @@ export const ZH_CN = {
   'ui.studioCompareAdded': '新增标签',
   'ui.studioCompareRemoved': '移除的标签',
   'ui.studioViewer': '图片查看器',
-  'ui.studioCancelGeneration': '取消生成'
+  'ui.studioCancelGeneration': '取消生成',
+  'ui.studioSave': '保存',
+  'ui.studioUndo': '撤销',
+  'ui.studioZoom': '图像缩放',
+  'ui.studioActualSize': '实际大小',
+  'ui.studioZoomedArea': '已放大的图像。使用方向键移动'
 } satisfies MessageCatalog

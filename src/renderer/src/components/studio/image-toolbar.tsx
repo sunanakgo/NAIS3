@@ -52,6 +52,8 @@ interface ToolbarItem {
   label: string
   /** 좁아지면 숨는 짧은 글자 라벨. 없으면 언제나 아이콘만 */
   text?: string
+  /** 글자를 단 세로 막대에서 쓰는 라벨. 없으면 text */
+  railText?: string
   shortcut?: string
   /** 쓸 수 없는 이유 — 버튼은 포커스를 받되 눌러도 동작하지 않는다 */
   blocked?: string | null
@@ -64,16 +66,23 @@ interface ToolbarItem {
 
 /**
  * 보고 있는 이미지의 동작 막대. 우클릭 메뉴에만 있던 동작을 꺼내 두고, 덜 쓰는 것은 ⋯ 안에 모은다.
- * 탭 정지는 하나, 안에서는 좌우 화살표·Home·End로 옮겨 다닌다 (APG toolbar).
+ * 탭 정지는 하나, 안에서는 놓인 방향의 화살표·Home·End로 옮겨 다닌다 (APG toolbar).
+ * 재생성은 맨 끝에 둔다 — 눕든 서든 패널의 오른쪽 아래 모서리라, 막대가 옮겨 가도 손이 기억하는 자리가 같다.
  */
 export function ImageToolbar({
   filePath,
   meta,
-  density
+  density,
+  vertical,
+  info
 }: {
   filePath: string
   meta: ImageMetadata | null | undefined
   density: ToolbarDensity
+  /** 그림 오른쪽에 세워 둔 모습 — 위아래 화살표로 옮겨 다닌다. full이면 모든 버튼에 글자를 단다 */
+  vertical: boolean
+  /** 막대에 자리가 없어 ⋯ 맨 위로 옮긴 정보 */
+  info: React.ReactNode
 }): React.JSX.Element {
   const t = useT()
   const generating = useGenerationStore((s) => isGenerationActive(s.queue))
@@ -87,25 +96,75 @@ export function ImageToolbar({
   const reason = meta ? regenerateBlockReason(meta) : null
   const allGroups: { label: string; items: ToolbarItem[] }[] = [
     {
-      label: t('ui.regenerate'),
+      label: t('ui.studioImageActions'),
       items: [
         {
-          id: 'regenerate',
-          icon: RefreshCw,
-          label: t('ui.regenerateWithTheSameSettingsAndANewSeed'),
-          text: t('ui.regenerate'),
-          shortcut: IMAGE_KEYS.regenerate,
-          primary: true,
-          blocked: generating
-            ? t('ui.cannotRegenerateWhileGenerating')
-            : (noMeta ?? (reason ? t(reason) : null)),
-          onSelect: () => void regenerateFromImage(filePath)
+          id: 'i2i',
+          icon: ImageIcon,
+          label: 'I2I',
+          railText: 'I2I',
+          overflow: true,
+          onSelect: () => void setI2iSource(filePath)
+        },
+        {
+          id: 'inpaint',
+          icon: Layers,
+          label: t('ui.inpaint'),
+          railText: t('ui.inpaint'),
+          overflow: true,
+          onSelect: () => void useGenerationStore.getState().startInpaintFromPath(filePath)
+        },
+        {
+          id: 'director',
+          icon: Wand2,
+          label: t('ui.openInDirectorTools'),
+          railText: t('ui.director'),
+          overflow: true,
+          onSelect: () => void openInDirector(filePath)
+        },
+        {
+          id: 'compare',
+          icon: Columns2,
+          label: comparing ? t('ui.studioCompareEnd') : t('ui.studioCompare'),
+          railText: t('ui.studioCompare'),
+          shortcut: IMAGE_KEYS.compare,
+          pressed: comparing,
+          onSelect: () => toggleCompare(filePath)
+        },
+        {
+          id: 'library',
+          icon: Library,
+          label: t('ui.addToLibrary'),
+          railText: t('ui.library'),
+          overflow: true,
+          onSelect: () => void addToLibrary([filePath])
+        },
+        {
+          id: 'save',
+          icon: Download,
+          label: t('ui.saveAs'),
+          railText: t('ui.studioSave'),
+          overflow: true,
+          onSelect: () => void saveImageAs(filePath)
         }
       ]
     },
     {
       label: t('ui.viewMetadata'),
       items: [
+        // 맨 앞에 끼워 넣는다 — 모서리 쪽 버튼이 밀리면 방금 누른 자리에 다른 동작이 들어온다
+        ...(undoSnapshot
+          ? [
+              {
+                id: 'undo',
+                icon: Undo2,
+                label: t('ui.studioUndoApply'),
+                text: t('ui.studioUndoApply'),
+                railText: t('ui.studioUndo'),
+                onSelect: undoApply
+              }
+            ]
+          : []),
         {
           id: 'prompt',
           icon: TextQuote,
@@ -132,65 +191,23 @@ export function ImageToolbar({
           shortcut: IMAGE_KEYS.seed,
           blocked: noMeta,
           onSelect: () => void applyFromImage(filePath, ['seed'])
-        },
-        ...(undoSnapshot
-          ? [
-              {
-                id: 'undo',
-                icon: Undo2,
-                label: t('ui.studioUndoApply'),
-                text: t('ui.studioUndoApply'),
-                onSelect: undoApply
-              }
-            ]
-          : [])
+        }
       ]
     },
     {
-      label: t('ui.studioImageActions'),
+      label: t('ui.regenerate'),
       items: [
         {
-          id: 'i2i',
-          icon: ImageIcon,
-          label: 'I2I',
-          overflow: true,
-          onSelect: () => void setI2iSource(filePath)
-        },
-        {
-          id: 'inpaint',
-          icon: Layers,
-          label: t('ui.inpaint'),
-          overflow: true,
-          onSelect: () => void useGenerationStore.getState().startInpaintFromPath(filePath)
-        },
-        {
-          id: 'director',
-          icon: Wand2,
-          label: t('ui.openInDirectorTools'),
-          overflow: true,
-          onSelect: () => void openInDirector(filePath)
-        },
-        {
-          id: 'compare',
-          icon: Columns2,
-          label: comparing ? t('ui.studioCompareEnd') : t('ui.studioCompare'),
-          shortcut: IMAGE_KEYS.compare,
-          pressed: comparing,
-          onSelect: () => toggleCompare(filePath)
-        },
-        {
-          id: 'library',
-          icon: Library,
-          label: t('ui.addToLibrary'),
-          overflow: true,
-          onSelect: () => void addToLibrary([filePath])
-        },
-        {
-          id: 'save',
-          icon: Download,
-          label: t('ui.saveAs'),
-          overflow: true,
-          onSelect: () => void saveImageAs(filePath)
+          id: 'regenerate',
+          icon: RefreshCw,
+          label: t('ui.regenerateWithTheSameSettingsAndANewSeed'),
+          text: t('ui.regenerate'),
+          shortcut: IMAGE_KEYS.regenerate,
+          primary: true,
+          blocked: generating
+            ? t('ui.cannotRegenerateWhileGenerating')
+            : (noMeta ?? (reason ? t(reason) : null)),
+          onSelect: () => void regenerateFromImage(filePath)
         }
       ]
     }
@@ -205,12 +222,14 @@ export function ImageToolbar({
     ? allGroups.flatMap((group) => group.items.filter((item) => item.overflow))
     : []
 
-  // 되돌리기처럼 사라질 수 있는 버튼에 탭 정지가 남으면 막대에 들어갈 수 없으므로 첫 버튼으로 돌린다
+  // 되돌리기처럼 사라질 수 있는 버튼에 탭 정지가 남으면 막대에 들어갈 수 없으므로 재생성으로 돌린다
   const ids = [...groups.flatMap((group) => group.items.map((item) => item.id)), 'more']
-  const tabStop = ids.includes(activeId) ? activeId : ids[0]
+  const tabStop = ids.includes(activeId) ? activeId : 'regenerate'
 
   const onKeyDown = (e: React.KeyboardEvent): void => {
-    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key]
+    const step = (vertical ? { ArrowDown: 1, ArrowUp: -1 } : { ArrowRight: 1, ArrowLeft: -1 })[
+      e.key
+    ]
     if (step === undefined && e.key !== 'Home' && e.key !== 'End') return
     const buttons = [
       ...(toolbarRef.current?.querySelectorAll<HTMLButtonElement>('[data-toolbar-id]') ?? [])
@@ -227,65 +246,93 @@ export function ImageToolbar({
     buttons[next]?.focus()
   }
 
-  const itemClass =
-    'inline-flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-md px-2 text-[12.5px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/50 aria-disabled:cursor-not-allowed aria-disabled:opacity-45'
+  const labeled = vertical && density === 'full'
+  const itemClass = cn(
+    'inline-flex h-8 min-w-8 items-center gap-1.5 rounded-md text-[12.5px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/50 aria-disabled:cursor-not-allowed aria-disabled:opacity-45',
+    labeled ? 'justify-start' : 'justify-center'
+  )
+  const visibleText = (item: ToolbarItem): string | undefined => {
+    if (vertical) return labeled ? (item.railText ?? item.text) : undefined
+    return density === 'full' || (item.primary && !compact) ? item.text : undefined
+  }
 
   return (
     <div
       ref={toolbarRef}
       role="toolbar"
       aria-label={t('ui.studioImageActions')}
-      className="flex flex-wrap items-center justify-end gap-1"
+      aria-orientation={vertical ? 'vertical' : undefined}
+      className={cn('flex justify-end gap-1', vertical ? 'flex-col' : 'flex-wrap items-center')}
       onKeyDown={onKeyDown}
     >
       {groups.map((group, index) => (
-        <div key={group.items[0].id} role="group" aria-label={group.label} className="flex gap-0.5">
+        <div
+          key={group.label}
+          role="group"
+          aria-label={group.label}
+          className={cn('flex gap-0.5', vertical && 'flex-col')}
+        >
           {index > 0 && (
             <span
               role="separator"
-              aria-orientation="vertical"
-              className="mx-1 h-5 w-px self-center bg-line"
+              aria-orientation={vertical ? 'horizontal' : 'vertical'}
+              className={cn(
+                'self-center bg-line',
+                vertical ? 'my-1 h-px' : 'mx-1 h-5 w-px',
+                labeled ? 'mx-2 self-stretch' : vertical && 'w-5'
+              )}
             />
           )}
-          {group.items.map(({ id, icon: Icon, ...item }) => (
-            <button
-              key={id}
-              type="button"
-              data-toolbar-id={id}
-              tabIndex={tabStop === id ? 0 : -1}
-              aria-label={item.label}
-              aria-disabled={item.blocked ? true : undefined}
-              aria-pressed={item.pressed}
-              aria-keyshortcuts={item.shortcut}
-              title={item.blocked ?? `${item.label}${item.shortcut ? ` (${item.shortcut})` : ''}`}
-              onFocus={() => setActiveId(id)}
-              onClick={() => {
-                if (!item.blocked) item.onSelect()
-              }}
+          {group.items.map((item) => {
+            const text = visibleText(item)
+            return (
+              <button
+                key={item.id}
+                type="button"
+                data-toolbar-id={item.id}
+                tabIndex={tabStop === item.id ? 0 : -1}
+                aria-label={item.label}
+                aria-disabled={item.blocked ? true : undefined}
+                aria-pressed={item.pressed}
+                aria-keyshortcuts={item.shortcut}
+                title={item.blocked ?? `${item.label}${item.shortcut ? ` (${item.shortcut})` : ''}`}
+                onFocus={() => setActiveId(item.id)}
+                onClick={() => {
+                  if (!item.blocked) item.onSelect()
+                }}
+                className={cn(
+                  itemClass,
+                  text && 'px-2',
+                  item.primary
+                    ? 'bg-accent-soft font-medium text-accent-ink hover:bg-accent-soft/70'
+                    : item.pressed
+                      ? 'bg-accent-soft text-accent-ink'
+                      : 'text-muted hover:bg-surface-2 hover:text-ink'
+                )}
+              >
+                <item.icon size={15} aria-hidden className="shrink-0" />
+                {text && <span className="truncate">{text}</span>}
+              </button>
+            )
+          })}
+          {index === 0 && (
+            <MoreMenu
+              filePath={filePath}
+              overflow={overflow}
+              info={info}
+              side={vertical ? 'left' : 'top'}
+              text={labeled ? t('ui.studioMoreActions') : undefined}
+              tabIndex={tabStop === 'more' ? 0 : -1}
+              onFocus={() => setActiveId('more')}
               className={cn(
                 itemClass,
-                item.primary
-                  ? 'bg-accent-soft font-medium text-accent-ink hover:bg-accent-soft/70'
-                  : item.pressed
-                    ? 'bg-accent-soft text-accent-ink'
-                    : 'text-muted hover:bg-surface-2 hover:text-ink'
+                labeled && 'px-2',
+                'text-muted hover:bg-surface-2 hover:text-ink'
               )}
-            >
-              <Icon size={15} aria-hidden />
-              {item.text && (density === 'full' || (item.primary && !compact)) && (
-                <span className="whitespace-nowrap">{item.text}</span>
-              )}
-            </button>
-          ))}
+            />
+          )}
         </div>
       ))}
-      <MoreMenu
-        filePath={filePath}
-        overflow={overflow}
-        tabIndex={tabStop === 'more' ? 0 : -1}
-        onFocus={() => setActiveId('more')}
-        className={cn(itemClass, 'text-muted hover:bg-surface-2 hover:text-ink')}
-      />
     </div>
   )
 }
@@ -293,12 +340,18 @@ export function ImageToolbar({
 function MoreMenu({
   filePath,
   overflow,
+  info,
+  side,
+  text,
   tabIndex,
   onFocus,
   className
 }: {
   filePath: string
   overflow: ToolbarItem[]
+  info: React.ReactNode
+  side: 'top' | 'left'
+  text?: string
   tabIndex: number
   onFocus: () => void
   className: string
@@ -352,10 +405,12 @@ function MoreMenu({
           onFocus={onFocus}
           className={className}
         >
-          <Ellipsis size={16} aria-hidden />
+          <Ellipsis size={16} aria-hidden className="shrink-0" />
+          {text && <span className="truncate">{text}</span>}
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" side="top" className="flex w-64 flex-col p-1">
+      <PopoverContent align="end" side={side} className="flex w-64 flex-col p-1">
+        {info && <div className="mb-1 border-b border-line px-1 pb-1">{info}</div>}
         {actions.map(({ icon: Icon, label, danger, run }) => (
           <button
             key={label}

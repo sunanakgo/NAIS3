@@ -240,10 +240,12 @@ export function PreviewPane(): React.JSX.Element {
 /** 이전 기록 기반 남은 시간 표시 (매초 갱신) */
 export function Eta({
   startAt,
-  avgMs
+  avgMs,
+  className
 }: {
   startAt: number | null
   avgMs: number | null
+  className?: string
 }): React.JSX.Element | null {
   const t = useT()
   const [, tick] = useState(0)
@@ -256,7 +258,7 @@ export function Eta({
   const remaining = Math.max(0, avgMs - (Date.now() - startAt))
   const sec = Math.ceil(remaining / 1000)
   return (
-    <span className="border-l border-line pl-2.5 font-mono text-[11px] text-faint">
+    <span className={cn('border-l border-line pl-2.5 font-mono text-[11px] text-faint', className)}>
       {sec > 0 ? t('ui.valueS', sec) : t('ui.almostDone')}
     </span>
   )

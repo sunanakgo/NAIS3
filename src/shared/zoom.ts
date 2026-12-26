@@ -32,7 +32,14 @@ export function zoomCommandForInput(input: ZoomKeyInput, platform: string): Zoom
   if (input.type !== 'keyDown' || input.alt) return null
   const modifier = platform === 'darwin' ? input.meta : input.control
   if (!modifier) return null
-  const { key, code } = input
+  return zoomCommandForKey(input)
+}
+
+/** 조합키를 뺀 판정 — 이미지 뷰어처럼 포커스가 있는 곳에서만 듣는 단축키도 같은 자리를 쓴다 */
+export function zoomCommandForKey({
+  key,
+  code
+}: Pick<ZoomKeyInput, 'key' | 'code'>): ZoomCommand | null {
   if (code === 'Equal' || code === 'NumpadAdd' || key === '+' || key === '=') return 'in'
   if (code === 'Minus' || code === 'NumpadSubtract' || key === '-') return 'out'
   if (code === 'Digit0' || code === 'Numpad0' || key === '0') return 'reset'

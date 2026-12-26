@@ -4,24 +4,31 @@ import { imageUrl } from '../../lib/constants'
 import { useT } from '../../lib/i18n'
 import { diffImageMetadata } from '../../lib/image-diff'
 import { useImageMetadata } from '../../lib/use-image-metadata'
+import type { ImageZoom } from '../../lib/use-image-zoom'
 import { useStudioStore } from '../../stores/studio-store'
 import { Button } from '../ui/button'
+import { ZoomableImage } from './zoomable-image'
 
 function CompareFigure({
   filePath,
-  label
+  label,
+  zoom,
+  primary
 }: {
   filePath: string
   label: string
+  zoom: ImageZoom
+  primary: boolean
 }): React.JSX.Element {
   return (
     <figure className="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5">
       <figcaption className="text-center text-[12px] text-muted">{label}</figcaption>
-      <img
+      <ZoomableImage
         src={imageUrl(filePath)}
         alt={label}
-        draggable={false}
-        className="min-h-0 w-full flex-1 rounded-md object-contain"
+        zoom={zoom}
+        primary={primary}
+        className="w-full flex-1 overflow-hidden rounded-md"
       />
     </figure>
   )
@@ -59,13 +66,15 @@ function TagList({
   )
 }
 
-/** 기준 이미지와 보고 있는 이미지를 나란히 두고, 서로 다른 설정과 태그만 아래에 적는다 */
+/** 기준 이미지와 보고 있는 이미지를 나란히 두고, 서로 다른 설정과 태그만 아래에 적는다. 확대는 둘이 함께 */
 export function CompareStage({
   basePath,
-  currentPath
+  currentPath,
+  zoom
 }: {
   basePath: string
   currentPath: string | null
+  zoom: ImageZoom
 }): React.JSX.Element {
   const t = useT()
   const setComparePath = useStudioStore((s) => s.setComparePath)
@@ -81,9 +90,19 @@ export function CompareStage({
   return (
     <div className="flex h-full w-full flex-col gap-2 pt-1">
       <div className="flex min-h-0 flex-1 gap-3">
-        <CompareFigure filePath={basePath} label={t('ui.studioCompareBase')} />
+        <CompareFigure
+          filePath={basePath}
+          label={t('ui.studioCompareBase')}
+          zoom={zoom}
+          primary={!other}
+        />
         {other ? (
-          <CompareFigure filePath={other} label={t('ui.studioCompareCurrent')} />
+          <CompareFigure
+            filePath={other}
+            label={t('ui.studioCompareCurrent')}
+            zoom={zoom}
+            primary
+          />
         ) : (
           <div className="mt-6 flex min-w-0 flex-1 items-center justify-center rounded-md border border-dashed border-line p-6 text-center text-[13px] text-muted">
             {t('ui.studioComparePickHint')}

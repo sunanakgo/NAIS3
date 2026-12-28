@@ -51,11 +51,21 @@ function follow(queue: QueueStatus): void {
     }
     return
   }
-  // A new batch. The dialog waits on a few calls, so the service below is asked to start first
-  if (batch.size === 0) void askAgain().catch(() => {})
+  const isNewBatch = batch.size === 0
   // A cancelled image leaves the count; a finished or failed one counts as done
   for (const item of queue.items) if (item.state === 'cancelled') batch.delete(item.id)
   for (const item of active) batch.add(item.id)
+  // Paused and idle: stop the foreground service, keeping batch intact so resume continues the count
+  if (queue.paused && !queue.items.some((item) => item.state === 'generating')) {
+    shown = ''
+    if (running) {
+      running = false
+      void NaisNative.hideGeneration().catch(() => {})
+    }
+    return
+  }
+  // A new batch. The dialog waits on a few calls, so the service below is asked to start first
+  if (isNewBatch) void askAgain().catch(() => {})
   if (refused) return
   const total = batch.size
   const done = total - active.length

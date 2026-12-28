@@ -382,6 +382,8 @@ const startup = app.whenReady().then(async () => {
   registerIpcHandlers({ dbVersion, queue })
   // 색인 없는 기록을 채운다 — 창이 뜨는 걸 막지 않게 조금씩 (진행은 search:indexProgress)
   setTimeout(startSearchBackfill, 2000)
+  // 큐는 메모리에만 있다 — 종료하면 남은 예약이 사라지므로, DB가 닫히기 전에(quit) 씬 예약을 돌려준다
+  app.on('before-quit', () => queue.shutdown())
 
   app.on('browser-window-created', (_, window) => {
     // zoom: false(기본값)는 Cmd/Ctrl+'-'를 막는다. 확대·축소 단축키는 watchZoomShortcuts가 처리한다
@@ -393,7 +395,8 @@ const startup = app.whenReady().then(async () => {
   if (process.platform === 'darwin' && !app.isPackaged && app.dock) app.dock.setIcon(icon)
 
   createWindow()
-  setupUpdater() // GitHub release 자동 업데이트 확인 (패키징된 앱에서만 실제 동작)
+  // macOS 업데이터는 app.exit(0)으로 재시작해 before-quit를 건너뛰므로 직전에 큐를 정리한다
+  setupUpdater({ onBeforeExit: () => queue.shutdown() }) // GitHub release 자동 업데이트 확인 (패키징된 앱에서만 실제 동작)
 
   app.on('activate', function () {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

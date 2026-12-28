@@ -29,6 +29,9 @@ export function registerQueueHandlers(ctx: IpcContext): void {
   handle('queue:cancel', ({ ids }) => {
     ctx.queue.cancel(ids)
   })
+  handle('queue:setPaused', ({ paused }) => {
+    ctx.queue.setPaused(paused)
+  })
   handle('queue:status', () => ctx.queue.status())
 
   handle('gen:setDelay', ({ ms, randomization }) => {

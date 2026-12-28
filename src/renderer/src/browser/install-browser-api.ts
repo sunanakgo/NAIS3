@@ -33,6 +33,7 @@ import type {
   IpcInvokeMap,
   ListFolder,
   MetadataVibe,
+  QueueItem,
   QueueStatus
 } from '@shared/types'
 import {
@@ -56,7 +57,7 @@ import {
 } from '@shared/danbooru-wiki'
 
 const listeners = new Map<keyof IpcEventMap, Set<(payload: unknown) => void>>()
-const queue: QueueStatus = { items: [], running: false, delayMs: 600 }
+const queue: QueueStatus = { items: [], running: false, paused: false, delayMs: 600 }
 let delayRandomization: GenerationDelayRandomization = {
   enabled: false,
   minusMs: 0,
@@ -65,10 +66,40 @@ let delayRandomization: GenerationDelayRandomization = {
 const queueControllers = new Map<string, AbortController>()
 const finishedQueue = new FinishedQueueLog()
 let queueRunning = false
+let queueReadyAt = 0
+const queueDelayWakers = new Set<() => void>()
+
+function wakeQueueDelay(): void {
+  for (const wake of [...queueDelayWakers]) wake()
+}
+
+function sleepQueueDelay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    if (queue.paused || !queue.items.some((item) => item.state === 'pending')) return resolve()
+    const done = (): void => {
+      clearTimeout(timer)
+      queueDelayWakers.delete(done)
+      resolve()
+    }
+    const timer = setTimeout(done, ms)
+    queueDelayWakers.add(done)
+  })
+}
 
 /** Copy for broadcasts/queries — like the desktop queue, the source image is left out */
 function queueSnapshot(): QueueStatus {
+  // Like the desktop queue, a pause ends once nothing is pending or generating
+  if (queue.paused && !queue.items.some(isActiveQueueItem)) queue.paused = false
   return structuredClone({ ...queue, items: queue.items.map(queueItemSnapshot) })
+}
+
+function isActiveQueueItem(item: QueueItem): boolean {
+  return item.state === 'pending' || item.state === 'generating'
+}
+
+/** The next item to start; none while paused (the generating item still finishes) */
+function nextQueueItem(): QueueItem | undefined {
+  return queue.paused ? undefined : queue.items.find((candidate) => candidate.state === 'pending')
 }
 
 /** Records a finished item and drops old finished items past the limit */
@@ -529,13 +560,19 @@ function browserVibeEncodingLabels(encodings: Record<string, string>, id: number
 }
 
 async function runQueue(): Promise<void> {
-  if (queueRunning) return
+  if (queueRunning || queue.paused) return
   queueRunning = true
   queue.running = true
   emit('queue:changed', queueSnapshot())
   try {
-    let item = queue.items.find((candidate) => candidate.state === 'pending')
+    let item = nextQueueItem()
     while (item) {
+      const wait = queueReadyAt - Date.now()
+      if (wait > 0) {
+        await sleepQueueDelay(wait)
+        item = nextQueueItem()
+        continue
+      }
       item.state = 'generating'
       emit('queue:changed', queueSnapshot())
       const controller = new AbortController()
@@ -666,15 +703,16 @@ async function runQueue(): Promise<void> {
         queueControllers.delete(item.id)
         markQueueItemFinished(item.id)
       }
+      if (queue.items.some((candidate) => candidate.state === 'pending')) {
+        queueReadyAt = Date.now() + randomizedGenerationDelayMs(queue.delayMs, delayRandomization)
+      }
       emit('queue:changed', queueSnapshot())
-      await new Promise((resolve) =>
-        setTimeout(resolve, randomizedGenerationDelayMs(queue.delayMs, delayRandomization))
-      )
-      item = queue.items.find((candidate) => candidate.state === 'pending')
+      item = nextQueueItem()
     }
   } finally {
     queue.running = false
     queueRunning = false
+    if (!queue.items.some(isActiveQueueItem)) queueReadyAt = 0
     emit('queue:changed', queueSnapshot())
   }
 }
@@ -874,6 +912,16 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
     void runQueue()
     return { ids }
   }
+  if (channel === 'queue:setPaused') {
+    const paused = request.paused === true
+    if (paused === queue.paused) return undefined
+    if (paused && !queue.items.some(isActiveQueueItem)) return undefined
+    queue.paused = paused
+    if (paused) wakeQueueDelay()
+    emit('queue:changed', queueSnapshot())
+    if (!paused) void runQueue()
+    return undefined
+  }
   if (channel === 'queue:cancel') {
     const ids = new Set(request.ids as string[])
     queue.items.forEach((item) => {
@@ -883,6 +931,8 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
       }
       if (ids.has(item.id) && item.state === 'generating') queueControllers.get(item.id)?.abort()
     })
+    if (!queue.items.some(isActiveQueueItem)) queueReadyAt = 0
+    if (!queue.items.some((item) => item.state === 'pending')) wakeQueueDelay()
     emit('queue:changed', queueSnapshot())
     return undefined
   }

@@ -1,6 +1,6 @@
 name: Build
 
-# Builds, tests and validates every platform, then uploads the release files as
+# Builds, tests and validates each desktop platform, then uploads the release files as
 # workflow artifacts. Called by the Release and Nightly workflows.
 on:
   workflow_call:

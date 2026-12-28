@@ -889,6 +889,9 @@ export const ZH_CN = {
   'ui.naiTokenIsNotConfigured': '尚未配置 NAI Token',
   'ui.downloadFailedValue': '下载失败 {0}',
   'ui.automaticInstallFailedOpeningTheReleasePageValue': '自动安装失败 — 正在打开发布页面（{0}）',
+  'ui.updateNetworkDisconnectedTryAgain': '网络连接中断，未能下载更新。请重试。',
+  'ui.updateInstallFailedDownloadFromTheReleasePageValue':
+    '自动安装失败 — 请从发布页面手动下载安装（{0}）',
   'ui.exportData': '导出数据',
   'ui.importDataNais3Nais2Backup': '导入数据（NAIS3 / NAIS2 备份）',
   'ui.nais3BackupRestoredValueItems': 'NAIS3 备份已还原（{0} 项）',

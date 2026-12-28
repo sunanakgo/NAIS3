@@ -1,4 +1,4 @@
-# pnpm 11 reads settings only from this file, not from package.json.
+# pnpm 11 and later read settings only from this file, not from package.json.
 allowBuilds:
   better-sqlite3: true
   electron: true

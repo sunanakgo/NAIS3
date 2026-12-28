@@ -174,6 +174,10 @@ public class GenerationService extends Service {
             stopTapped();
             return START_NOT_STICKY;
         }
+        synchronized (lock) {
+            // A rapid stopNow() followed by show() can reuse this instance before onDestroy() runs
+            instance = this;
+        }
         // Started with startForegroundService: it must enter the foreground even to stop at once
         if (!enterForeground()) {
             stopNow();

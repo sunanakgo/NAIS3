@@ -90,10 +90,6 @@ export const useToastStore = create<ToastState>((set, get) => {
 })
 
 /** 어디서든 호출 가능한 단축 헬퍼 */
-export function toast(
-  message: string,
-  type?: ToastType,
-  options?: ToastOptions | number
-): number {
+export function toast(message: string, type?: ToastType, options?: ToastOptions | number): number {
   return useToastStore.getState().push(message, type, options)
 }

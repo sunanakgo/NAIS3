@@ -21,6 +21,8 @@ files:
   - '!mobile/**'
   - '!android/**'
   - '!scripts/prepare-android.mjs'
+  - '!scripts/android-screenshots.mjs'
+  - '!out/android-*/**'
   - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md,RESEARCH.md}'
   - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'

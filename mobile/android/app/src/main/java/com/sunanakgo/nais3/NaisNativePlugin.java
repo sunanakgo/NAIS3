@@ -42,6 +42,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.json.JSONException;
@@ -66,7 +67,7 @@ public class NaisNativePlugin extends Plugin {
 
     private ActivityResultLauncher<IntentSenderRequest> trashLauncher;
     /** The trash call waiting for the system dialog; one at a time */
-    private volatile PluginCall pendingTrash;
+    private final AtomicReference<PluginCall> pendingTrash = new AtomicReference<>();
     /** Whether the app is in front, where the page itself says that the queue finished */
     private volatile boolean resumed;
     /** The notification's Stop, passed on to the page, which cancels the queue */
@@ -78,8 +79,7 @@ public class NaisNativePlugin extends Plugin {
         // activity result API requires
         trashLauncher = getBridge()
             .registerForActivityResult(new ActivityResultContracts.StartIntentSenderForResult(), result -> {
-                PluginCall call = pendingTrash;
-                pendingTrash = null;
+                PluginCall call = pendingTrash.getAndSet(null);
                 if (call == null) return;
                 JSObject answer = new JSObject();
                 answer.put("declined", result.getResultCode() != Activity.RESULT_OK);
@@ -228,28 +228,51 @@ public class NaisNativePlugin extends Plugin {
             call.resolve(result);
             return;
         }
-        if (pendingTrash != null) {
+        // Drop gallery URIs already deleted outside the app so createTrashRequest does not reject
+        List<Uri> existing = new ArrayList<>();
+        for (Uri uri : uris) {
+            if (mediaExists(uri)) existing.add(uri);
+        }
+        if (existing.isEmpty()) {
+            JSObject result = new JSObject();
+            result.put("declined", false);
+            call.resolve(result);
+            return;
+        }
+        if (!pendingTrash.compareAndSet(null, call)) {
             call.reject("Another trash request is waiting for an answer");
             return;
         }
         IntentSenderRequest request;
         try {
-            request = trashRequest(uris);
+            request = trashRequest(existing);
         } catch (IllegalArgumentException | SecurityException e) {
+            pendingTrash.compareAndSet(call, null);
             call.reject("Could not ask to move the images to the trash", e);
             return;
         }
-        pendingTrash = call;
         getActivity()
             .runOnUiThread(() -> {
                 try {
                     trashLauncher.launch(request);
                 } catch (RuntimeException e) {
-                    PluginCall waiting = pendingTrash;
-                    pendingTrash = null;
-                    if (waiting != null) waiting.reject("Could not ask to move the images to the trash", e);
+                    if (pendingTrash.compareAndSet(call, null)) {
+                        call.reject("Could not ask to move the images to the trash", e);
+                    }
                 }
             });
+    }
+
+    private boolean mediaExists(Uri uri) {
+        try (
+            Cursor cursor = getContext()
+                .getContentResolver()
+                .query(uri, new String[] { MediaStore.MediaColumns._ID }, null, null, null)
+        ) {
+            return cursor != null && cursor.moveToFirst();
+        } catch (IllegalArgumentException | SecurityException e) {
+            return false;
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
@@ -457,18 +480,24 @@ public class NaisNativePlugin extends Plugin {
         values.put(MediaStore.MediaColumns.IS_PENDING, 1);
         Uri uri = resolver.insert(collection, values);
         if (uri == null) throw new IOException("The media store did not accept " + name);
-        try (OutputStream out = resolver.openOutputStream(uri)) {
-            if (out == null) throw new IOException("Could not open " + uri);
-            out.write(bytes);
-        } catch (IOException e) {
+        try {
+            try (OutputStream out = resolver.openOutputStream(uri)) {
+                if (out == null) throw new IOException("Could not open " + uri);
+                out.write(bytes);
+            }
+            values.clear();
+            values.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            resolver.update(uri, values, null, null);
+            return uri;
+        } catch (Exception e) {
             // Drop the unfinished entry this call created
-            resolver.delete(uri, null, null);
+            try {
+                resolver.delete(uri, null, null);
+            } catch (RuntimeException ignored) {
+                // Best effort cleanup; keep the original failure
+            }
             throw e;
         }
-        values.clear();
-        values.put(MediaStore.MediaColumns.IS_PENDING, 0);
-        resolver.update(uri, values, null, null);
-        return uri;
     }
 
     /**

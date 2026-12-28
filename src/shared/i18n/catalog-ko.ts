@@ -736,7 +736,8 @@ export const KO = {
   'ui.inpaintFitToView': '화면 맞춤',
   'ui.inpaintMoveView': '화면 이동',
   'ui.inpaintNavigationHint': '휠: 확대·축소 · 스페이스 + 드래그 / 마우스 가운데 버튼: 화면 이동',
-  'ui.inpaintNavigationHintTouch': '돋보기 버튼: 확대·축소 · 화면 이동을 켜고 끌기: 화면 이동',
+  'ui.inpaintNavigationHintTouch':
+    '두 손가락 핀치 / 돋보기 버튼: 확대·축소 · 두 손가락 끌기 / 화면 이동: 화면 이동',
   'ui.inpaintBrushSize': '브러시 지름',
   'ui.reset': '초기화',
   'ui.saved': '저장 완료',

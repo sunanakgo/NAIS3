@@ -56,6 +56,22 @@ describe('toast auto-dismiss pause', () => {
     vi.advanceTimersByTime(5_000)
     expect(useToastStore.getState().toasts).toHaveLength(0)
   })
+
+  it('supports sticky toasts and custom durationMs options', () => {
+    const stickyId = toast('persistent error', 'error', { sticky: true })
+    const customId = toast('longer notice', 'success', 6000)
+    const optsId = toast('custom opts', 'info', { durationMs: 4500 })
+    vi.advanceTimersByTime(4_499)
+    expect(useToastStore.getState().toasts.map((t) => t.id)).toEqual([stickyId, customId, optsId])
+    vi.advanceTimersByTime(1)
+    expect(useToastStore.getState().toasts.map((t) => t.id)).toEqual([stickyId, customId])
+    vi.advanceTimersByTime(1_500)
+    expect(useToastStore.getState().toasts.map((t) => t.id)).toEqual([stickyId])
+    vi.advanceTimersByTime(60_000)
+    expect(useToastStore.getState().toasts.map((t) => t.id)).toEqual([stickyId])
+    useToastStore.getState().dismiss(stickyId)
+    expect(useToastStore.getState().toasts).toHaveLength(0)
+  })
 })
 
 describe('Toaster live regions', () => {

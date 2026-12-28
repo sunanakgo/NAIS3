@@ -1265,8 +1265,11 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
     return undefined
   if (channel === 'backup:export') {
     const state = await readBrowserState()
+    const exported = exportBrowserWorkspace(state, {
+      excludeImages: import.meta.env.MODE === 'android'
+    })
     const path = await download(
-      btoa(unescape(encodeURIComponent(JSON.stringify(exportBrowserWorkspace(state), null, 2)))),
+      btoa(unescape(encodeURIComponent(JSON.stringify(exported, null, 2)))),
       // The Android app keeps every backup in one folder: date them as the desktop app does
       import.meta.env.MODE === 'android'
         ? `NAIS3-backup-${localDateStamp()}.json`
@@ -1280,7 +1283,30 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
     if (!file) return { canceled: true }
     try {
       const parsed: unknown = JSON.parse(await file.text())
-      await mutateBrowserState((state) => importBrowserWorkspace(state, parsed))
+      const replaced = await mutateBrowserState((state) => {
+        const prevImages = state.images
+        const prevLibrary = state.libraryImages
+        importBrowserWorkspace(state, parsed)
+        const keptUris = new Set(
+          [...state.images, ...state.libraryImages].flatMap((image) =>
+            [image.uri, image.thumbUri].filter((uri): uri is string => !!uri)
+          )
+        )
+        const orphaned = <T extends AndroidImageFile & { ephemeral?: boolean }>(
+          list: T[]
+        ): (AndroidImageFile & { ephemeral?: boolean })[] =>
+          list.map((image) => ({
+            ...image,
+            uri: image.uri && !keptUris.has(image.uri) ? image.uri : undefined,
+            thumbUri: image.thumbUri && !keptUris.has(image.thumbUri) ? image.thumbUri : null
+          }))
+        return {
+          images: orphaned(prevImages),
+          library: orphaned(prevLibrary)
+        }
+      })
+      await releaseAppFiles(replaced.images)
+      await releaseAppFiles(replaced.library, true)
       resetSequentialCounters()
       return { summary: 'Browser backup imported', needsPromptReload: true }
     } catch (error) {
@@ -1325,43 +1351,60 @@ async function folderDispatch(
   })
 }
 
+function pushBrowserRef(
+  state: BrowserState,
+  vibe: boolean,
+  name: string,
+  thumbnail: string,
+  folderId: number | null
+): void {
+  const id = nextBrowserId(state)
+  if (vibe)
+    state.vibes.push({
+      id,
+      name,
+      thumbnail,
+      enabled: true,
+      strength: 0.6,
+      infoExtracted: 1,
+      encodedReady: false,
+      folderId
+    })
+  else
+    state.charRefs.push({
+      id,
+      name,
+      thumbnail,
+      enabled: true,
+      refType: 'character&style',
+      strength: 1,
+      fidelity: 1,
+      folderId
+    })
+}
+
 async function refsDispatch(channel: string, request: Record<string, unknown>): Promise<unknown> {
   const vibe = channel.startsWith('vibes:')
+  const action = channel.slice(channel.indexOf(':') + 1)
+  if (action === 'add') {
+    // Keep the file picker and file reads outside mutateBrowserState so IndexedDB never deadlocks
+    const files = await pickFiles('image/*', true)
+    if (files.length === 0) return { count: 0 }
+    const picked = await Promise.all(
+      files.map(async (file) => ({ name: file.name, thumbnail: await fileBase64(file) }))
+    )
+    const folderId = (request.folderId as number | null) ?? null
+    return mutateBrowserState((state) => {
+      for (const item of picked) pushBrowserRef(state, vibe, item.name, item.thumbnail, folderId)
+      return { count: picked.length }
+    })
+  }
   return mutateBrowserState(async (state) => {
     const items = vibe ? state.vibes : state.charRefs
     const folders = vibe ? state.vibeFolders : state.charRefFolders
-    const action = channel.slice(channel.indexOf(':') + 1)
     if (action === 'list') return { folders, items }
-    const pushRef = (name: string, thumbnail: string): void => {
-      const id = nextBrowserId(state)
-      if (vibe)
-        state.vibes.push({
-          id,
-          name,
-          thumbnail,
-          enabled: true,
-          strength: 0.6,
-          infoExtracted: 1,
-          encodedReady: false,
-          folderId: (request.folderId as number | null) ?? null
-        })
-      else
-        state.charRefs.push({
-          id,
-          name,
-          thumbnail,
-          enabled: true,
-          refType: 'character&style',
-          strength: 1,
-          fidelity: 1,
-          folderId: (request.folderId as number | null) ?? null
-        })
-    }
-    if (action === 'add') {
-      const files = await pickFiles('image/*', true)
-      for (const file of files) pushRef(file.name, await fileBase64(file))
-      return { count: files.length }
-    }
+    const pushRef = (name: string, thumbnail: string): void =>
+      pushBrowserRef(state, vibe, name, thumbnail, (request.folderId as number | null) ?? null)
     if (action === 'importFromMetadata' && vibe) {
       // Same rules as the app: turn every vibe off, reuse items holding the same encoding,
       // and add the rest as encoding-only vibes fixed to the encoded IE
@@ -1717,7 +1760,12 @@ async function mutateScenes(channel: string, request: Record<string, unknown>): 
       )
       const offset = Number(request.offset) || 0
       const limit = Number(request.limit) || 60
-      return { items: all.slice(offset, offset + limit), total: all.length }
+      return {
+        items: all
+          .slice(offset, offset + limit)
+          .map((image) => (image.thumbUrl ? { ...image, thumbnailUrl: image.thumbUrl } : image)),
+        total: all.length
+      }
     }
     if (channel === 'scenes:bulkMove')
       state.scenes
@@ -1808,8 +1856,22 @@ async function libraryDispatch(
     await releaseAppFiles(removed, true)
     return undefined
   }
+  const action = channel.slice(channel.indexOf(':') + 1)
+  if (action === 'import') {
+    // Keep the file picker and file reads outside mutateBrowserState so IndexedDB never deadlocks
+    const files = await pickFiles('image/*', true)
+    if (files.length === 0) return { count: 0 }
+    const picked = await Promise.all(
+      files.map(async (file) => ({ name: file.name, base64: await fileBase64(file) }))
+    )
+    const stackId = (request.stackId as number | null) ?? null
+    return mutateBrowserState(async (state) => {
+      for (const item of picked)
+        state.libraryImages.push(await newLibraryImage(state, item.name, item.base64, stackId))
+      return { count: picked.length }
+    })
+  }
   return mutateBrowserState(async (state) => {
-    const action = channel.slice(channel.indexOf(':') + 1)
     if (action === 'list') {
       const stackId = request.stackId as number | null | undefined
       const scoped = state.libraryImages.filter((item) =>
@@ -1843,15 +1905,6 @@ async function libraryDispatch(
         total: all.length,
         unfilteredTotal: allStacks ? state.libraryImages.length : scoped.length
       }
-    }
-    if (action === 'import') {
-      const files = await pickFiles('image/*', true)
-      const stackId = (request.stackId as number | null) ?? null
-      for (const file of files)
-        state.libraryImages.push(
-          await newLibraryImage(state, file.name, await fileBase64(file), stackId)
-        )
-      return { count: files.length }
     }
     if (action === 'importImages') {
       const images = request.images as { name: string; base64: string }[]

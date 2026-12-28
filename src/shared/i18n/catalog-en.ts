@@ -754,7 +754,8 @@ export const EN = {
   'ui.inpaintFitToView': 'Fit to view',
   'ui.inpaintMoveView': 'Move view',
   'ui.inpaintNavigationHint': 'Wheel: zoom · Space + drag / middle mouse button: pan',
-  'ui.inpaintNavigationHintTouch': 'Magnifier buttons: zoom · Turn on Move view, then drag: pan',
+  'ui.inpaintNavigationHintTouch':
+    'Pinch / magnifier buttons: zoom · Two-finger drag / Move view: pan',
   'ui.inpaintBrushSize': 'Brush diameter',
   'ui.reset': 'Reset',
   'ui.saved': 'Saved',

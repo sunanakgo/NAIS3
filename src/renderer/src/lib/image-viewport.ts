@@ -133,6 +133,10 @@ export function useImageViewport(
     },
     [frameWidth, frameHeight, viewportSize.width, viewportSize.height]
   )
+  const clampPanRef = useRef(clampPan)
+  useLayoutEffect(() => {
+    clampPanRef.current = clampPan
+  })
 
   const scaleZoomCentered = useCallback(
     (factor: number): void => {
@@ -243,10 +247,10 @@ export function useImageViewport(
         setStoredTransform({
           key: imageKey,
           zoom,
-          pan:
-            zoom <= 1
-              ? { x: 0, y: 0 }
-              : { x: anchored.x + mid.x - pinch.mid.x, y: anchored.y + mid.y - pinch.mid.y }
+          pan: clampPanRef.current(
+            { x: anchored.x + mid.x - pinch.mid.x, y: anchored.y + mid.y - pinch.mid.y },
+            zoom
+          )
         })
       } else if (drag?.pointerId === event.pointerId) {
         // 확대하지 않은 이미지는 핀치처럼 가운데에 둔다: 한 손가락으로 밀어내지 않는다
@@ -256,10 +260,13 @@ export function useImageViewport(
         setStoredTransform({
           key: imageKey,
           zoom,
-          pan: {
-            x: drag.pan.x + event.clientX - drag.pointer.x,
-            y: drag.pan.y + event.clientY - drag.pointer.y
-          }
+          pan: clampPanRef.current(
+            {
+              x: drag.pan.x + event.clientX - drag.pointer.x,
+              y: drag.pan.y + event.clientY - drag.pointer.y
+            },
+            zoom
+          )
         })
       }
     }
@@ -277,11 +284,15 @@ export function useImageViewport(
     viewport.addEventListener('pointermove', onMove, true)
     viewport.addEventListener('pointerup', onEnd, true)
     viewport.addEventListener('pointercancel', onEnd, true)
+    window.addEventListener('pointerup', onEnd, true)
+    window.addEventListener('pointercancel', onEnd, true)
     return () => {
       viewport.removeEventListener('pointerdown', onDown, true)
       viewport.removeEventListener('pointermove', onMove, true)
       viewport.removeEventListener('pointerup', onEnd, true)
       viewport.removeEventListener('pointercancel', onEnd, true)
+      window.removeEventListener('pointerup', onEnd, true)
+      window.removeEventListener('pointercancel', onEnd, true)
     }
   }, [imageKey, oneFingerPan])
 

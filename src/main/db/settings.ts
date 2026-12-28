@@ -330,3 +330,50 @@ export function deleteNaiAccount(id: string): string | null {
   saveNaiAccountState(state)
   return state.activeId
 }
+
+/* ---------------- 단부루 계정 (태그 위키 툴팁) ---------------- */
+
+const DANBOORU_KEY = 'danbooru_credentials_encrypted'
+
+export interface DanbooruCredentials {
+  username: string
+  apiKey: string
+  /** /profile.json으로 확인한 숫자 ID — User-Agent의 `(user #id)`에 쓴다 */
+  userId: number
+}
+
+function parseDanbooruCredentials(plaintext: string): DanbooruCredentials | null {
+  try {
+    const value = JSON.parse(plaintext) as Partial<DanbooruCredentials>
+    if (
+      typeof value.username === 'string' &&
+      value.username &&
+      typeof value.apiKey === 'string' &&
+      value.apiKey &&
+      typeof value.userId === 'number' &&
+      Number.isSafeInteger(value.userId) &&
+      value.userId > 0
+    ) {
+      return { username: value.username, apiKey: value.apiKey, userId: value.userId }
+    }
+  } catch {
+    // 아래에서 null
+  }
+  return null
+}
+
+/** 저장된 단부루 계정. 없거나 키체인이 잠겨 열 수 없으면 null */
+export function getDanbooruCredentials(): DanbooruCredentials | null {
+  const raw = getSetting(DANBOORU_KEY)
+  if (!raw) return null
+  const result = decrypt(raw, (plaintext) => parseDanbooruCredentials(plaintext) !== null)
+  return result.status === 'ok' ? parseDanbooruCredentials(result.plaintext) : null
+}
+
+export function setDanbooruCredentials(credentials: DanbooruCredentials): void {
+  setSetting(DANBOORU_KEY, encrypt(JSON.stringify(credentials)))
+}
+
+export function deleteDanbooruCredentials(): void {
+  deleteSetting(DANBOORU_KEY)
+}

@@ -1,5 +1,6 @@
 import {
   BatteryCharging,
+  BookOpen,
   Coins,
   Copy,
   Download,
@@ -53,6 +54,7 @@ import {
   useShortcutsStore,
   type ShortcutAction
 } from '../stores/shortcuts-store'
+import { DanbooruSection } from './danbooru-settings'
 import { NaiTokenStoreLockNotice } from './nai-token-store-lock-notice'
 import { RecoverableBackups } from './recoverable-backups'
 import { ThemeToggle } from './theme-toggle'
@@ -64,7 +66,8 @@ import { Slider } from './ui/slider'
 import { Switch } from './ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs'
 
-type SectionId = 'appearance' | 'generation' | 'storage' | 'shortcuts' | 'account' | 'about'
+type SectionId =
+  'appearance' | 'generation' | 'storage' | 'shortcuts' | 'account' | 'danbooru' | 'about'
 
 const NAV: { id: SectionId; label: MessageId; icon: typeof Info }[] = [
   { id: 'appearance', label: 'ui.appearance', icon: Palette },
@@ -72,6 +75,7 @@ const NAV: { id: SectionId; label: MessageId; icon: typeof Info }[] = [
   { id: 'storage', label: 'ui.storage', icon: FolderOpen },
   { id: 'shortcuts', label: 'ui.shortcuts', icon: Keyboard },
   { id: 'account', label: 'ui.naiAccount', icon: KeyRound },
+  { id: 'danbooru', label: 'ui.danbooruSection', icon: BookOpen },
   { id: 'about', label: 'ui.about', icon: Info }
 ]
 
@@ -1506,6 +1510,9 @@ export function SettingsDialog({
                 </TabsContent>
                 <TabsContent value="account" className="m-0 min-h-full min-w-0">
                   <AccountSection />
+                </TabsContent>
+                <TabsContent value="danbooru" className="m-0 min-w-0">
+                  <DanbooruSection />
                 </TabsContent>
                 <TabsContent value="about" className="m-0 min-w-0">
                   <AboutSection />

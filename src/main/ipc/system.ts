@@ -11,7 +11,7 @@ import {
 } from '../search/indexer'
 import { searchFacets } from '../search/query'
 import { findTag, searchTags } from '../tags'
-import { startUpdateDownload } from '../updater'
+import { getUpdateChannel, setUpdateChannel, startUpdateDownload } from '../updater'
 import { broadcast } from './broadcast'
 import { handle } from './handle'
 import type { IpcContext } from './types'
@@ -28,6 +28,11 @@ export function registerSystemHandlers(ctx: IpcContext): void {
 
   handle('update:start', () => {
     startUpdateDownload()
+  })
+  handle('update:getChannel', () => ({ channel: getUpdateChannel() }))
+  handle('update:setChannel', ({ channel }) => {
+    // 렌더러 값은 그대로 믿지 않는다 — 알 수 없는 값은 정식
+    setUpdateChannel(channel === 'nightly' ? 'nightly' : 'stable')
   })
 
   handle('tags:search', async ({ query, limit, exact }) => {

@@ -33,11 +33,13 @@ export function bindUpdateEvents(): () => void {
       errorToastId = toast(updateErrorMessage(s), 'error', { sticky: true })
       return
     }
-    if (s.state === 'downloading' || s.state === 'downloaded') dismissErrorToast()
+    if (s.state === 'none' || s.state === 'downloading' || s.state === 'downloaded') {
+      dismissErrorToast()
+    }
     useUpdateStore.setState({
       status: s.state,
-      version: s.version ?? useUpdateStore.getState().version,
-      percent: s.percent ?? useUpdateStore.getState().percent
+      version: s.state === 'none' ? undefined : (s.version ?? useUpdateStore.getState().version),
+      percent: s.state === 'none' ? 0 : (s.percent ?? useUpdateStore.getState().percent)
     })
   })
 }
@@ -54,6 +56,7 @@ function dismissErrorToast(): void {
 function updateErrorMessage(s: UpdateStatus): string {
   const detail = s.message ?? ''
   if (s.reason === 'network') return t('ui.updateNetworkDisconnectedTryAgain')
+  if (s.reason === 'backup') return t('ui.nightlyUpdateBackupFailedValue', detail)
   if (s.releasePageOpened) return t('ui.automaticInstallFailedOpeningTheReleasePageValue', detail)
   return t('ui.updateInstallFailedDownloadFromTheReleasePageValue', detail)
 }

@@ -14,6 +14,7 @@ import {
   initDb,
   snapshotBeforeRestore
 } from '../db'
+import { openDatabase } from '../db/migrate'
 import { migrations } from '../db/migrations'
 import { getSetting, setSetting } from '../db/settings'
 import { DEFAULT_DANBOORU_FRAGMENTS } from '../fragments/defaults'
@@ -116,7 +117,8 @@ function backupFiles(): BackupFile[] {
   }
   for (const [folder, kind] of [
     ['pre-import', 'import'],
-    ['pre-restore', 'restore']
+    ['pre-restore', 'restore'],
+    ['pre-nightly', 'nightly']
   ] as const) {
     const dir = join(backupDir, folder)
     for (const name of listNames(dir)) {
@@ -258,6 +260,68 @@ export function restoreRecoverableBackup(id: string): void {
     })
     snapshotBeforeRestore()
     replaceDatabase(replacement, dbPath)
+  } finally {
+    rmSync(replacement, { force: true })
+  }
+}
+
+/**
+ * 더 새 버전 앱(예: 나이틀리)이 올린 DB라 이 앱이 열 수 없을 때 되돌릴 백업 — 이 앱이 열 수 있고
+ * 데이터가 있는 것 중 가장 최근 것. 나이틀리로 업데이트하기 직전 백업(pre-nightly)과, 나이틀리가 처음 열며
+ * 마이그레이션 직전에 남긴 원본(upgrade-original·upgrade)이 여기 해당한다.
+ * DB를 열지 않은 시작 단계에서 부른다
+ */
+export function findDowngradeBackup(): RecoverableBackup | null {
+  removeRestoreTemps()
+  let newest: RecoverableBackup | null = null
+  for (const file of backupFiles()) {
+    if (newest && file.createdAt <= newest.createdAt) continue
+    const read = readBackup(file)
+    if (!read || totalWorkspaceCount(read.counts) === 0) continue
+    newest = {
+      id: file.id,
+      kind: file.kind,
+      createdAt: file.createdAt,
+      schemaVersion: read.schemaVersion,
+      counts: read.counts,
+      hasMoreThanCurrent: false
+    }
+  }
+  return newest
+}
+
+/**
+ * findDowngradeBackup이 고른 백업으로 nais3.db를 바꾼다. DB가 열리지 않은 시작 단계용 —
+ * 지금 DB(더 새 스키마)는 지우지 않고 backups/pre-restore/에 남긴다. 그 버전 앱으로 돌아가면
+ * 설정의 백업 목록에서 다시 되살릴 수 있다. 성공하면 호출한 쪽이 앱을 다시 시작한다
+ */
+export function restoreBackupBeforeOpening(id: string): void {
+  const file = backupFiles().find((entry) => entry.id === id)
+  if (!file) throw new Error(t('ui.recoveryBackupMissing'))
+  const dbPath = getDbPath()
+  // 워커 없이 메인 스레드에서 마이그레이션하다 실패했으면 연결이 남아 있다
+  closeDb()
+  removeRestoreTemps()
+  const replacement = `${dbPath}${RESTORE_TEMP_PREFIX}${randomUUID()}.tmp`
+  try {
+    withReadOnlyBackup(file.path, (database) => {
+      const version = database.pragma('user_version', { simple: true }) as number
+      if (!isSupportedVersion(version)) throw new Error(t('ui.recoveryBackupUnsupported'))
+      database.prepare('VACUUM INTO ?').run(replacement)
+    })
+    // 마이그레이션 없이 연다 — 스키마가 더 새도 파일 복사와 체크포인트는 할 수 있다
+    const current = openDatabase(dbPath, { fileMustExist: true })
+    try {
+      snapshotBeforeRestore(current)
+      current.pragma('wal_checkpoint(TRUNCATE)')
+    } finally {
+      current.close()
+    }
+    const wal = `${dbPath}-wal`
+    if (existsSync(wal) && statSync(wal).size > 0) throw new Error(t('ui.recoveryDatabaseBusy'))
+    rmSync(wal, { force: true })
+    rmSync(`${dbPath}-shm`, { force: true })
+    renameSync(replacement, dbPath)
   } finally {
     rmSync(replacement, { force: true })
   }

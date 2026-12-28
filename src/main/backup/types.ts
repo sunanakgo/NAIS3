@@ -1,3 +1,5 @@
+import type { BackupImportProgress } from '../../shared/types'
+
 export const BACKUP_FORMAT_VERSION = 1 as const
 
 export const BACKUP_TABLES = [
@@ -59,6 +61,17 @@ export interface ImportOptions {
    * rows. Throwing aborts the import with the workspace unchanged.
    */
   beforeReplace?: () => void
+}
+
+export interface AsyncImportOptions {
+  /**
+   * Runs once the backup has been read, validated, and any files staged, right before the
+   * import replaces any rows. Throwing aborts the import with the workspace unchanged.
+   * The replace follows with only microtasks in between, so a snapshot taken here can rely on
+   * nothing being written after it finishes (see snapshotBeforeImportAsync).
+   */
+  beforeReplace?: () => void | Promise<void>
+  onProgress?: (progress: BackupImportProgress) => void
 }
 
 export interface NaisArchiveManifestV1 {

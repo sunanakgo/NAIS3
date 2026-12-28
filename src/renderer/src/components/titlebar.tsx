@@ -14,6 +14,7 @@ import {
 import { motion } from 'motion/react'
 import { cn } from '../lib/utils'
 import { useT } from '../lib/i18n'
+import { hasWindowControls, isAndroid, isMac, useCompactLayout } from '../lib/platform'
 import { useGenerationStore } from '../stores/generation-store'
 import { useLayoutStore } from '../stores/layout-store'
 import { useUpdateStore } from '../stores/update-store'
@@ -30,8 +31,6 @@ import { sentReferenceCount } from '@shared/precise-reference'
 import { snapNaiResolution } from '@shared/nai-resolution'
 import { PageNav } from './page-nav'
 import { ThemeToggle } from './theme-toggle'
-
-const isMac = typeof navigator !== 'undefined' && navigator.platform.toLowerCase().includes('mac')
 
 function ctrl(action: 'minimize' | 'maximize' | 'close'): void {
   void window.nais.invoke('window:control', { action })
@@ -80,10 +79,11 @@ function UpdateButton(): React.JSX.Element | null {
 /** Anlas 잔액 + 예상 소모(-N). 토큰 미설정(잔액 없음)이면 표시하지 않음 */
 function AnlasChips({
   balance,
-  cost
+  cost = 0
 }: {
   balance: number | null
-  cost: number
+  /** 0이면 소모 칩을 그리지 않는다 */
+  cost?: number
 }): React.JSX.Element | null {
   const t = useT()
   if (balance === null) return null
@@ -279,8 +279,9 @@ function WindowControls(): React.JSX.Element {
   )
 }
 
-export function Titlebar(): React.JSX.Element {
+export function Titlebar(): React.JSX.Element | null {
   const t = useT()
+  const compact = useCompactLayout()
   const setSettingsOpen = useLayoutStore((s) => s.setSettingsOpen)
   const onboardingOpen = useLayoutStore((s) => s.onboardingOpen)
   const onboardingFinished = useLayoutStore((s) => s.onboardingFinished)
@@ -331,6 +332,8 @@ export function Titlebar(): React.JSX.Element {
   // 첫 실행 온보딩 중엔 창 컨트롤(과 DEV 표시)만 — 앱 기능은 온보딩을 마친 뒤에 드러낸다.
   // 바탕은 투명하게 두어 온보딩 배경 무늬가 창 맨 위까지 이어지게 (배경보다 위에 그린다)
   if (onboardingOpen) {
+    // 휴대폰엔 창이 없다 — 온보딩이 화면 맨 위부터 쓴다
+    if (isAndroid) return null
     return (
       <header
         className="drag relative z-10 flex h-14 shrink-0 select-none items-center px-2"
@@ -338,8 +341,33 @@ export function Titlebar(): React.JSX.Element {
       >
         <DevBadge />
         <div className="flex-1" />
-        {!isMac && <WindowControls />}
+        {hasWindowControls && <WindowControls />}
       </header>
+    )
+  }
+
+  // 휴대폰 — 페이지 탭(아이콘만)과 Anlas 잔액, 설정만. 패널은 아래 탭(CompactWorkspace)으로 오간다.
+  // V5 게이지와 예상 소모(-N)까지 넣으면 412px 폭에서도 설정 버튼이 밀려나므로, 둘은 생성 버튼
+  // 아래 줄(GenerateCaption)로 옮겼다
+  if (compact) {
+    return (
+      <motion.header
+        className="relative flex h-14 shrink-0 select-none items-center gap-1 bg-paper px-3"
+        initial={onboardingFinished ? { opacity: 0 } : false}
+        animate={{ opacity: 1 }}
+        transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+      >
+        <PageNav compact />
+        <div className="flex-1" />
+        <AnlasChips balance={anlasBalance} />
+        <BarButton
+          className="size-10 shrink-0"
+          onClick={() => setSettingsOpen(true)}
+          aria-label={t('ui.settings')}
+        >
+          <Settings size={18} />
+        </BarButton>
+      </motion.header>
     )
   }
 
@@ -365,7 +393,7 @@ export function Titlebar(): React.JSX.Element {
       <DevOnboardingButton />
 
       {/* Windows는 우측에 창 컨트롤(─ □ ✕)이 있어 테마·Anlas를 좌측에 배치 */}
-      {!isMac && (
+      {hasWindowControls && (
         <>
           <div className="no-drag mx-0.5">
             <ThemeToggle />
@@ -377,11 +405,11 @@ export function Titlebar(): React.JSX.Element {
 
       <div className="flex-1" />
 
-      {isMac && <OpusUsageChip />}
-      {isMac && <AnlasChips balance={anlasBalance} cost={anlasCost} />}
+      {!hasWindowControls && <OpusUsageChip />}
+      {!hasWindowControls && <AnlasChips balance={anlasBalance} cost={anlasCost} />}
 
       <PanelToggle side="right" />
-      {isMac && (
+      {!hasWindowControls && (
         <div className="no-drag mx-0.5">
           <ThemeToggle />
         </div>
@@ -390,7 +418,7 @@ export function Titlebar(): React.JSX.Element {
         <Settings size={15} />
       </BarButton>
 
-      {!isMac && <WindowControls />}
+      {hasWindowControls && <WindowControls />}
     </motion.header>
   )
 }

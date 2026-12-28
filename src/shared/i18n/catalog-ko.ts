@@ -24,6 +24,7 @@ export const KO = {
   'ui.fragmentContent': '조각 내용',
   'ui.expandFragmentEditor': '크게 편집',
   'ui.fragmentQuickEditHint': '프롬프트의 <조각 이름>을 더블클릭하면 바로 편집할 수 있습니다.',
+  'ui.fragmentQuickEditHintTouch': '프롬프트의 <조각 이름>을 두 번 누르면 바로 편집할 수 있습니다.',
   'ui.fragmentEditorAutoSave': '변경 내용은 자동으로 저장됩니다.',
   'ui.naisBackup': 'NAIS 백업',
   'ui.exportLegacyJson': '레거시 JSON 내보내기',
@@ -64,6 +65,8 @@ export const KO = {
   'ui.recoveryDatabaseBusy':
     '지금 DB가 아직 사용 중이라 아무것도 바꾸지 않았습니다. 앱을 다시 시작한 뒤 시도하세요.',
   'ui.recoveryQueueRunning': '생성이 진행 중입니다. 끝나거나 멈춘 뒤 복원하세요.',
+  'ui.recoveryImportRunning': '백업을 불러오는 중입니다. 끝난 뒤 복원하세요.',
+  'ui.importQueueRunning': '생성이 진행 중입니다. 끝나거나 멈춘 뒤 불러오세요.',
   'ui.onboardingRecoveryFound': '이전에 쓰던 데이터를 찾았습니다',
   'ui.recoverableBackups': '복원할 수 있는 백업',
   'ui.recoverableBackupsHint': '업데이트·가져오기·복원 직전에 앱이 데이터 폴더에 남긴 DB입니다.',
@@ -77,9 +80,15 @@ export const KO = {
   'ui.backupExportError': '내보내기 오류: {0}',
   'ui.backupMissingSourcesSkipped': ' (원본 파일이 없는 이미지 {0}개 제외)',
   'ui.naisArchiveExported': '.nais 내보내기 완료{0}',
+  'ui.backupSavedTo': '백업 저장 완료: {0}',
   'ui.legacyJsonExported': '레거시 JSON 내보내기 완료',
   'ui.exportNaisArchive': '.nais 내보내기',
   'ui.legacyJson': '레거시 JSON',
+  'ui.backupImporting': '불러오는 중…',
+  'ui.backupImportReading': '백업 파일을 읽는 중…',
+  'ui.backupImportExtracting': '이미지 파일 복원 중 ({0}/{1})…',
+  'ui.backupImportSnapshotting': '가져오기 전 안전 백업 만드는 중…',
+  'ui.backupImportApplying': '데이터 적용 중…',
 
   'ui.decreasePositionGridCount': '{0} 개수 줄이기',
   'ui.increasePositionGridCount': '{0} 개수 늘리기',
@@ -91,6 +100,7 @@ export const KO = {
   'ui.v5CharacterPositionEditor': 'V5 캐릭터 위치 편집',
   'ui.characterPositionInstructions':
     '번호 마커에 커서를 올리고 그대로 끌어 옮기세요. 마커를 누른 뒤 방향키로 0.1%씩, Shift와 함께 1%씩 움직일 수 있습니다.',
+  'ui.characterPositionInstructionsTouch': '번호 마커를 누른 채 끌어 옮기세요.',
   'ui.characterPositionCanvas': '캐릭터 위치 캔버스',
   'ui.characterPositionMarker': '{0} 위치: X {1}, Y {2}',
   'ui.expandPositionEditor': '위치 편집기 크게 보기',
@@ -120,8 +130,19 @@ export const KO = {
   'ui.increaseSceneQueue': '"{0}" 예약 증가',
   'ui.upscaleV5Description': 'V5 Curated로 선명하게 2배 확대',
   'ui.browserWorkspaceBackup': '브라우저 작업 데이터 JSON (API 토큰 제외)',
+  'ui.androidWorkspaceBackup': '앱 작업 데이터 JSON (API 토큰·이미지 제외)',
+  'ui.androidHistoryDeleteFileHint':
+    '켜면 갤러리 이미지를 확인 후 휴지통으로 옮김 (Android 11 이상). 끄면 기록만 지우고 파일은 보존',
+  'ui.androidGeneratingImages': '이미지 생성 중',
+  'ui.androidGenerationProgress': '{1}장 중 {0}번째',
+  'ui.androidStopGeneration': '중지',
+  'ui.androidProgressChannel': '생성 진행 상황',
+  'ui.androidDoneChannel': '생성 완료',
+  'ui.androidCompletionNotificationHint': 'NAIS3가 백그라운드에 있을 때 큐가 끝나면 알림 표시',
+  'ui.androidNotificationsBlocked': 'NAIS3 알림이 꺼져 있습니다. Android 설정에서 허용해 주세요.',
   'ui.browserAccountStorage':
     '개발용 브라우저 프로필에 토큰을 저장합니다. 생성에는 선택한 계정을 사용합니다.',
+  'ui.androidAccountStorage': '토큰은 이 기기에만 저장됩니다. 생성에는 선택한 계정을 사용합니다.',
   'ui.account1': '계정 1',
   'ui.account2': '계정 2',
   'ui.account3': '계정 3',
@@ -164,6 +185,8 @@ export const KO = {
   'ui.addScene': '씬 추가',
   'ui.addASceneToSaveItsPromptAndResolutionQueueItWithThenGenerateWithf7ce9b6':
     '씬을 추가해 프롬프트와 해상도를 저장하고, +로 예약한 뒤 좌측 생성 버튼으로 뽑으세요.',
+  'ui.addASceneThenGenerateFromThePromptTab':
+    '씬을 추가해 프롬프트와 해상도를 저장하고, +로 예약한 뒤 프롬프트 탭의 생성 버튼으로 뽑으세요.',
   'ui.valueSelected': '{0}개 선택',
   'ui.selectAll': '전체 선택',
   'ui.clear': '해제',
@@ -468,6 +491,9 @@ export const KO = {
   'ui.addImages': '이미지 추가',
   'ui.addOrDragImagesHere': '이미지를 추가하거나 드래그하세요',
   'ui.youCanAlsoDropHistoryThumbnailsHere': '히스토리 썸네일을 끌어다 놓을 수도 있어요',
+  'ui.addImagesHere': '이미지를 추가하세요',
+  'ui.longPressAHistoryImageToAddItToTheLibrary':
+    '히스토리 이미지를 길게 눌러 라이브러리에 추가할 수도 있어요',
   'ui.unstack': '스택 해제',
   'ui.unstackValueTheImagesAreNotDeletedAndReturnToUncategorized':
     '"{0}" 스택을 해제합니다. 이미지는 삭제되지 않고 미분류로 돌아갑니다.',
@@ -510,6 +536,8 @@ export const KO = {
   'ui.noFavoritedImages': '즐겨찾기한 이미지가 없습니다.',
   'ui.noImagesGeneratedYetQueueAboveAndPressTheGenerateButtonOnTheLeft':
     '아직 생성된 이미지가 없습니다. 위에서 예약(+)하고 좌측 생성 버튼을 누르세요.',
+  'ui.noImagesYetGenerateFromThePromptTab':
+    '아직 생성된 이미지가 없습니다. 위에서 예약(+)하고 프롬프트 탭의 생성 버튼을 누르세요.',
   'ui.generating': '생성 중…',
   'ui.loading': '불러오는 중…',
   'ui.manageCasts.5271e10': '출연 관리',
@@ -602,6 +630,8 @@ export const KO = {
   'ui.openOrDragAnImageHere': '이미지를 열거나 드래그하세요',
   'ui.youCanAlsoRightClickAHistoryImageToSendItHere':
     '히스토리 이미지를 우클릭해 바로 보낼 수도 있어요',
+  'ui.openAnImageHere': '눌러서 이미지를 여세요',
+  'ui.longPressAHistoryImageToSendItHere': '히스토리 이미지를 길게 눌러 바로 보낼 수도 있어요',
   'ui.processing': '처리 중…',
   'ui.dropHereToReplaceThisImage': '여기 놓으면 이 이미지로 교체합니다',
   'ui.openANewImageInDirectorTools': '디렉터 툴로 새 이미지 열기',
@@ -689,10 +719,11 @@ export const KO = {
   'ui.directorOpenEditor': '편집기 열기',
   'ui.directorAnalyze': '분석하기',
   'ui.directorSelectTool': '툴을 골라 주세요 (더블클릭하면 바로 실행)',
+  'ui.directorSelectToolTouch': '툴을 골라 주세요 (두 번 누르면 바로 실행)',
   'ui.directorOpenImageFirst': '먼저 이미지를 열어 주세요',
   'ui.directorResultSavedToHistoryOnly': '처리 중 이미지가 바뀌어 결과는 히스토리에만 저장했습니다',
   'ui.directorInstantRun': '디렉터 툴 즉시 실행',
-  'ui.directorInstantRunHint': '툴을 한 번 클릭하면 바로 실행 (끄면 고른 뒤 버튼으로 실행)',
+  'ui.directorInstantRunHint': '툴을 한 번 누르면 바로 실행 (끄면 고른 뒤 버튼으로 실행)',
   'ui.back': '뒤로',
   'ui.forward': '앞으로',
   'ui.reload': '새로고침',
@@ -712,6 +743,8 @@ export const KO = {
   'ui.inpaintFitToView': '화면 맞춤',
   'ui.inpaintMoveView': '화면 이동',
   'ui.inpaintNavigationHint': '휠: 확대·축소 · 스페이스 + 드래그 / 마우스 가운데 버튼: 화면 이동',
+  'ui.inpaintNavigationHintTouch':
+    '두 손가락 핀치 / 돋보기 버튼: 확대·축소 · 두 손가락 끌기 / 화면 이동: 화면 이동',
   'ui.inpaintBrushSize': '브러시 지름',
   'ui.reset': '초기화',
   'ui.saved': '저장 완료',
@@ -901,6 +934,10 @@ export const KO = {
   'ui.downloadFailedValue': '다운로드 실패 {0}',
   'ui.automaticInstallFailedOpeningTheReleasePageValue':
     '자동 설치 실패 — 릴리즈 페이지를 엽니다 ({0})',
+  'ui.updateNetworkDisconnectedTryAgain':
+    '네트워크 연결이 끊겨 업데이트를 받지 못했습니다. 다시 시도해 주세요.',
+  'ui.updateInstallFailedDownloadFromTheReleasePageValue':
+    '자동 설치 실패 — 릴리즈 페이지에서 직접 받아 설치해 주세요 ({0})',
   'ui.exportData': '데이터 내보내기',
   'ui.importDataNais3Nais2Backup': '데이터 가져오기 (NAIS3 / NAIS2 백업)',
   'ui.nais3BackupRestoredValueItems': 'NAIS3 백업 복원 완료 ({0}개 항목)',
@@ -983,6 +1020,15 @@ export const KO = {
   'ui.onboardingImportDone': '데이터를 불러왔습니다.',
   'ui.onboardingImportOptional':
     '처음 사용한다면 건너뛰면 됩니다. 설정 → 저장에서 언제든 불러올 수 있습니다.',
+  'ui.onboardingNotificationsTitle': '알림',
+  'ui.onboardingNotificationsBody':
+    '다른 앱을 쓰거나 화면을 꺼도 NAIS3는 계속 생성합니다. 알림으로 진행 상황을 보여 주고 큐가 끝나면 알려 줍니다.',
+  'ui.onboardingNotificationsAllow': '알림 허용',
+  'ui.onboardingNotificationsOn': '알림이 켜졌습니다.',
+  'ui.onboardingNotificationsBlocked':
+    'NAIS3 알림이 꺼져 있습니다. Android 설정에서 켠 뒤 이 화면으로 돌아오세요.',
+  'ui.onboardingNotificationsOptional':
+    '알림이 없어도 생성은 계속됩니다. 설정 → 생성에서 언제든 바꿀 수 있습니다.',
   'ui.onboardingTipsTitle': '알아두면 좋은 것',
   'ui.onboardingTipCommentTitle': '프롬프트 주석',
   'ui.onboardingTipComment': '#로 시작하는 줄은 통째로 주석이라 전송되지 않습니다.',
@@ -994,7 +1040,10 @@ export const KO = {
   'ui.onboardingTipTabsTitle': '상단 탭',
   'ui.onboardingTipTabs':
     '씬·디렉터·라이브러리·웹으로 이동합니다. 안 쓰는 탭은 설정 → 모양 → 표시할 탭에서 숨길 수 있습니다.',
+  'ui.onboardingTipTabsAndroid':
+    '씬·디렉터·라이브러리로 이동합니다. 안 쓰는 탭은 설정 → 모양 → 표시할 탭에서 숨길 수 있습니다.',
   'ui.onboardingTipGenerate': '{0} 키로 바로 생성할 수 있습니다.',
+  'ui.onboardingTipLongPress': '이미지를 길게 누르면 보내기·복사·삭제 메뉴가 열립니다.',
   'ui.onboardingAppearanceTitle': '모양 선택',
   'ui.onboardingPromptTitle': '프롬프트 입력 방식',
   'ui.onboardingPromptSingle': '한 칸',
@@ -1026,7 +1075,46 @@ export const KO = {
   'ui.searchDragSortDisabled': '필터 중에는 끌어서 정렬할 수 없음',
   'ui.searchSyntaxHint':
     '-단어로 빼기, "따옴표"로 구절, artist: char: seed: model: kind: 로 항목 지정',
-  'ui.shortcutAlreadyInUse': '이미 "{0}"에 지정된 단축키입니다'
+  'ui.workspacePanes': '작업 화면',
+  'ui.shortcutAlreadyInUse': '이미 "{0}"에 지정된 단축키입니다',
+  'ui.danbooruSection': '단부루',
+  'ui.danbooruAccount': '단부루 계정',
+  'ui.danbooruAccountHint':
+    '프롬프트의 태그 위에 마우스를 올리면 단부루 위키 요약을 보여 줍니다. 단부루의 봇 차단을 피하려면 숫자 사용자 ID와 API 키가 필요하며, 키는 OS 키체인으로 암호화해 저장합니다.',
+  'ui.danbooruApiKeyLink': 'API 키 발급 (Settings > Advanced > API keys)',
+  'ui.danbooruApiKeyScopeHint':
+    '권한을 지정한다면 users:profile, tags:index, tag_aliases:index가 필요합니다',
+  'ui.danbooruUserIdInput': '사용자 ID',
+  'ui.danbooruUserIdInputHint':
+    '프로필 주소 /users/숫자의 숫자입니다. 단부루는 요청마다 이 ID를 요구합니다',
+  'ui.danbooruApiKey': 'API 키',
+  'ui.danbooruConnect': '연결',
+  'ui.danbooruDisconnect': '연결 해제',
+  'ui.danbooruUserId': '사용자 #{0}',
+  'ui.danbooruConnectErrorUnauthorized':
+    'API 키가 이 계정의 것이 아니거나, 키에 users:profile 권한이 없습니다',
+  'ui.danbooruConnectErrorUserNotFound': '단부루에 이 사용자 ID가 없습니다',
+  'ui.danbooruWikiTooltip': '태그 위키 툴팁',
+  'ui.danbooruWikiTooltipHint': '단부루 요청은 1초에 하나로 제한합니다',
+  'ui.danbooruWikiLanguage': '번역 언어',
+  'ui.danbooruWikiLanguageHint':
+    '위키 요약을 비공식 Google 번역으로 옮길 언어입니다. 앱 언어가 영어면 원문을 그대로 보여 줍니다',
+  'ui.danbooruWikiLanguageApp': '앱 언어 따르기',
+  'ui.danbooruWikiLanguageOff': '번역하지 않음 (원문)',
+  'ui.danbooruWikiLoading': '위키를 불러오는 중…',
+  'ui.danbooruWikiEmpty': '위키 문서가 없습니다',
+  'ui.danbooruWikiAliasedFrom': '{0}의 별칭 대상',
+  'ui.danbooruWikiShowOriginal': '원문 보기',
+  'ui.danbooruWikiRefresh': '다시 불러오기',
+  'ui.danbooruWikiOpen': '단부루에서 열기',
+  'ui.danbooruWikiTranslateFailed': '번역하지 못해 원문을 표시합니다',
+  'ui.danbooruWikiErrorNoAccount': '설정 > 단부루에서 계정을 연결하세요',
+  'ui.danbooruWikiErrorUnauthorized': '단부루 계정 인증에 실패했습니다. API 키와 권한을 확인하세요',
+  'ui.danbooruWikiErrorChallenge':
+    '단부루 봇 차단(Cloudflare)에 걸렸습니다. 잠시 후 다시 시도하세요',
+  'ui.danbooruWikiErrorRateLimited': '요청이 너무 많습니다. 잠시 후 다시 시도하세요',
+  'ui.danbooruWikiErrorNetwork': '단부루에 연결하지 못했습니다',
+  'ui.danbooruWikiErrorHttp': '단부루 오류 (HTTP {0})'
 } as const
 
 export type MessageId = keyof typeof KO

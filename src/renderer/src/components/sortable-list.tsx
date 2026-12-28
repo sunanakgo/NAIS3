@@ -1,11 +1,4 @@
-import {
-  closestCenter,
-  DndContext,
-  PointerSensor,
-  useSensor,
-  useSensors,
-  type DragEndEvent
-} from '@dnd-kit/core'
+import { closestCenter, DndContext, type DragEndEvent } from '@dnd-kit/core'
 import { restrictToParentElement, restrictToVerticalAxis } from '@dnd-kit/modifiers'
 import {
   arrayMove,
@@ -14,6 +7,7 @@ import {
   verticalListSortingStrategy
 } from '@dnd-kit/sortable'
 import { useRef, type CSSProperties } from 'react'
+import { DRAGGABLE_TOUCH, useDragSensors } from '../lib/drag-sensors'
 import { cn } from '../lib/utils'
 
 /** 드롭다운 목록용 세로 드래그 정렬 컨테이너 — onReorder에 새 id 순서 전달 */
@@ -26,7 +20,8 @@ export function SortableList<Id extends number | string>({
   onReorder: (ids: Id[]) => void
   children: React.ReactNode
 }): React.JSX.Element {
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }))
+  // 휴대폰에선 행을 잠깐 누르고 있다가 끈다: 그냥 쓸면 목록이 스크롤된다
+  const sensors = useDragSensors(4)
   const onDragEnd = (e: DragEndEvent): void => {
     const { active, over } = e
     if (!over || active.id === over.id) return
@@ -80,7 +75,7 @@ export function SortableRow({
     <div
       ref={sortable.setNodeRef}
       style={style}
-      className={cn('flex touch-none items-center', className)}
+      className={cn('flex items-center', DRAGGABLE_TOUCH, className)}
       {...sortable.attributes}
       {...sortable.listeners}
       // capture 단계에서 좌표 기록 (dnd 리스너보다 먼저, 좌클릭만)

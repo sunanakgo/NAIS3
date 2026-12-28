@@ -5,6 +5,8 @@ node_modules
 dist
 out
 release
+# CI가 cap add android로 만드는 Gradle 프로젝트 (원본은 mobile/android)
+/android
 *.tsbuildinfo
 
 # 로그

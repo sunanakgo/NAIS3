@@ -18,21 +18,18 @@ import {
 import { HistoryPanel } from './components/history-panel'
 import { LoadingScreen } from './components/loading-screen'
 import { Toaster } from './components/toaster'
-import { PreviewPane } from './components/preview-pane'
-import { DirectorMode } from './components/director-mode'
+import { CenterView } from './components/center-view'
+import { CompactWorkspace } from './components/compact-workspace'
 import { InpaintHost } from './components/inpaint-host'
-import { LibraryMode } from './components/library-mode'
 import { ArtistTagsDialog } from './components/artist-tags-dialog'
 import { MetadataDialog } from './components/metadata-dialog'
 import { SidePageHost } from './components/side-page-host'
 import { PromptPanel } from './components/prompt-panel'
 import { RecoveryNotice } from './components/recovery-notice'
-import { SceneMode } from './components/scene-mode'
 import { Titlebar } from './components/titlebar'
 import { SettingsDialog } from './components/token-dialog'
 import { TextPromptHost } from './components/text-prompt-host'
 import { FragmentEditorDialog } from './components/fragment-editor-dialog'
-import { WebSearchMode } from './components/web-search-mode'
 import { TooltipProvider } from './components/ui/tooltip'
 import { useCharactersStore } from './stores/characters-store'
 import { useDirectorStore } from './stores/director-store'
@@ -53,8 +50,8 @@ import {
   RECEDE_SHIFT,
   RECEDE_STYLE
 } from './lib/page-turn'
+import { isAndroid, useCompactLayout } from './lib/platform'
 import { cn } from './lib/utils'
-import { useWebSearchKeepAlive } from './lib/websearch-keep-alive'
 import { SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, useLayoutStore } from './stores/layout-store'
 import { useThemeStore } from './stores/theme-store'
 
@@ -76,12 +73,8 @@ const loadOnboarding = (): Promise<ComponentType> =>
 export default function App(): React.JSX.Element {
   const settingsOpen = useLayoutStore((s) => s.settingsOpen)
   const setSettingsOpen = useLayoutStore((s) => s.setSettingsOpen)
-  const centerMode = useLayoutStore((s) => s.centerMode)
   const onboardingOpen = useLayoutStore((s) => s.onboardingOpen)
-  const webHidden = useLayoutStore((s) => s.hiddenPages.includes('websearch'))
-  // 숨긴 웹 탭은 <webview>를 내리므로, 어떤 경로로든 그 모드에 오면 빈 화면 대신 미리보기를 보여 준다
-  const webActive = centerMode === 'websearch' && !webHidden
-  const webMounted = useWebSearchKeepAlive(webActive)
+  const compact = useCompactLayout()
   const [ready, setReady] = useState(false)
   const [OnboardingView, setOnboardingView] = useState<ComponentType | null>(null)
 
@@ -148,7 +141,8 @@ export default function App(): React.JSX.Element {
   return (
     <MotionConfig reducedMotion="user">
       <TooltipProvider>
-        <div className="flex h-screen flex-col bg-paper">
+        {/* 안드로이드 앱은 상태 바·내비게이션 바 뒤까지 그린다 — 그 자리만큼 안쪽으로 */}
+        <div className={cn('flex h-screen flex-col bg-paper', isAndroid && 'safe-area')}>
           <Titlebar />
           {/* 새 설치 첫 실행 — 작업 영역 자리에 표시 (타이틀바의 창 컨트롤은 그대로).
               스플래시가 걷힐 때 마운트해야 첫 등장 애니메이션이 가려지지 않는다 */}
@@ -161,23 +155,21 @@ export default function App(): React.JSX.Element {
             transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
           >
             <SidePageHost>
-              <LeftPanel />
-              {/* 접히는 패널이 이 아래로 들어간다 — 바탕을 칠하고 위에 쌓아 패널을 가린다 */}
-              <main className="relative z-10 flex min-h-0 min-w-0 flex-1 bg-paper">
-                <CoverShadow side="left" />
-                <CoverShadow side="right" />
-                {centerMode === 'scene' ? (
-                  <SceneMode />
-                ) : centerMode === 'director' ? (
-                  <DirectorMode />
-                ) : centerMode === 'library' ? (
-                  <LibraryMode />
-                ) : webActive ? null : (
-                  <PreviewPane />
-                )}
-                {webMounted && <WebSearchSlot active={webActive} />}
-              </main>
-              <RightPanel />
+              {compact ? (
+                // 휴대폰 — 패널을 나란히 둘 폭이 없어 한 칸씩 아래 탭으로 오간다
+                <CompactWorkspace />
+              ) : (
+                <>
+                  <LeftPanel />
+                  {/* 접히는 패널이 이 아래로 들어간다 — 바탕을 칠하고 위에 쌓아 패널을 가린다 */}
+                  <main className="relative z-10 flex min-h-0 min-w-0 flex-1 bg-paper">
+                    <CoverShadow side="left" />
+                    <CoverShadow side="right" />
+                    <CenterView />
+                  </main>
+                  <RightPanel />
+                </>
+              )}
             </SidePageHost>
           </motion.div>
           <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
@@ -193,23 +185,6 @@ export default function App(): React.JSX.Element {
         </div>
       </TooltipProvider>
     </MotionConfig>
-  )
-}
-
-function WebSearchSlot({ active }: { active: boolean }): React.JSX.Element {
-  const resizing = useLayoutStore((s) => s.sidebarResizing)
-  return (
-    // 떠나 있는 동안은 display:none(Electron webview의 기본 [hidden] 스타일과 같음) —
-    // 게스트 프레임이 '안 보임'이 되어 그리기를 멈추고 백그라운드 타이머 제한을 받는다
-    <div
-      className={cn(
-        'absolute inset-0 flex',
-        !active && 'hidden',
-        resizing && 'pointer-events-none'
-      )}
-    >
-      <WebSearchMode active={active} />
-    </div>
   )
 }
 

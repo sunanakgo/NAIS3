@@ -24,12 +24,37 @@ const SETTING_KEYS = ['main_params', 'scene_casts', 'prompt_split_enabled', 'ui_
 
 type Workspace = Pick<BrowserState, (typeof WORKSPACE_KEYS)[number] | 'settings'>
 
-export function exportBrowserWorkspace(state: BrowserState): {
+export function exportBrowserWorkspace(
+  state: BrowserState,
+  options?: { excludeImages?: boolean }
+): {
   _app: 'NAIS3-web'
   version: 1
   workspace: Workspace
 } {
   const workspace = Object.fromEntries(WORKSPACE_KEYS.map((key) => [key, state[key]])) as Workspace
+  if (options?.excludeImages) {
+    // Android keeps generated and library images in device-local URIs that cannot port across
+    // devices or reinstalls; omit them and reset scene/stack covers so restored cards stay clean
+    workspace.images = []
+    workspace.libraryImages = []
+    workspace.scenes = state.scenes.map((scene) => {
+      const copy = {
+        ...scene,
+        thumbnail: '',
+        thumbnailPath: '',
+        imageCount: 0,
+        hasFavorite: false
+      }
+      delete copy.thumbUrl
+      return copy
+    })
+    workspace.libraryStacks = state.libraryStacks.map((stack) => ({
+      ...stack,
+      count: 0,
+      coverThumbnail: ''
+    }))
+  }
   workspace.settings = Object.fromEntries(
     SETTING_KEYS.filter((key) => typeof state.settings[key] === 'string').map((key) => [
       key,

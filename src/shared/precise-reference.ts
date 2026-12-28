@@ -162,3 +162,20 @@ export function directorReferenceBucket(width: number, height: number): Referenc
     unchanged: width === bucketWidth && height === bucketHeight
   }
 }
+
+/**
+ * V4.5 reference canvas: 1536×1024, 1024×1536 or 1472×1472 by aspect ratio (OpenAPI
+ * spec). The image is scaled to fit and padded with black.
+ */
+export function referenceCanvasSize(
+  width: number,
+  height: number
+): {
+  width: number
+  height: number
+} {
+  const ratio = width / height
+  if (ratio > 1.2) return { width: 1536, height: 1024 }
+  if (ratio < 1 / 1.2) return { width: 1024, height: 1536 }
+  return { width: 1472, height: 1472 }
+}

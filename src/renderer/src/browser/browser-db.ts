@@ -23,21 +23,36 @@ export interface BrowserAccount extends Omit<NaiAccountInfo, 'tier' | 'anlas' | 
 
 // Persisted records keep the base64 `thumbnail` / `coverThumbnail` fields so existing IndexedDB
 // state stays readable; responses map them to the URL fields of the shared types.
-export interface BrowserImage extends Omit<HistoryItem, 'thumbnailUrl'> {
+// The Android app keeps image bytes in files instead (android/storage.ts): its records leave
+// `thumbnail` and `base64` empty, and `filePath` / `thumbUrl` are URLs the app serves.
+export interface AndroidImageFile {
+  /** content:// (gallery) or file:// (app files) uri of the image */
+  uri?: string
+  /** file:// uri of the thumbnail in the app's files */
+  thumbUri?: string | null
+  /** Served URL of the thumbnail */
+  thumbUrl?: string
+}
+
+export interface BrowserImage extends Omit<HistoryItem, 'thumbnailUrl'>, AndroidImageFile {
   thumbnail: string
   base64: string
   payloadJson: string | null
   sceneId: number | null
   favorite: boolean
+  /** Generated while auto-save was off: kept in the app's files, newest few only */
+  ephemeral?: boolean
 }
 
-export interface BrowserLibraryImage extends Omit<LibraryImage, 'thumbnailUrl'> {
+export interface BrowserLibraryImage extends Omit<LibraryImage, 'thumbnailUrl'>, AndroidImageFile {
   thumbnail: string
   base64: string
 }
 
 export interface BrowserScene extends Omit<Scene, 'thumbnailUrl'> {
   thumbnail: string
+  /** Served URL of the cover image's thumbnail (Android) */
+  thumbUrl?: string
 }
 
 export interface BrowserLibraryStack extends Omit<LibraryStack, 'coverUrl'> {

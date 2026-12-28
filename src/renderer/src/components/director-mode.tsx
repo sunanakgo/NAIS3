@@ -31,6 +31,7 @@ import {
   type LocalEditKind
 } from '@shared/types'
 import { useT } from '../lib/i18n'
+import { isAndroid } from '../lib/platform'
 import { hasOpenModal } from '../lib/modal-guard'
 import { useArtistTagsStore } from '../stores/artist-tags-store'
 import { askConfirm } from '../stores/dialog-store'
@@ -379,11 +380,13 @@ export function DirectorMode(): React.JSX.Element {
   const shown = source ? `data:image/png;base64,${source}` : null
 
   return (
-    <div className="flex min-h-0 flex-1 gap-3">
+    // 좁은 화면(휴대폰 세로)에선 캔버스 아래에 툴 패널을 쌓는다. min-w-0이 없으면 툴 설명(한 줄로
+    // 말줄임)의 전체 길이가 최소 폭이 되어, 영어처럼 설명이 긴 언어에서 화면 오른쪽으로 삐져나간다
+    <div className="flex min-h-0 min-w-0 flex-1 gap-3 max-sm:flex-col max-sm:gap-2">
       {/* 캔버스 */}
       <div
         className={cn(
-          'relative flex min-w-0 flex-1 items-center justify-center overflow-hidden rounded-xl border bg-surface',
+          'relative flex min-w-0 flex-1 items-center justify-center overflow-hidden rounded-xl border bg-surface max-sm:min-h-0',
           dragOver && !inpaint ? 'border-accent' : 'border-line'
         )}
         onDragOver={(e) => {
@@ -453,15 +456,22 @@ export function DirectorMode(): React.JSX.Element {
             type="button"
             // 점선 박스를 실제 드롭 가능 영역(캔버스 전체)과 일치시킴 — 여백만큼 작아 보이던 문제 (B10)
             className={cn(
-              'absolute inset-2 flex cursor-pointer flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed p-8 text-faint outline-none transition-colors focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/40',
+              'absolute inset-2 flex cursor-pointer flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed p-8 text-center text-balance break-keep text-faint outline-none transition-colors focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/40',
               dragOver ? 'border-accent text-accent-ink' : 'border-line'
             )}
             onClick={() => fileRef.current?.click()}
           >
             <Upload size={44} strokeWidth={1.2} className="opacity-40" />
-            <p className="text-[14px] font-medium">{t('ui.openOrDragAnImageHere')}</p>
+            {/* 휴대폰엔 끌어다 놓기·우클릭이 없다 */}
+            <p className="text-[14px] font-medium">
+              {t(isAndroid ? 'ui.openAnImageHere' : 'ui.openOrDragAnImageHere')}
+            </p>
             <p className="text-[12px] opacity-60">
-              {t('ui.youCanAlsoRightClickAHistoryImageToSendItHere')}
+              {t(
+                isAndroid
+                  ? 'ui.longPressAHistoryImageToSendItHere'
+                  : 'ui.youCanAlsoRightClickAHistoryImageToSendItHere'
+              )}
             </p>
           </button>
         )}
@@ -500,7 +510,7 @@ export function DirectorMode(): React.JSX.Element {
       </div>
 
       {/* 툴 패널 — 위: 그룹별 툴 목록 / 아래: 고른 툴의 옵션과 실행 버튼 */}
-      <div className="flex w-[320px] shrink-0 flex-col overflow-hidden rounded-xl border border-line bg-surface">
+      <div className="flex w-[320px] shrink-0 flex-col overflow-hidden rounded-xl border border-line bg-surface max-sm:min-h-0 max-sm:w-full max-sm:flex-1 max-sm:shrink">
         {/* 헤더 — 히스토리 패널 헤더와 같은 높이·크기 */}
         <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
           <Wand2 size={14} className="text-muted" />
@@ -548,7 +558,13 @@ export function DirectorMode(): React.JSX.Element {
         <div className="border-t border-line p-3">
           {!source || !selectedTool ? (
             <p className="py-3 text-center text-[12px] text-muted">
-              {t(!source ? 'ui.directorOpenImageFirst' : 'ui.directorSelectTool')}
+              {t(
+                !source
+                  ? 'ui.directorOpenImageFirst'
+                  : isAndroid
+                    ? 'ui.directorSelectToolTouch'
+                    : 'ui.directorSelectTool'
+              )}
             </p>
           ) : (
             <div className="grid gap-2.5">

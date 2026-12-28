@@ -1,5 +1,7 @@
 import {
   ArrowLeft,
+  Bell,
+  ChevronDown,
   Download,
   FolderOpen,
   KeyRound,
@@ -27,6 +29,7 @@ import {
 } from 'react'
 import type { MessageId } from '@shared/i18n'
 import { useT } from '../../lib/i18n'
+import { isAndroid, useCompactLayout } from '../../lib/platform'
 import { cn } from '../../lib/utils'
 import { useLayoutStore } from '../../stores/layout-store'
 import { Button } from '../ui/button'
@@ -37,6 +40,7 @@ import { ImportStep } from './import-step'
 import { IntroContext } from './intro-context'
 import { IntroLogo } from './intro-logo'
 import { LanguageStep } from './language-step'
+import { NotificationsStep } from './notifications-step'
 import { StepHeading, type StepProps } from './parts'
 import { PromptStep } from './prompt-step'
 import { StorageStep } from './storage-step'
@@ -48,6 +52,7 @@ const STEPS = [
   'appearance',
   'prompt',
   'storage',
+  'notifications',
   'account',
   'import',
   'tips'
@@ -75,19 +80,31 @@ const STEP_VIEWS: Record<
   appearance: { icon: Palette, title: 'ui.onboardingAppearanceTitle', View: AppearanceStep },
   prompt: { icon: TextCursorInput, title: 'ui.onboardingPromptTitle', View: PromptStep },
   storage: { icon: FolderOpen, title: 'ui.onboardingStorageTitle', View: StorageStep },
+  notifications: {
+    icon: Bell,
+    title: 'ui.onboardingNotificationsTitle',
+    View: NotificationsStep,
+    gated: true
+  },
   account: { icon: KeyRound, title: 'ui.onboardingAccountTitle', View: AccountStep, gated: true },
   import: { icon: Download, title: 'ui.onboardingImportTitle', View: ImportStep, gated: true },
   tips: { icon: Sparkles, title: 'ui.onboardingTipsTitle', View: TipsStep }
 }
 
-/** 브라우저판은 저장 위치가 다운로드 폴더로 정해져 있어 저장 단계를 뺀다 */
+/**
+ * 브라우저판은 저장 위치가 다운로드 폴더로 정해져 있어 저장 단계를 뺀다. The Android app keeps the
+ * step: it saves to the gallery and has the same save options. Only the Android app asks for the
+ * notification permission (it generates in the background and reports in notifications)
+ */
 function stepsForRuntime(): readonly Step[] {
-  return window.nais.runtime === 'browser' ? STEPS.filter((s) => s !== 'storage') : STEPS
+  if (isAndroid) return STEPS
+  const steps = STEPS.filter((s) => s !== 'notifications')
+  return window.nais.runtime === 'browser' ? steps.filter((s) => s !== 'storage') : steps
 }
 
 /**
- * 새 설치 첫 실행 온보딩. 소개 → 언어 → 모양(모드·팔레트) → 프롬프트 칸 → 저장 → NAI 토큰 → 기존 데이터
- * → 기본 사용법 순서.
+ * 새 설치 첫 실행 온보딩. 소개 → 언어 → 모양(모드·팔레트) → 프롬프트 칸 → 저장 → (Android: 알림 권한)
+ * → NAI 토큰 → 기존 데이터 → 기본 사용법 순서.
  * macOS 설정 지원처럼 넓은 창 + 가운데 큰 아이콘·제목, 이동 버튼은 아래 양 끝.
  * 처음 뜰 때는 로고 두 조각이 카드 한가운데서 맞물려 조립되고, 로고가 제자리로 옮겨 앉은 뒤에 카드
  * 바탕·제목·버튼·배경이 차례로 나타난다.
@@ -117,13 +134,16 @@ export function Onboarding(): React.JSX.Element {
   // 위아래 테두리(머리·발) 높이 차 — 소개 화면을 카드 정중앙에 두는 데 쓴다
   const headerRef = useRef<HTMLElement>(null)
   const footerRef = useRef<HTMLElement>(null)
-  const scrollRef = useRef<HTMLDivElement>(null)
   const chromeOffset = useHeightGap(headerRef, footerRef)
+  const scrollerRef = useRef<HTMLDivElement>(null)
+  const moreBelow = useMoreBelow(scrollerRef)
 
   useEffect(() => {
-    if (scrollRef.current) scrollRef.current.scrollTop = 0
+    if (scrollerRef.current) scrollerRef.current.scrollTop = 0
   }, [index])
   const zoom = useLargeScreenZoom()
+  // 휴대폰 — 카드 없이 화면 전체를 쓰고, 큰 '다음' 버튼을 엄지 자리(맨 아래)에 둔다
+  const compact = useCompactLayout()
   const step = steps[index]
   const { icon, title, View, gated } = STEP_VIEWS[step]
   const blocked = gated && !done[step]
@@ -136,18 +156,80 @@ export function Onboarding(): React.JSX.Element {
     setIndex((i) => Math.min(steps.length - 1, Math.max(0, i + delta)))
   }
 
+  // 발(footer)의 조각들 — 넓은 화면은 한 줄, 휴대폰은 세로로 쌓는다
+  const backOrHint =
+    index > 0 ? (
+      <Button
+        variant="ghost"
+        size="lg"
+        className={cn(FOOTER_BUTTON, 'gap-2', compact && 'px-3')}
+        disabled={busy}
+        onClick={() => go(-1)}
+      >
+        <ArrowLeft size={17} /> {t('ui.back')}
+      </Button>
+    ) : (
+      <span className="text-[15px] text-muted">{t('ui.onboardingSettingsLater')}</span>
+    )
+  const dots = (
+    <ol
+      className={cn(
+        'flex items-center justify-center gap-2',
+        !compact && 'order-first w-full sm:order-none sm:w-auto'
+      )}
+      aria-label={t('ui.onboardingStepOf', index + 1, steps.length)}
+    >
+      {steps.map((s, i) => (
+        <li
+          key={s}
+          aria-current={i === index ? 'step' : undefined}
+          className={cn(
+            'size-2 rounded-full transition-colors duration-300',
+            i === index ? 'bg-ink' : 'bg-faint/50'
+          )}
+        />
+      ))}
+    </ol>
+  )
+  const skipButton = blocked && (
+    <Button
+      variant="ghost"
+      size="lg"
+      className={cn(FOOTER_BUTTON, compact && 'px-3')}
+      disabled={busy}
+      onClick={() => go(1)}
+    >
+      {t('ui.onboardingSkip')}
+    </Button>
+  )
+  const nextButton = (
+    <Button
+      variant="accent"
+      size="lg"
+      className={cn(FOOTER_BUTTON, compact ? 'w-full' : 'min-w-[160px]')}
+      disabled={busy || blocked}
+      onClick={last ? leave : () => go(1)}
+    >
+      {index === 0
+        ? t('ui.onboardingStart')
+        : last
+          ? t('ui.onboardingFinish')
+          : t('ui.onboardingNext')}
+    </Button>
+  )
+
   return (
     <MotionConfig reducedMotion="user">
       <IntroContext.Provider value={{ revealed, reveal }}>
         <div className="relative flex min-h-0 flex-1">
           {/* 무늬 수십 개가 끝없이 움직이므로 로고가 앉은 뒤에 붙인다 — 조립 중엔 메인 스레드를 비워 둔다 */}
-          {revealed && (
+          {revealed && !compact && (
             <OnboardingBackdrop progress={index / (steps.length - 1)} leaving={leaving} />
           )}
           <motion.div
             className={cn(
               'relative flex min-h-0 flex-1 items-center justify-center',
-              'px-3 pb-6 pt-2 sm:px-8 sm:pb-12 sm:pt-6 short:pb-4 short:pt-1',
+              !compact && 'px-3 pb-6 pt-2 sm:px-8 sm:pb-12 sm:pt-6 short:pb-4 short:pt-1',
               leaving && 'pointer-events-none'
             )}
             // 첫 등장은 안쪽 요소들이 각자 맡는다 — 여기서 투명도를 건드리면 로고까지 같이 가려진다
@@ -157,18 +239,24 @@ export function Onboarding(): React.JSX.Element {
           >
             <section
               aria-label={t('ui.onboardingWelcomeTitle')}
-              className="relative isolate flex h-full max-h-[720px] w-full max-w-[880px] flex-col rounded-2xl"
-              style={{ zoom }}
+              className={cn(
+                // 좁은 휴대폰 폭에서도 한국어 낱말이 중간에 끊기지 않게, 모든 단계가 물려받는다
+                'relative isolate flex h-full w-full flex-col break-keep wrap-break-word',
+                !compact && 'max-h-[720px] max-w-[880px] rounded-2xl'
+              )}
+              style={compact ? undefined : { zoom }}
             >
               {/* 카드 바탕 — 로고가 앉은 뒤에 드러난다. 내용 뒤에 깔리도록 맨 아래 층.
                   section에 overflow-hidden을 두면 이 층의 shadow가 잘리므로 두지 않는다 */}
-              <motion.div
-                aria-hidden
-                className="absolute inset-0 -z-10 rounded-2xl border border-line bg-surface shadow-xl"
-                initial={{ opacity: 0, scale: 0.97 }}
-                animate={revealed ? { opacity: 1, scale: 1 } : undefined}
-                transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-              />
+              {!compact && (
+                <motion.div
+                  aria-hidden
+                  className="absolute inset-0 -z-10 rounded-2xl border border-line bg-surface shadow-xl"
+                  initial={{ opacity: 0, scale: 0.97 }}
+                  animate={revealed ? { opacity: 1, scale: 1 } : undefined}
+                  transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+                />
+              )}
               <motion.header
                 ref={headerRef}
                 className="flex h-12 shrink-0 items-center justify-end px-3 pt-2 sm:px-5"
@@ -188,113 +276,92 @@ export function Onboarding(): React.JSX.Element {
                   </Button>
                 )}
               </motion.header>
-              <div
-                ref={scrollRef}
-                className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden"
-              >
-                <AnimatePresence mode="wait" initial={false} custom={direction}>
-                  <motion.div
-                    key={step}
-                    custom={direction}
-                    variants={SLIDE}
-                    initial="enter"
-                    animate="center"
-                    exit="exit"
-                    className={cn(
-                      'm-auto flex w-full max-w-[720px] flex-col items-center px-5 pb-6 pt-2 sm:px-10 sm:pt-4 short:pb-4 short:pt-0',
-                      // 팁은 두 단 글이 길어 다른 단계보다 넓게
-                      step === 'tips' && 'max-w-[800px]'
-                    )}
-                    // 소개 화면은 내용이 적어 치우침이 눈에 띈다 — 머리·발 높이 차만큼 반대쪽에 여백을
-                    // 두어 스크롤 영역이 아니라 카드 기준으로 가운데 오게
-                    style={
-                      step === 'welcome'
-                        ? {
-                            paddingTop: Math.max(0, chromeOffset),
-                            paddingBottom: Math.max(0, -chromeOffset)
-                          }
-                        : undefined
-                    }
-                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                  >
-                    <StepHeading icon={icon} title={t(title)} focusOnMount={navigated} />
-                    {View && (
-                      <View
-                        done={!!done[step]}
-                        onDone={markDone}
-                        busy={busy}
-                        onBusyChange={setBusy}
-                      />
-                    )}
-                  </motion.div>
-                </AnimatePresence>
+              <div className="relative flex min-h-0 flex-1 flex-col">
+                <div
+                  ref={scrollerRef}
+                  className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden"
+                >
+                  <AnimatePresence mode="wait" initial={false} custom={direction}>
+                    <motion.div
+                      key={step}
+                      custom={direction}
+                      variants={SLIDE}
+                      initial="enter"
+                      animate="center"
+                      exit="exit"
+                      className={cn(
+                        'm-auto flex w-full max-w-[720px] flex-col items-center px-5 pb-6 pt-2 sm:px-10 sm:pt-4 short:pb-4 short:pt-0',
+                        // 팁은 두 단 글이 길어 다른 단계보다 넓게
+                        step === 'tips' && 'max-w-[800px]'
+                      )}
+                      // 소개 화면은 내용이 적어 치우침이 눈에 띈다 — 머리·발 높이 차만큼 반대쪽에 여백을
+                      // 두어 스크롤 영역이 아니라 카드 기준으로 가운데 오게
+                      style={
+                        step === 'welcome'
+                          ? {
+                              paddingTop: Math.max(0, chromeOffset),
+                              paddingBottom: Math.max(0, -chromeOffset)
+                            }
+                          : undefined
+                      }
+                      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                    >
+                      <StepHeading icon={icon} title={t(title)} focusOnMount={navigated} />
+                      {View && (
+                        <View
+                          done={!!done[step]}
+                          onDone={markDone}
+                          busy={busy}
+                          onBusyChange={setBusy}
+                        />
+                      )}
+                    </motion.div>
+                  </AnimatePresence>
+                </div>
+                {/* 아래에 가려진 내용이 남았으면 바탕색으로 흐려지는 띠와 화살표로 알린다 (휴대폰의 긴
+                    팁 단계 등). 손가락이나 휠은 그대로 아래 내용에 닿는다. 단계가 바뀌면 새 단계와 같은
+                    시간·곡선(SLIDE)으로 떠야 내용보다 늦게 나타나 보이지 않는다 */}
+                <div
+                  aria-hidden
+                  className={cn(
+                    'pointer-events-none absolute inset-x-0 bottom-0 flex h-20 items-end justify-center bg-gradient-to-t to-transparent pb-1 transition-opacity duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
+                    compact ? 'from-paper via-paper/80' : 'from-surface via-surface/80',
+                    moreBelow && revealed ? 'opacity-100' : 'opacity-0'
+                  )}
+                >
+                  <ChevronDown size={22} className="text-muted" />
+                </div>
               </div>
 
-              <motion.footer
-                ref={footerRef}
-                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-5 pb-5 pt-3 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:px-10 sm:pb-7"
-                inert={!revealed}
-                {...chromeIn(revealed)}
-              >
-                <div className="flex justify-start">
-                  {index > 0 ? (
-                    <Button
-                      variant="ghost"
-                      size="lg"
-                      className={cn(FOOTER_BUTTON, 'gap-2')}
-                      disabled={busy}
-                      onClick={() => go(-1)}
-                    >
-                      <ArrowLeft size={17} /> {t('ui.back')}
-                    </Button>
-                  ) : (
-                    <span className="text-[15px] text-muted">
-                      {t('ui.onboardingSettingsLater')}
-                    </span>
-                  )}
-                </div>
-                <ol
-                  className="order-first flex w-full items-center justify-center gap-2 sm:order-none sm:w-auto"
-                  aria-label={t('ui.onboardingStepOf', index + 1, steps.length)}
+              {compact ? (
+                <motion.footer
+                  ref={footerRef}
+                  className="flex flex-col gap-3 px-4 pb-4 pt-2"
+                  inert={!revealed}
+                  {...chromeIn(revealed)}
                 >
-                  {steps.map((s, i) => (
-                    <li
-                      key={s}
-                      aria-current={i === index ? 'step' : undefined}
-                      className={cn(
-                        'size-2 rounded-full transition-colors duration-300',
-                        i === index ? 'bg-ink' : 'bg-faint/50'
-                      )}
-                    />
-                  ))}
-                </ol>
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                  {blocked && (
-                    <Button
-                      variant="ghost"
-                      size="lg"
-                      className={FOOTER_BUTTON}
-                      disabled={busy}
-                      onClick={() => go(1)}
-                    >
-                      {t('ui.onboardingSkip')}
-                    </Button>
-                  )}
-                  <Button
-                    variant="accent"
-                    size="lg"
-                    className={cn(FOOTER_BUTTON, 'min-w-[160px]')}
-                    disabled={busy || blocked}
-                    onClick={last ? leave : () => go(1)}
-                  >
-                    {index === 0
-                      ? t('ui.onboardingStart')
-                      : last
-                        ? t('ui.onboardingFinish')
-                        : t('ui.onboardingNext')}
-                  </Button>
-                </div>
-              </motion.footer>
+                  {dots}
+                  <div className="flex min-h-12 items-center justify-between gap-2">
+                    {backOrHint}
+                    {skipButton}
+                  </div>
+                  {nextButton}
+                </motion.footer>
+              ) : (
+                <motion.footer
+                  ref={footerRef}
+                  className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-5 pb-5 pt-3 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:px-10 sm:pb-7"
+                  inert={!revealed}
+                  {...chromeIn(revealed)}
+                >
+                  <div className="flex justify-start">{backOrHint}</div>
+                  {dots}
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    {skipButton}
+                    {nextButton}
+                  </div>
+                </motion.footer>
+              )}
             </section>
           </motion.div>
         </div>
@@ -326,6 +393,42 @@ const ZOOM_MAX = 1.25
 function zoomFor(): number {
   const fit = Math.min(window.innerWidth / ZOOM_BASE.width, window.innerHeight / ZOOM_BASE.height)
   return Math.min(ZOOM_MAX, Math.max(1, fit))
+}
+
+/**
+ * 스크롤 영역 아래에 가려진 내용이 남았는지. 단계를 옮기면 안쪽 내용이 통째로 바뀌므로 새로 들어온
+ * 내용의 크기도 지켜본다 (계정 연결 결과처럼 단계 안에서 늘어나는 것도)
+ */
+function useMoreBelow(scroller: RefObject<HTMLElement | null>): boolean {
+  const [more, setMore] = useState(false)
+  useLayoutEffect(() => {
+    const el = scroller.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const measure = (): void => setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 4)
+    const resize = new ResizeObserver(measure)
+    resize.observe(el)
+    for (const child of Array.from(el.children)) resize.observe(child)
+    const swap = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of Array.from(record.removedNodes)) {
+          if (node instanceof Element) resize.unobserve(node)
+        }
+        for (const node of Array.from(record.addedNodes)) {
+          if (node instanceof Element) resize.observe(node)
+        }
+      }
+      measure()
+    })
+    swap.observe(el, { childList: true })
+    el.addEventListener('scroll', measure, { passive: true })
+    measure()
+    return () => {
+      resize.disconnect()
+      swap.disconnect()
+      el.removeEventListener('scroll', measure)
+    }
+  }, [scroller])
+  return more
 }
 
 /** 아래 요소 높이 − 위 요소 높이. 창 크기에 따라 발이 두 줄로 접히기도 해서 계속 잰다 */

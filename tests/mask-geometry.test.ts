@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { rasterizeBrushOutline, zoomAroundPoint } from '../src/renderer/src/lib/mask-geometry'
+import {
+  createBrushOutlineStamp,
+  rasterizeBrushOutline,
+  zoomAroundPoint
+} from '../src/renderer/src/lib/mask-geometry'
 
 describe('인페인트 브러시 윤곽', () => {
   it('원형 윤곽을 원본 이미지 픽셀에만 래스터화한다', () => {
@@ -27,6 +31,34 @@ describe('인페인트 브러시 윤곽', () => {
     expect(raster.top).toBe(0)
     expect(raster.left + raster.width).toBeLessThanOrEqual(32)
     expect(raster.top + raster.height).toBeLessThanOrEqual(32)
+  })
+
+  it('캐시된 스탬프를 정수 좌표에 배치하면 직접 래스터화와 픽셀 단위로 일치한다', () => {
+    for (const shape of ['round', 'square'] as const) {
+      for (const size of [2, 15, 28, 33]) {
+        const stamp = createBrushOutlineStamp(size, shape)
+        for (const center of [
+          { x: 40, y: 40 },
+          { x: 1, y: 2 },
+          { x: 78, y: 77 }
+        ]) {
+          const direct = rasterizeBrushOutline(80, 80, center, size, shape)!
+          const stampLeft = center.x - stamp.origin
+          const stampTop = center.y - stamp.origin
+          for (let y = 0; y < direct.height; y++) {
+            for (let x = 0; x < direct.width; x++) {
+              const sx = direct.left + x - stampLeft
+              const sy = direct.top + y - stampTop
+              const di = (y * direct.width + x) * 4
+              const si = (sy * stamp.raster.width + sx) * 4
+              expect(stamp.raster.data.subarray(si, si + 4)).toEqual(
+                direct.data.subarray(di, di + 4)
+              )
+            }
+          }
+        }
+      }
+    }
   })
 })
 

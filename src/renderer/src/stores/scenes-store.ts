@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { applySceneRequest } from '@shared/scene-request'
 import { toast } from './toast-store'
+import { t } from '../lib/i18n'
 import { recordNav } from '../lib/nav-history'
 import type { GenerationRequest, Scene, SceneCast, SceneImage, ScenePreset } from '@shared/types'
 import { enabledCharacters, useCharactersStore } from './characters-store'
@@ -385,6 +386,7 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
   },
   bulkClearFavorites: async () => {
     await window.nais.invoke('scenes:bulkClearFavorites', { ids: [...get().selection] })
+    await get().load()
   },
   bulkClearImages: async () => {
     await window.nais.invoke('scenes:bulkClearImages', { ids: [...get().selection] })
@@ -392,7 +394,20 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
     await get().load()
   },
   bulkExportZip: async () => {
-    await window.nais.invoke('scenes:bulkExportZip', { ids: [...get().selection] })
+    const ids = [...get().selection]
+    const totalImages = get()
+      .scenes.filter((s) => ids.includes(s.id))
+      .reduce((sum, s) => sum + s.imageCount, 0)
+    if (totalImages === 0) {
+      toast(t('ui.noImagesToExport'), 'info')
+      return
+    }
+    try {
+      const { count } = await window.nais.invoke('scenes:bulkExportZip', { ids })
+      if (count > 0) toast(t('ui.exportedValueImages', count), 'success')
+    } catch {
+      toast(t('ui.exportFailed'), 'error')
+    }
   },
 
   setSceneThumb: (sceneId, filePath) =>
@@ -413,30 +428,43 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
     const seq = ++imagesSeq
     set({ imagesLoading: true })
     const offset = reset ? 0 : get().images.length
-    const { items, total } = await window.nais.invoke('scenes:images', {
-      sceneId,
-      limit: PAGE,
-      offset,
-      favoritesOnly: get().favoritesOnly
-    })
-    if (seq !== imagesSeq || get().selectedId !== sceneId) return // 더 최신 로드가 있으면 폐기
-    set((s) => ({
-      images: reset ? items : [...s.images, ...items],
-      imagesTotal: total,
-      imagesLoading: false
-    }))
+    try {
+      const { items, total } = await window.nais.invoke('scenes:images', {
+        sceneId,
+        // 같은 씬을 다시 읽을 땐(생성 완료 등) 이미 펼친 만큼 유지 — 스크롤·라이트박스가 튀지 않게
+        limit: reset ? Math.max(PAGE, get().images.length) : PAGE,
+        offset,
+        favoritesOnly: get().favoritesOnly
+      })
+      if (seq !== imagesSeq || get().selectedId !== sceneId) return // 더 최신 로드가 있으면 폐기
+      set((s) => ({
+        images: reset ? items : [...s.images, ...items],
+        imagesTotal: total,
+        imagesLoading: false
+      }))
+    } catch {
+      if (seq === imagesSeq && get().selectedId === sceneId) set({ imagesLoading: false })
+    }
   },
   toggleFavorite: async (imageId) => {
     const img = get().images.find((i) => i.id === imageId)
     if (!img) return
     const favorite = !img.favorite
-    set({ images: get().images.map((i) => (i.id === imageId ? { ...i, favorite } : i)) })
+    if (get().favoritesOnly && !favorite) {
+      set({
+        images: get().images.filter((i) => i.id !== imageId),
+        imagesTotal: Math.max(0, get().imagesTotal - 1)
+      })
+    } else {
+      set({ images: get().images.map((i) => (i.id === imageId ? { ...i, favorite } : i)) })
+    }
     await window.nais.invoke('images:setFavorite', { id: imageId, favorite })
     // 카드 썸네일이 즐겨찾기 우선이라 목록도 갱신
     await get().load()
   },
   deleteImage: async (imageId) => {
-    const target = get().images.find((i) => i.id === imageId)
+    const index = get().images.findIndex((i) => i.id === imageId)
+    const target = index >= 0 ? get().images[index] : undefined
     set({
       images: get().images.filter((i) => i.id !== imageId),
       imagesTotal: Math.max(0, get().imagesTotal - 1)
@@ -444,8 +472,22 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
     // 메인 프리뷰가 이 파일을 보고 있으면 정리 — 삭제 후 깨진(NULL) 이미지 방지 (B8)
     const gen = useGenerationStore.getState()
     if (target && gen.viewingFilePath === target.filePath) gen.view(null)
-    // 씬 상세의 명시적 삭제 — 파일까지 삭제 (히스토리 삭제와 달리)
-    await window.nais.invoke('images:delete', { id: imageId, deleteFile: true })
+    try {
+      // 씬 상세의 명시적 삭제 — 파일까지 삭제 (히스토리 삭제와 달리)
+      await window.nais.invoke('images:delete', { id: imageId, deleteFile: true })
+    } catch (error) {
+      // The image stays: put it back where it was. A declined trash prompt (Android) needs no
+      // message, since the person chose it
+      if (target && !get().images.some((i) => i.id === imageId)) {
+        const images = [...get().images]
+        images.splice(Math.min(index, images.length), 0, target)
+        set({ images, imagesTotal: get().imagesTotal + 1 })
+      }
+      if (!(error instanceof Error && error.name === 'AbortError'))
+        toast(error instanceof Error ? error.message : String(error), 'error')
+      return
+    }
+    await get().load()
     void gen.refreshHistory()
   },
   setFavoritesOnly: (v) => {

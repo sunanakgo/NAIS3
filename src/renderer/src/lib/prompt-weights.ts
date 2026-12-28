@@ -15,7 +15,7 @@ export interface WeightSegment {
 }
 
 const STEP = 1.05
-const NUMERIC_OPEN = /^(-?\d+(?:\.\d+)?)::/
+const NUMERIC_OPEN = /(-?\d+(?:\.\d+)?)::/y
 
 export function parseWeights(text: string): WeightSegment[] {
   const segments: WeightSegment[] = []
@@ -57,19 +57,22 @@ export function parseWeights(text: string): WeightSegment[] {
       if (brackets > 0) brackets--
       boundary(i + 1)
       i++
-    } else if (text.startsWith('::', i) && numeric.length > 0) {
+    } else if (ch === ':' && numeric.length > 0 && text.startsWith('::', i)) {
       numeric.pop()
       boundary(i + 2)
       i += 2
     } else {
-      const m = NUMERIC_OPEN.exec(text.slice(i))
-      if (m) {
-        numeric.push(Number(m[1]))
-        boundary(i)
-        i += m[0].length
-      } else {
-        i++
+      if (ch === '-' || (ch >= '0' && ch <= '9')) {
+        NUMERIC_OPEN.lastIndex = i
+        const m = NUMERIC_OPEN.exec(text)
+        if (m) {
+          numeric.push(Number(m[1]))
+          boundary(i)
+          i += m[0].length
+          continue
+        }
       }
+      i++
     }
   }
   if (text.length > segStart)
@@ -136,10 +139,7 @@ export function highlightRanges(text: string): HighlightRange[] {
     start: m.index,
     end: m.index + m[0].length
   }))
-  const inFragment = (pos: number): boolean => fragments.some((f) => f.start <= pos && pos < f.end)
-
   const comments = commentSpans(text)
-  const inComment = (pos: number): boolean => comments.some((c) => c.start <= pos && pos < c.end)
 
   // 경계점: 가중치 세그먼트 + 조각 + 주석 경계
   const bounds = new Set<number>([0, text.length])
@@ -159,14 +159,19 @@ export function highlightRanges(text: string): HighlightRange[] {
   const sorted = [...bounds].sort((a, b) => a - b)
 
   const ranges: HighlightRange[] = []
+  let ci = 0
+  let fi = 0
+  let wi = 0
   for (let i = 0; i < sorted.length - 1; i++) {
     const start = sorted[i]
     const end = sorted[i + 1]
-    const bg = inComment(start)
-      ? COMMENT_BG
-      : inFragment(start)
-        ? FRAGMENT_BG
-        : weightBackground(weights.find((s) => s.start <= start && start < s.end)?.weight ?? 1)
+    while (ci < comments.length && comments[ci].end <= start) ci++
+    while (fi < fragments.length && fragments[fi].end <= start) fi++
+    while (wi < weights.length && weights[wi].end <= start) wi++
+    const inComment = ci < comments.length && comments[ci].start <= start
+    const inFragment = fi < fragments.length && fragments[fi].start <= start
+    const weight = wi < weights.length && weights[wi].start <= start ? weights[wi].weight : 1
+    const bg = inComment ? COMMENT_BG : inFragment ? FRAGMENT_BG : weightBackground(weight)
     // 같은 배경이면 직전 구간에 병합
     const prev = ranges[ranges.length - 1]
     if (prev && prev.bg === bg) prev.end = end

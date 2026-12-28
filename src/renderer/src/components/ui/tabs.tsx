@@ -12,7 +12,7 @@ export function TabsTrigger({ className, ...props }: ComponentProps<typeof TabsP
   return (
     <TabsPrimitive.Trigger
       className={cn(
-        'outline-none transition-colors data-[state=active]:bg-accent-soft data-[state=active]:font-medium data-[state=active]:text-ink',
+        'outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/40 data-[state=active]:bg-accent-soft data-[state=active]:font-medium data-[state=active]:text-ink',
         className
       )}
       {...props}

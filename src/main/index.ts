@@ -12,6 +12,7 @@ import { getSetting, markOnboardingPending } from './db/settings'
 import { preprocessRequest } from './fragments/request'
 import { effectiveSteps, inpaintingModelFor, modelCapabilities } from '../shared/nai-models'
 import { snapNaiResolution } from '../shared/nai-resolution'
+import { normalizeInpaintMask } from './images/inpaint-mask'
 import { fragmentSource } from './fragments/repo'
 import {
   getMemoryImage,
@@ -37,6 +38,7 @@ import {
 } from './nai/account-router'
 import { enforceGenerationGuard } from './nai/anlas-guard'
 import { localPromptMetadata } from './nai/payload'
+import { initSearchIndex, startSearchBackfill } from './search/indexer'
 import { prepareCharRefs, prepareVibes } from './refs/prepare'
 import { referencesSentFor } from '../shared/precise-reference'
 import { GenerationQueue } from './queue/generation-queue'
@@ -107,6 +109,14 @@ function createWindow(): void {
     webPreferences.contextIsolation = true
   })
   mainWindow.webContents.on('did-attach-webview', (_event, webContents) => {
+    // 페이지에 포커스가 있을 때의 Mod+L(주소창으로)은 게스트가 먹으므로 여기서 가로채 렌더러에 알린다
+    webContents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown' || input.isAutoRepeat || input.shift || input.alt) return
+      const mod = process.platform === 'darwin' ? input.meta : input.control
+      if (!mod || input.code !== 'KeyL') return
+      event.preventDefault()
+      broadcast('websearch:focusAddress', {})
+    })
     webContents.setWindowOpenHandler(({ url }) => {
       // 같은 뷰에서 열 수 있는 링크는 그대로, window.open류는 현재 뷰에서 로드
       if (url.startsWith('http')) void webContents.loadURL(url)
@@ -218,6 +228,7 @@ const startup = app.whenReady().then(async () => {
     })
     const initialized = initDb()
     dbVersion = initialized.version
+    initSearchIndex()
     // DB가 열린 직후 언어를 1회 확정·고정 (기존 설치는 한국어 유지)
     resolveInitialLanguage(initialized.isNewDatabase)
     // 새 설치만 첫 실행 온보딩 — 렌더러가 끝나면 0으로 바꾼다
@@ -310,7 +321,7 @@ const startup = app.whenReady().then(async () => {
       }
     }
     const normalizedMaskBase64 = source?.maskBase64
-      ? await normalizeInpaintMask(source.maskBase64, request.width, request.height)
+      ? await normalizeInpaintMask(sharp, source.maskBase64, request.width, request.height)
       : undefined
     if (source?.maskBase64 && !request.model.includes('inpainting')) {
       // TODO(fixture): 인페인트 실캡처로 모델 스위칭 여부 확정 필요 (웹 enum에 -inpainting 존재)
@@ -363,6 +374,10 @@ const startup = app.whenReady().then(async () => {
     const scene = rawRequest.sceneId ? getScene(rawRequest.sceneId) : null
     const sceneId = scene ? scene.id : undefined
     const localMetadata = localPromptMetadata(request)
+    // 켜진 캐릭터 카드 이름 — 검색용으로 기록(payload_json)에만 남긴다
+    const characterNames = request.characterPrompts.flatMap((c) =>
+      c.enabled && c.name?.trim() ? [c.name.trim()] : []
+    )
 
     // 자동저장 OFF: 메인 생성은 파일로 저장하지 않는다 — 원본은 메모리(최근 20장)에만,
     // 히스토리에는 썸네일 행으로 남는다 (NAIS2 방식). 씬 생성은 항상 씬 폴더에 저장.
@@ -375,7 +390,8 @@ const startup = app.whenReady().then(async () => {
           seed: request.seed,
           kind: source ? (source.maskBase64 ? 'inpaint' : 'i2i') : 't2i',
           format: imageFormat,
-          localMetadata
+          localMetadata,
+          characterNames
         })
       : // 씬 생성은 씬루트/<프리셋>/<씬 이름>/에 모아 저장 (NAIS2와 동일 계층)
         await saveGeneratedImage({
@@ -388,7 +404,8 @@ const startup = app.whenReady().then(async () => {
           format: imageFormat,
           sceneName: scene?.name,
           scenePresetName: scene ? (getPresetName(scene.presetId) ?? undefined) : undefined,
-          localMetadata
+          localMetadata,
+          characterNames
         })
 
     // 씬 생성이면 해당 씬 갱신 알림 (목록 썸네일/개수, 상세 이미지 갱신용)
@@ -417,6 +434,10 @@ const startup = app.whenReady().then(async () => {
   })
 
   registerIpcHandlers({ dbVersion, queue })
+  // 색인 없는 기록을 채운다 — 창이 뜨는 걸 막지 않게 조금씩 (진행은 search:indexProgress)
+  setTimeout(startSearchBackfill, 2000)
+  // 큐는 메모리에만 있다 — 종료하면 남은 예약이 사라지므로, DB가 닫히기 전에(quit) 씬 예약을 돌려준다
+  app.on('before-quit', () => queue.shutdown())
 
   app.on('browser-window-created', (_, window) => {
     // zoom: false(기본값)는 Cmd/Ctrl+'-'를 막는다. 확대·축소 단축키는 watchZoomShortcuts가 처리한다
@@ -428,7 +449,8 @@ const startup = app.whenReady().then(async () => {
   if (process.platform === 'darwin' && !app.isPackaged && app.dock) app.dock.setIcon(icon)
 
   createWindow()
-  setupUpdater() // GitHub release 자동 업데이트 확인 (패키징된 앱에서만 실제 동작)
+  // macOS 업데이터는 app.exit(0)으로 재시작해 before-quit를 건너뛰므로 직전에 큐를 정리한다
+  setupUpdater({ onBeforeExit: () => queue.shutdown() }) // GitHub release 자동 업데이트 확인 (패키징된 앱에서만 실제 동작)
 
   app.on('activate', function () {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -446,50 +468,3 @@ app.on('window-all-closed', () => {
 app.on('quit', () => {
   closeDb()
 })
-
-/**
- * NAI 인페인트 마스크 정규화 (NAIS2 검증):
- * 원본(소스 이미지) 해상도로 순수 이진화(흰=재생성). 서버가 이 마스크로 깨끗이 합성한다.
- * 클라이언트 합성/erode/blur 불필요 — 오히려 경계 심을 만든다.
- */
-async function normalizeInpaintMask(
-  maskBase64: string,
-  width: number,
-  height: number
-): Promise<string> {
-  // 마스크를 1/8로 축소 후 8배 확대(nearest) → 8×8 잠재 블록에 정렬.
-  // 1px 경계는 latent 다운스케일 시 애매한 픽셀을 만들어 seam/노이즈를 유발하므로 8px로 스냅한다.
-  const mw = Math.max(1, Math.round(width / 8))
-  const mh = Math.max(1, Math.round(height / 8))
-
-  // 원본 마스크를 이진화 → 1/8 축소 (블록에 흰색이 조금이라도 있으면 흰색으로: 평균 후 낮은 threshold)
-  const small = await sharp(Buffer.from(stripDataUrl(maskBase64), 'base64'))
-    .flatten({ background: '#000000' })
-    .greyscale()
-    .resize(mw, mh, { fit: 'fill' }) // 평균 다운스케일
-    .raw()
-    .toBuffer()
-
-  // 8배 확대 + RGB 흑백 (NAI는 RGB 마스크 기대). 블록 평균 > 25면 흰색
-  const rgb = Buffer.alloc(width * height * 3)
-  for (let y = 0; y < height; y++) {
-    const sy = Math.min(mh - 1, Math.floor(y / 8))
-    for (let x = 0; x < width; x++) {
-      const sx = Math.min(mw - 1, Math.floor(x / 8))
-      const v = small[sy * mw + sx] > 25 ? 255 : 0
-      const dst = (y * width + x) * 3
-      rgb[dst] = v
-      rgb[dst + 1] = v
-      rgb[dst + 2] = v
-    }
-  }
-
-  const png = await sharp(rgb, { raw: { width, height, channels: 3 } })
-    .png({ compressionLevel: 0 })
-    .toBuffer()
-  return png.toString('base64')
-}
-
-function stripDataUrl(base64: string): string {
-  return base64.replace(/^data:[^,]+,/, '')
-}

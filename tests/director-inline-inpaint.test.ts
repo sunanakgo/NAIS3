@@ -80,6 +80,10 @@ it('edits inline and only transfers the confirmed mask to Main', async () => {
   await click('Cancel mask')
   expect(useGenerationStore.getState().source).toBeNull()
   await click('Open editor')
+  // 편집 중 다른 이미지를 디렉터로 열어도(히스토리 → 디렉터 툴로 열기) 그리던 마스크를 버리지 않고,
+  // 확정하면 편집을 시작한 이미지로 보낸다
+  await act(async () => useDirectorStore.getState().setSource('OTHER'))
+  expect(div.querySelector('[data-testid="inline-mask"]')).not.toBeNull()
   await click('Confirm mask')
   expect(useLayoutStore.getState().centerMode).toBe('main')
   expect(useGenerationStore.getState().source).toEqual({

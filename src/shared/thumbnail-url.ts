@@ -3,6 +3,9 @@
  * through IPC as base64, so list responses stay small and Chromium decodes images lazily.
  */
 export const THUMBNAIL_SOURCES = ['image', 'library'] as const
+
+/** Stored thumbnails fit inside this many pixels on their longer edge. */
+export const STORED_THUMBNAIL_MAX_EDGE = 640
 export type ThumbnailSource = (typeof THUMBNAIL_SOURCES)[number]
 
 export function isThumbnailSource(value: string | null): value is ThumbnailSource {

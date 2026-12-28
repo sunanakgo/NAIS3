@@ -54,11 +54,22 @@ function makeRefsStore<T extends { id: number; folderId: number | null }>(ns: st
   // 화면 반영(set)은 즉시, 저장은 항목별로 마지막 값만 보낸다
   const pendingPatch = new Map<number, Record<string, unknown>>()
   const patchTimers = new Map<number, ReturnType<typeof setTimeout>>()
-  const flushPatch = (id: number): void => {
+  const flushPatch = (id: number): Promise<unknown> => {
+    clearTimeout(patchTimers.get(id))
     const patch = pendingPatch.get(id)
     pendingPatch.delete(id)
     patchTimers.delete(id)
-    if (patch) void window.nais.invoke(ch.update, { id, patch })
+    return patch ? window.nais.invoke(ch.update, { id, patch }) : Promise.resolve()
+  }
+  const flushAllPatches = async (): Promise<void> => {
+    const ids = [...pendingPatch.keys()]
+    if (ids.length === 0) return
+    await Promise.allSettled(ids.map((id) => flushPatch(id)))
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('beforeunload', () => {
+      for (const id of [...pendingPatch.keys()]) void flushPatch(id)
+    })
   }
 
   return create<RefsState<T>>((set, get) => ({
@@ -70,6 +81,7 @@ function makeRefsStore<T extends { id: number; folderId: number | null }>(ns: st
     setOverlayOpen: (overlayOpen) => set({ overlayOpen }),
 
     load: async () => {
+      await flushAllPatches()
       const { folders, items } = await window.nais.invoke(ch.list, undefined)
       set({ folders, items: canonicalize(folders, items as T[]), loaded: true })
     },
@@ -118,6 +130,8 @@ function makeRefsStore<T extends { id: number; folderId: number | null }>(ns: st
       )
     },
     duplicate: async (id) => {
+      // 저장 못 한 수정이 있어도 복제는 진행한다 (load도 같은 이유로 allSettled)
+      await flushPatch(id).catch(() => undefined)
       await window.nais.invoke(ch.duplicate, { id })
       await get().load()
     },

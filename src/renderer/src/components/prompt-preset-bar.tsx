@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { ChevronDown, Copy, Pencil, Plus, Trash2 } from 'lucide-react'
 import {
   normalizePresetParts,
@@ -45,7 +45,7 @@ async function syncActivePromptPreset(): Promise<void> {
  * - 새 프리셋: 빈 프롬프트로 시작 (씬 프리셋처럼)
  * - 활성 프리셋: 메인 프롬프트/네거티브 편집이 자동 저장됨 (NAIS2 방식)
  */
-export function PromptPresetBar(): React.JSX.Element {
+export const PromptPresetBar = memo(function PromptPresetBar(): React.JSX.Element {
   const t = useT()
   const presets = usePromptPresetsStore((s) => s.presets)
   const loaded = usePromptPresetsStore((s) => s.loaded)
@@ -57,10 +57,7 @@ export function PromptPresetBar(): React.JSX.Element {
   const remove = usePromptPresetsStore((s) => s.remove)
   const duplicate = usePromptPresetsStore((s) => s.duplicate)
   const reorder = usePromptPresetsStore((s) => s.reorder)
-  const request = useGenerationStore((s) => s.request)
   const hydrated = useGenerationStore((s) => s.hydrated)
-  const currentPrompt = request.prompt
-  const currentNegative = request.negativePrompt
   const patch = useGenerationStore((s) => s.patchRequest)
   const [open, setOpen] = useState(false)
 
@@ -69,19 +66,30 @@ export function PromptPresetBar(): React.JSX.Element {
   }, [loaded, load])
 
   // 활성 프리셋에 편집 자동 저장 (디바운스) — 프롬프트 + 파라미터(스텝·CFG 등).
-  // 프리셋 적용 직후엔 같은 값이라 no-op
+  // 프리셋 적용 직후엔 같은 값이라 no-op. request 전체를 렌더 구독하지 않아 타이핑 리렌더 방지
   const syncTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => {
     // 저장된 파라미터를 불러오기 전의 기본 요청을 활성 프리셋에 쓰지 않는다
     if (!loaded || !hydrated || activeId == null) return
-    clearTimeout(syncTimer.current)
-    syncTimer.current = setTimeout(() => void syncActivePromptPreset(), 500)
-    return () => clearTimeout(syncTimer.current)
-  }, [request, currentPrompt, currentNegative, activeId, loaded, hydrated, update])
+    const schedule = (): void => {
+      clearTimeout(syncTimer.current)
+      syncTimer.current = setTimeout(() => void syncActivePromptPreset(), 500)
+    }
+    schedule()
+    const unsub = useGenerationStore.subscribe((state, prev) => {
+      if (state.request !== prev.request) schedule()
+    })
+    return () => {
+      unsub()
+      clearTimeout(syncTimer.current)
+    }
+  }, [activeId, loaded, hydrated])
 
   const active = presets.find((p) => p.id === activeId)
 
-  const apply = (id: number): void => {
+  const apply = async (id: number): Promise<void> => {
+    clearTimeout(syncTimer.current)
+    await syncActivePromptPreset()
     // 복제 직후에도 찾을 수 있게 store의 최신 목록에서 조회
     const p = usePromptPresetsStore.getState().presets.find((x) => x.id === id)
     if (!p) return
@@ -94,7 +102,7 @@ export function PromptPresetBar(): React.JSX.Element {
       prompt: p.prompt,
       promptParts: partsForApply(p),
       negativePrompt: p.negativePrompt,
-      ...presetParamsForApply(p.params, request.model)
+      ...presetParamsForApply(p.params, useGenerationStore.getState().request.model)
     })
   }
 
@@ -104,7 +112,7 @@ export function PromptPresetBar(): React.JSX.Element {
     clearTimeout(syncTimer.current)
     await syncActivePromptPreset()
     const newId = await duplicate(id)
-    if (newId != null) apply(newId)
+    if (newId != null) await apply(newId)
   }
 
   return (
@@ -136,7 +144,7 @@ export function PromptPresetBar(): React.JSX.Element {
                     <span className="truncate">{p.name}</span>
                   </div>
                   <button
-                    className="shrink-0 rounded p-1 text-faint opacity-0 hover:text-ink focus-visible:opacity-100 group-hover:opacity-100"
+                    className="shrink-0 rounded p-1 text-faint opacity-0 hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 touch:opacity-100"
                     onClick={async () => {
                       const name = await askText(t('ui.presetName'), p.name)
                       if (name) void update(p.id, { name })
@@ -146,7 +154,7 @@ export function PromptPresetBar(): React.JSX.Element {
                     <Pencil size={12} />
                   </button>
                   <button
-                    className="shrink-0 rounded p-1 text-faint opacity-0 hover:text-ink focus-visible:opacity-100 group-hover:opacity-100"
+                    className="shrink-0 rounded p-1 text-faint opacity-0 hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 touch:opacity-100"
                     onClick={() => void duplicatePreset(p.id)}
                     title={t('ui.duplicate')}
                     aria-label={t('ui.duplicate')}
@@ -154,7 +162,7 @@ export function PromptPresetBar(): React.JSX.Element {
                     <Copy size={12} />
                   </button>
                   <button
-                    className="shrink-0 rounded p-1 text-faint opacity-0 hover:text-danger-ink focus-visible:opacity-100 group-hover:opacity-100"
+                    className="shrink-0 rounded p-1 text-faint opacity-0 hover:text-danger-ink focus-visible:opacity-100 group-hover:opacity-100 touch:opacity-100"
                     onClick={async () => {
                       if (await askConfirm(t('ui.deletePresetValue', p.name), { danger: true }))
                         void remove(p.id)
@@ -174,6 +182,8 @@ export function PromptPresetBar(): React.JSX.Element {
           onClick={async () => {
             const name = await askText(t('ui.newPresetName'), t('ui.newPreset'))
             if (!name?.trim()) return
+            clearTimeout(syncTimer.current)
+            await syncActivePromptPreset()
             const id = await create(
               name.trim(),
               '',
@@ -191,4 +201,4 @@ export function PromptPresetBar(): React.JSX.Element {
       </PopoverContent>
     </Popover>
   )
-}
+})

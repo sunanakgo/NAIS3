@@ -1,4 +1,5 @@
 import { Minus, Pencil, Plus, X } from 'lucide-react'
+import { memo } from 'react'
 import { effectiveGenerationStrength } from '@shared/anlas'
 import { MASK_PAINT_RGB } from '../lib/color'
 import { kindMeta } from '../lib/kind-icon'
@@ -12,19 +13,20 @@ export const SOURCE_BANNER_HEIGHT = 340
 /**
  * i2i/인페인트 소스 배너 — NAIS2 스타일: 제목바 + 큰 이미지(꽉 차게) + 파라미터.
  */
-export function SourceBanner(): React.JSX.Element | null {
+export const SourceBanner = memo(function SourceBanner(): React.JSX.Element | null {
   const t = useT()
   const source = useGenerationStore((s) => s.source)
   const setSource = useGenerationStore((s) => s.setSource)
   const editSourceMask = useGenerationStore((s) => s.editSourceMask)
-  const request = useGenerationStore((s) => s.request)
+  const i2iStrength = useGenerationStore((s) => s.request.i2iStrength)
+  const i2iNoise = useGenerationStore((s) => s.request.i2iNoise)
   const patch = useGenerationStore((s) => s.patchRequest)
   if (!source) return null
 
   const isInpaint = Boolean(source.maskBase64)
   const { Icon, className } = kindMeta(isInpaint ? 'inpaint' : 'i2i')
-  const strength = effectiveGenerationStrength(true, isInpaint, request.i2iStrength)
-  const noise = request.i2iNoise ?? 0
+  const strength = effectiveGenerationStrength(true, isInpaint, i2iStrength)
+  const noise = i2iNoise ?? 0
 
   return (
     <div
@@ -82,16 +84,21 @@ export function SourceBanner(): React.JSX.Element | null {
       {/* 파라미터 — 이미지 여백과 같은 배경색으로 이어지게. i2i·인페인트 모두 strength/noise 사용 */}
       <div className="flex flex-col gap-1.5 bg-surface-2 px-2.5 py-2">
         <ParamRow
-          label="Strength"
+          label={t('ui.strength')}
           value={strength}
           onChange={(v) => patch({ i2iStrength: v })}
           min={0.01}
         />
-        <ParamRow label="Noise" value={noise} onChange={(v) => patch({ i2iNoise: v })} min={0} />
+        <ParamRow
+          label={t('ui.noise')}
+          value={noise}
+          onChange={(v) => patch({ i2iNoise: v })}
+          min={0}
+        />
       </div>
     </div>
   )
-}
+})
 
 function ParamRow({
   label,
@@ -109,13 +116,17 @@ function ParamRow({
     <div className="flex items-center gap-2">
       <span className="w-14 shrink-0 text-[11.5px] text-muted">{label}</span>
       <button
-        className="grid size-5 shrink-0 place-items-center rounded text-muted hover:bg-surface-2 hover:text-ink"
+        type="button"
+        disabled={value <= min}
+        aria-label={`${label} -`}
+        className="grid size-5 shrink-0 place-items-center rounded text-muted outline-none hover:bg-paper hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-35"
         onClick={() => onChange(Math.max(min, Math.round((value - step) * 100) / 100))}
       >
         <Minus size={12} />
       </button>
       <Slider
         className="flex-1"
+        aria-label={label}
         min={min}
         max={1}
         step={step}
@@ -123,7 +134,10 @@ function ParamRow({
         onValueChange={([v]) => onChange(Math.round(v * 100) / 100)}
       />
       <button
-        className="grid size-5 shrink-0 place-items-center rounded text-muted hover:bg-surface-2 hover:text-ink"
+        type="button"
+        disabled={value >= 1}
+        aria-label={`${label} +`}
+        className="grid size-5 shrink-0 place-items-center rounded text-muted outline-none hover:bg-paper hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-35"
         onClick={() => onChange(Math.min(1, Math.round((value + step) * 100) / 100))}
       >
         <Plus size={12} />

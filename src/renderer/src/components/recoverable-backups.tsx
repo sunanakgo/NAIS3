@@ -9,6 +9,7 @@ import {
   restoreRecoverableBackup
 } from '../lib/backup-recovery'
 import { useT } from '../lib/i18n'
+import { toast } from '../stores/toast-store'
 import { Button } from './ui/button'
 
 type ListResult = IpcInvokeMap['backup:listRecoverable']['res']
@@ -40,11 +41,15 @@ export function RecoverableBackups(): React.JSX.Element {
   return (
     <div className="mt-1 border-t border-line pt-3">
       <p className="text-[13px] text-ink">{t('ui.recoverableBackups')}</p>
-      <p className="mt-0.5 text-[11.5px] text-faint">{t('ui.recoverableBackupsHint')}</p>
+      <p className="mt-0.5 break-keep wrap-break-word text-[11.5px] text-faint">
+        {t('ui.recoverableBackupsHint')}
+      </p>
       {list === null ? (
-        <p className="mt-2 text-[12px] text-muted">{t('ui.loading')}</p>
+        <p role="status" className="mt-2 text-[12px] text-muted">
+          {t('ui.loading')}
+        </p>
       ) : 'error' in list ? (
-        <p className="mt-2 text-[12px] text-danger-ink">
+        <p role="alert" className="mt-2 text-[12px] text-danger-ink">
           {t('ui.recoverableBackupsLoadFailed', list.error)}
         </p>
       ) : (
@@ -87,8 +92,21 @@ export function RecoverableBackups(): React.JSX.Element {
                       disabled={busy}
                       onClick={async () => {
                         setBusy(true)
-                        if (await restoreRecoverableBackup(backup)) setRestartingId(backup.id)
-                        else setBusy(false)
+                        try {
+                          if (await restoreRecoverableBackup(backup)) {
+                            setRestartingId(backup.id)
+                            return
+                          }
+                        } catch (err) {
+                          toast(
+                            t(
+                              'ui.recoveryRestoreFailed',
+                              err instanceof Error ? err.message : String(err)
+                            ),
+                            'error'
+                          )
+                        }
+                        setBusy(false)
                       }}
                     >
                       <ArchiveRestore size={13} />

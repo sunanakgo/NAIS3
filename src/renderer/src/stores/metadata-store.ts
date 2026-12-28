@@ -110,20 +110,22 @@ export function metadataRequestPatch(
     patch.qualityToggle = q
   }
 
-  // UC 프리셋: 체크 시 원본 네거티브+프리셋으로(재병합), 미체크 시 병합본 그대로+None
-  const uc = (sel.ucPreset && m.ucPreset != null ? m.ucPreset : 0) as UcPresetIndex
+  // UC 프리셋: 체크 시 원본 네거티브+프리셋으로(재병합), 미체크 시 병합본 그대로+None(4)
+  const applyUcPreset = Boolean(sel.ucPreset && m.ucPreset != null)
+  const uc = (applyUcPreset ? m.ucPreset! : 4) as UcPresetIndex
   if (sel.negativePrompt) {
     // NAIS3가 남긴 promptParts.negative는 프리셋 병합 전 원문 — 벗기면 사용자 글까지 잘린다.
     // 프리셋 제거는 PNG의 병합본에만 한다
     const rawNegative = m.promptParts?.negative
-    patch.negativePrompt =
-      rawNegative != null
+    patch.negativePrompt = applyUcPreset
+      ? rawNegative != null
         ? rawNegative
-        : m.ucPreset != null
-          ? stripUcPreset(m.negativePrompt, m.ucPreset)
-          : m.negativePrompt
+        : stripUcPreset(m.negativePrompt, m.ucPreset!)
+      : m.ucPreset == null && rawNegative != null
+        ? rawNegative
+        : m.negativePrompt
     patch.ucPreset = uc
-  } else if (sel.ucPreset && m.ucPreset != null) {
+  } else if (applyUcPreset) {
     patch.ucPreset = uc
   }
   if (sel.seed && m.seed != null) patch.seed = m.seed
@@ -158,6 +160,8 @@ interface MetadataState {
   applyToMain: (sel: Record<string, boolean>, options?: { vibeModel?: string }) => void
 }
 
+let metadataShowSeq = 0
+
 export const useMetadataStore = create<MetadataState>((set, get) => ({
   open: false,
   loading: false,
@@ -167,6 +171,7 @@ export const useMetadataStore = create<MetadataState>((set, get) => ({
   source: null,
 
   show: async (src) => {
+    const seq = ++metadataShowSeq
     const imageSrc = src.base64
       ? src.base64.startsWith('data:')
         ? src.base64
@@ -175,13 +180,25 @@ export const useMetadataStore = create<MetadataState>((set, get) => ({
         ? imageUrl(src.filePath)
         : null
     set({ open: true, loading: true, meta: null, error: null, imageSrc, source: src })
-    const res = await window.nais.invoke('images:readMetadata', src)
-    if ('error' in res) {
+    try {
+      const res = await window.nais.invoke('images:readMetadata', src)
+      if (seq !== metadataShowSeq) return
+      if ('error' in res) {
+        set({ open: false, loading: false })
+        toast(res.error, 'error')
+      } else {
+        set({ loading: false, meta: res.meta })
+      }
+    } catch (e) {
+      if (seq !== metadataShowSeq) return
       set({ open: false, loading: false })
-      toast(res.error, 'error')
-    } else set({ loading: false, meta: res.meta })
+      toast(e instanceof Error ? e.message : String(e), 'error')
+    }
   },
-  close: () => set({ open: false }),
+  close: () => {
+    metadataShowSeq++
+    set({ open: false, loading: false })
+  },
 
   applyToMain: (sel, options) => {
     const m = get().meta

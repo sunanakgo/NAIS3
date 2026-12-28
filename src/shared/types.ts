@@ -1,3 +1,5 @@
+import type { DanbooruAccountInfo, DanbooruFailure, DanbooruWikiResult } from './danbooru-wiki'
+
 // 메인 프로세스와 렌더러가 공유하는 타입.
 // 규칙: 렌더러는 이 타입들로만 메인과 대화한다 (IPC 계약).
 
@@ -142,8 +144,13 @@ export interface QueueItem {
 export interface QueueStatus {
   items: QueueItem[]
   running: boolean
+  /** 일시정지 — 생성 중인 장은 끝까지 가고 다음 장을 시작하지 않는다. 남은 일이 없으면 풀린다 */
+  paused: boolean
   delayMs: number
 }
+
+/** prompt: the system can still ask; denied: only its settings can allow notifications */
+export type NotifyPermission = 'granted' | 'prompt' | 'denied'
 
 /** Anlas 가드가 요청을 막아 큐를 멈춤 — reason은 사용자에게 보일 이유, stopped는 함께 멈춘 대기 항목 수 */
 export interface QueueHalt {
@@ -445,6 +452,8 @@ export interface Scene {
 export interface SceneImage {
   id: number
   filePath: string
+  /** Stored webp / Android thumbnail URL ('' if none) */
+  thumbnailUrl: string
   seed: number | null
   favorite: boolean
 }
@@ -459,6 +468,8 @@ export interface LibraryImage {
   width: number | null
   height: number | null
   stackId: number | null
+  /** 소속 스택 이름 — 모든 스택을 포함한 검색 결과에만 채운다 */
+  stackName?: string | null
 }
 
 /** 라이브러리 스택(그룹) — 카드 여러 장을 묶어 보관 */
@@ -468,6 +479,49 @@ export interface LibraryStack {
   count: number
   /** Thumbnail URL of the stack's newest image ('' if none) */
   coverUrl: string
+}
+
+/** 검색 필터의 생성 종류 묶음. director = 디렉터 툴과 로컬 편집(모자이크·픽셀화) 전체 */
+export type SearchKindGroup = 't2i' | 'i2i' | 'inpaint' | 'upscale' | 'scene' | 'director'
+
+/** 히스토리·라이브러리 공용 검색 필터. 비어 있으면 기존 목록 쿼리를 그대로 쓴다 */
+export interface ImageSearchFilter {
+  /** 자유 검색어 — 프롬프트·작가·캐릭터·파일명, 인라인 토큰(artist:, char:, seed:, model:, kind:, -제외) */
+  query?: string
+  /** 작가 태그 (모두 포함 — AND) */
+  artists?: string[]
+  /** 캐릭터 키워드 (모두 포함 — AND) */
+  characters?: string[]
+  /** 정규화 모델 id (하나라도 — OR) */
+  models?: string[]
+  /** 정확히 일치하는 시드 */
+  seed?: number | null
+  /** 생성 종류 (하나라도 — OR) */
+  kinds?: SearchKindGroup[]
+  /** 로컬 날짜 경계를 UTC 'YYYY-MM-DD HH:MM:SS'로 바꾼 하한·상한 (포함) */
+  dateFromUtc?: string | null
+  dateToUtc?: string | null
+  /** 히스토리 전용: 즐겨찾기만 */
+  favoritesOnly?: boolean
+}
+
+export interface SearchFacetCount {
+  value: string
+  count: number
+}
+
+/** 필터 팝오버의 선택지 — 색인된 이미지에 실제로 있는 값과 그 수 */
+export interface SearchFacets {
+  models: SearchFacetCount[]
+  kinds: SearchFacetCount[]
+  topArtists: SearchFacetCount[]
+}
+
+/** 검색 색인 백필 상태 — indexed/total은 히스토리와 라이브러리를 합친 수 */
+export interface SearchIndexStatus {
+  indexing: boolean
+  indexed: number
+  total: number
 }
 
 /**
@@ -606,11 +660,16 @@ export interface IpcInvokeMap {
     res: { ids: string[]; blocked?: string }
   }
   'queue:cancel': { req: { ids: string[] }; res: void }
+  'queue:setPaused': { req: { paused: boolean }; res: void }
   'queue:status': { req: void; res: QueueStatus }
+  /** filter가 있으면 일치하는 기록만 — total은 일치 수, unfilteredTotal은 전체 기록 수 */
   'images:list': {
-    req: { limit: number; offset: number }
-    res: { items: HistoryItem[]; total: number }
+    req: { limit: number; offset: number; filter?: ImageSearchFilter }
+    res: { items: HistoryItem[]; total: number; unfilteredTotal: number }
   }
+  /** 필터 팝오버 선택지 (모델·종류·자주 쓴 작가) */
+  'search:facets': { req: { scope: 'history' | 'library' }; res: SearchFacets }
+  'search:indexStatus': { req: void; res: SearchIndexStatus }
   'images:payload': { req: { id: number }; res: { payloadJson: string | null } }
   'settings:get': { req: { key: string }; res: { value: string | null } }
   'settings:set': { req: { key: string; value: string }; res: void }
@@ -657,9 +716,21 @@ export interface IpcInvokeMap {
   'frags:folderColor': { req: { id: number; color: string | null }; res: void }
   'frags:folderDelete': { req: { id: number }; res: void }
   'tags:search': {
-    req: { query: string; limit?: number }
+    req: { query: string; limit?: number; exact?: boolean }
     res: { items: { tag: string; count: number; type: string; rank: number }[] }
   }
+  /** 단부루 계정 (태그 위키 툴팁) — API 키는 렌더러로 돌려주지 않는다 */
+  'danbooru:getAccount': { req: void; res: { account: DanbooruAccountInfo | null } }
+  /** 숫자 ID(사용자가 넣은 문자열 그대로)로 이름을 받아 /profile.json으로 확인한 뒤에만 저장 */
+  'danbooru:setAccount': {
+    req: { userId: string; apiKey: string }
+    res: { account: DanbooruAccountInfo } | DanbooruFailure
+  }
+  'danbooru:clearAccount': { req: void; res: void }
+  /** 태그 하나의 위키 요약 (+ 앱 언어 번역) */
+  'danbooru:wiki': { req: { tag: string; refresh?: boolean }; res: DanbooruWikiResult }
+  /** 대기 중인(또는 지정한 태그의) 위키 조회를 취소 */
+  'danbooru:cancelWiki': { req: { tag?: string } | void; res: void }
   /** 모델별 토큰 카운트 (V5=Qwen 3.5, 이전 모델=T5) */
   'tokens:count': { req: { texts: string[]; model: string }; res: { counts: number[] } }
   /** 히스토리 이미지를 i2i/인페인트 소스로 읽기 */
@@ -691,6 +762,12 @@ export interface IpcInvokeMap {
     req: { done: number; failed: number; stopped?: string }
     res: void
   }
+  /** Whether the completion notification can appear; denied: only the system settings allow it */
+  'notify:permission': { req: void; res: { state: NotifyPermission } }
+  /** Asks to allow notifications where the system can still ask (Android 13+) */
+  'notify:requestPermission': { req: void; res: { state: NotifyPermission } }
+  /** Opens the system's notification settings for the app (Android) */
+  'notify:openSettings': { req: void; res: void }
   /** 디렉터 툴 실행 — 결과를 히스토리에 저장하고 파일 경로 + 결과 base64 반환 */
   'director:run': {
     req: { method: DirectorMethod; imageBase64: string; prompt?: string; defry?: number }
@@ -766,7 +843,8 @@ export interface IpcInvokeMap {
   /** 전체 데이터 .nais 내보내기 (저장 다이얼로그) */
   'backup:export': {
     req: void
-    res: { saved: boolean; skippedFiles?: number; error?: string }
+    /** path: 앱이 위치를 정해 저장했을 때(Android) 파일 관리자에 보이는 그 파일의 위치 */
+    res: { saved: boolean; skippedFiles?: number; error?: string; path?: string }
   }
   /** 이전 NAIS3 버전에서 읽을 수 있는 JSON 내보내기 */
   'backup:exportLegacy': {
@@ -906,8 +984,17 @@ export interface IpcInvokeMap {
 
   /** 라이브러리 — stackId 미지정=루트(스택 목록 + 미분류 이미지), 지정=해당 스택 내부 */
   'library:list': {
-    req: { stackId?: number | null; limit: number; offset: number }
-    res: { items: LibraryImage[]; stacks: LibraryStack[]; total: number }
+    req: {
+      stackId?: number | null
+      limit: number
+      offset: number
+      /** 있으면 스택 카드 없이 일치하는 이미지만 */
+      filter?: ImageSearchFilter
+      /** 필터가 있을 때 스택 구분 없이 라이브러리 전체에서 찾는다 */
+      searchAllStacks?: boolean
+    }
+    /** unfilteredTotal = 같은 범위(루트·스택)의 필터 없는 이미지 수 */
+    res: { items: LibraryImage[]; stacks: LibraryStack[]; total: number; unfilteredTotal: number }
   }
   /** 파일 다이얼로그(다중)로 가져오기 — 라이브러리 폴더에 복사 + 썸네일 생성 */
   'library:import': { req: { stackId?: number | null }; res: { count: number } }
@@ -968,8 +1055,12 @@ export interface IpcEventMap {
   'scenes:reservationsChanged': Record<string, never>
   /** 단축키로 앱 화면 배율이 바뀜 */
   'window:zoomChanged': { factor: number }
+  /** 웹 검색 페이지 안에서 Mod+L — 게스트의 키 입력은 앱 창에 오지 않으므로 메인이 전달 */
+  'websearch:focusAddress': Record<string, never>
   /** 바이브 인코딩 완료 — 카드의 인코딩 표시 갱신용 */
   'vibes:encoded': Record<string, never>
+  /** 검색 색인 백필 진행 (시작·청크마다·끝) */
+  'search:indexProgress': SearchIndexStatus
   /** 무료 배경 제거(HF Space) 진행 — 연결·대기열·처리, 폴백 Space로 넘어갔는지 */
   'images:removeBackgroundFreeProgress': FreeBgRemovalProgress
   /** 자동 업데이트 상태 (GitHub release) */
@@ -978,5 +1069,17 @@ export interface IpcEventMap {
     version?: string
     percent?: number
     message?: string
+    /** error: network = connection lost mid-download (retry), install = anything else */
+    reason?: 'network' | 'install'
+    /** error/install: the release page was opened in the background */
+    releasePageOpened?: boolean
   }
+  /** 백업 불러오기 진행 상태 (아카이브 추출·안전 스냅샷·DB 반영) */
+  'backup:importProgress': BackupImportProgress
+}
+
+export interface BackupImportProgress {
+  phase: 'reading' | 'extracting' | 'snapshotting' | 'applying'
+  completed?: number
+  total?: number
 }

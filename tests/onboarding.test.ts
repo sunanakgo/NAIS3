@@ -15,7 +15,11 @@ import { useThemeStore } from '../src/renderer/src/stores/theme-store'
 import { bindShortcuts } from '../src/renderer/src/stores/shortcuts-store'
 import { importBackup } from '../src/renderer/src/lib/backup-import'
 
-vi.mock('../src/renderer/src/lib/backup-import', () => ({ importBackup: vi.fn() }))
+// The import step formats its progress label with the real helper; only the import itself is faked
+vi.mock('../src/renderer/src/lib/backup-import', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/renderer/src/lib/backup-import')>()),
+  importBackup: vi.fn()
+}))
 
 let root: Root
 let container: HTMLDivElement
@@ -210,7 +214,9 @@ describe('onboarding flow', () => {
     // 예외가 나도 확인 중 상태에 멈추지 않고 다시 시도할 수 있다
     await type('pst-offline')
     await click('연결')
-    expect(container.textContent).toContain('network down')
+    // 예외 원문(IPC 내부 문구) 대신 번역된 안내를 보여 준다
+    expect(container.textContent).toContain('토큰 검증 실패')
+    expect(container.textContent).not.toContain('network down')
     expect(button('연결').disabled).toBe(false)
 
     expect(button('다음').disabled).toBe(true)

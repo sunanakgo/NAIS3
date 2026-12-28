@@ -21,14 +21,16 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent
 } from 'react'
-import { rasterizeBrushOutline, type BrushShape, type Point } from '../lib/mask-geometry'
+import { createBrushOutlineStamp, type BrushShape, type Point } from '../lib/mask-geometry'
 import { cn } from '../lib/utils'
 import { useT } from '../lib/i18n'
+import { askConfirm, useDialogStore } from '../stores/dialog-store'
 import { Button } from './ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover'
 import { Slider } from './ui/slider'
 import { Switch } from './ui/switch'
 import { useImageViewport } from '../lib/image-viewport'
+import { hasOpenModal } from '../lib/modal-guard'
 import { ZoomControls } from './image-viewport'
 
 type MaskTool = 'brush' | 'erase' | 'rectangle'
@@ -67,6 +69,7 @@ export function MaskWorkspace({
   initialMaskBase64,
   onConfirm,
   onCancel,
+  escapeHandlerRef,
   className
 }: {
   imageBase64: string
@@ -75,6 +78,8 @@ export function MaskWorkspace({
   initialMaskBase64?: string
   onConfirm: (maskBase64: string) => void
   onCancel: () => void
+  /** Radix 대화상자 안에 둘 때: 대화상자가 Esc를 먼저 소비하므로 호스트가 이 핸들러로 넘겨준다 */
+  escapeHandlerRef?: { current: (() => void) | null }
   className?: string
 }): React.JSX.Element {
   const t = useT()
@@ -82,17 +87,33 @@ export function MaskWorkspace({
     viewportRef,
     frameStyle,
     zoomLabel,
+    canZoomIn,
+    canZoomOut,
     zoomIn,
     zoomOut,
     resetView,
     beginPan,
     movePan,
     endPan,
-    panning
-  } = useImageViewport(width, height, 24)
+    panning,
+    spaceHeld
+  } = useImageViewport(width, height, 24, { onPinchStart: cancelDrawing })
+  const touchedKeys = useRef(new Set<string>())
+  const maxBrush = Math.max(2, Math.min(512, Math.max(width, height)))
   const dataCanvas = useRef<HTMLCanvasElement | null>(null)
   const maskCanvasRef = useRef<HTMLCanvasElement>(null)
   const cursorCanvasRef = useRef<HTMLCanvasElement>(null)
+  const displayImageDataRef = useRef<{ width: number; height: number; image: ImageData } | null>(
+    null
+  )
+  const brushStampRef = useRef<{
+    size: number
+    shape: BrushShape
+    origin: number
+    canvas: HTMLCanvasElement
+  } | null>(null)
+  const cursorRafRef = useRef<number | null>(null)
+  const pendingCursorRef = useRef<Point | null>(null)
   const initialMask = useRef<ImageData | null>(null)
   const actions = useRef<MaskAction[]>([])
   const historyIndex = useRef(0)
@@ -112,9 +133,18 @@ export function MaskWorkspace({
     const source = dataCanvas.current
     const visible = maskCanvasRef.current
     if (!source || !visible) return
-    const sourceData = source.getContext('2d')!.getImageData(0, 0, width, height)
+    const sourceData = source
+      .getContext('2d', { willReadFrequently: true })!
+      .getImageData(0, 0, width, height)
     const ctx = visible.getContext('2d')!
-    const output = ctx.createImageData(width, height)
+    let cached = displayImageDataRef.current
+    if (!cached || cached.width !== width || cached.height !== height) {
+      cached = { width, height, image: ctx.createImageData(width, height) }
+      displayImageDataRef.current = cached
+    } else {
+      cached.image.data.fill(0)
+    }
+    const output = cached.image
     const [red, green, blue] = hexToRgb(maskColor)
     const src = sourceData.data
     const dst = output.data
@@ -134,14 +164,18 @@ export function MaskWorkspace({
     ctx.putImageData(output, 0, 0)
   }, [height, maskBorder, maskColor, maskPattern, width])
 
+  // 데이터 캔버스를 초기 마스크 + 확정 기록 + 진행 중인 획 순서로 다시 그린다.
+  // 평소엔 새 동작만 덧그리므로, 획 도중에 기록이 바뀌거나 초기 마스크가 늦게 도착하면
+  // 여기서 다시 맞춰야 캔버스와 기록이 어긋나지 않는다 (진행 중인 획은 기록상 맨 뒤에 붙는다)
   const replayHistory = useCallback((): void => {
     const canvas = dataCanvas.current
     if (!canvas) return
-    const ctx = canvas.getContext('2d')!
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })!
     ctx.clearRect(0, 0, width, height)
     if (initialMask.current) ctx.putImageData(initialMask.current, 0, 0)
     for (let i = 0; i < historyIndex.current; i++)
       applyAction(ctx, actions.current[i], width, height)
+    if (activeStroke.current) applyAction(ctx, activeStroke.current, width, height)
     setHistoryVersion((version) => version + 1)
   }, [height, width])
 
@@ -165,7 +199,7 @@ export function MaskWorkspace({
       const offscreen = document.createElement('canvas')
       offscreen.width = width
       offscreen.height = height
-      const offscreenContext = offscreen.getContext('2d')!
+      const offscreenContext = offscreen.getContext('2d', { willReadFrequently: true })!
       offscreenContext.drawImage(image, 0, 0, width, height)
       const source = offscreenContext.getImageData(0, 0, width, height)
       const restored = offscreenContext.createImageData(width, height)
@@ -177,18 +211,26 @@ export function MaskWorkspace({
         restored.data[i + 3] = 255
       }
       initialMask.current = restored
-      canvas.getContext('2d')!.putImageData(restored, 0, 0)
-      setHistoryVersion((version) => version + 1)
+      // 디코딩 전에 그린 획이 지워지지 않게 초기 마스크 위에 기록을 다시 쌓는다
+      replayHistory()
     }
     image.src = `data:image/png;base64,${initialMaskBase64}`
     return () => {
       cancelled = true
     }
-  }, [height, imageBase64, initialMaskBase64, width])
+  }, [height, imageBase64, initialMaskBase64, replayHistory, width])
 
   useEffect(() => renderDisplay(), [historyVersion, renderDisplay])
 
+  useEffect(
+    () => () => {
+      if (cursorRafRef.current !== null) cancelAnimationFrame(cursorRafRef.current)
+    },
+    []
+  )
+
   useEffect(() => {
+    let alive = true
     void Promise.all([
       window.nais.invoke('settings:get', { key: 'inpaint_brush' }),
       window.nais.invoke('settings:get', { key: 'inpaint_brush_shape' }),
@@ -196,38 +238,121 @@ export function MaskWorkspace({
       window.nais.invoke('settings:get', { key: 'inpaint_mask_opacity' }),
       window.nais.invoke('settings:get', { key: 'inpaint_mask_pattern' }),
       window.nais.invoke('settings:get', { key: 'inpaint_mask_border' })
-    ]).then(([size, shape, color, opacity, pattern, border]) => {
-      if (size.value) setBrushSize(clamp(Number(size.value), 2, 512))
-      if (shape.value === 'round' || shape.value === 'square') setBrushShape(shape.value)
-      if (color.value && MASK_COLORS.includes(color.value)) setMaskColor(color.value)
-      if (opacity.value) setMaskOpacity(clamp(Number(opacity.value), 10, 100))
-      if (pattern.value && MASK_PATTERNS.includes(pattern.value as MaskPattern))
-        setMaskPattern(pattern.value as MaskPattern)
-      if (border.value) setMaskBorder(border.value === 'true')
-    })
-  }, [])
+    ])
+      .then(([size, shape, color, opacity, pattern, border]) => {
+        if (!alive) return
+        const touched = touchedKeys.current
+        const parsedSize = size.value ? Number(size.value) : Number.NaN
+        if (!touched.has('inpaint_brush') && Number.isFinite(parsedSize)) {
+          setBrushSize(clamp(parsedSize, 2, maxBrush))
+        }
+        if (
+          !touched.has('inpaint_brush_shape') &&
+          (shape.value === 'round' || shape.value === 'square')
+        )
+          setBrushShape(shape.value)
+        if (!touched.has('inpaint_mask_color') && color.value && MASK_COLORS.includes(color.value))
+          setMaskColor(color.value)
+        const parsedOpacity = opacity.value ? Number(opacity.value) : Number.NaN
+        if (!touched.has('inpaint_mask_opacity') && Number.isFinite(parsedOpacity)) {
+          setMaskOpacity(clamp(parsedOpacity, 10, 100))
+        }
+        if (
+          !touched.has('inpaint_mask_pattern') &&
+          pattern.value &&
+          MASK_PATTERNS.includes(pattern.value as MaskPattern)
+        )
+          setMaskPattern(pattern.value as MaskPattern)
+        if (!touched.has('inpaint_mask_border') && border.value)
+          setMaskBorder(border.value === 'true')
+      })
+      .catch(() => {
+        /* 저장된 설정 조회 실패 시 기본값 유지 */
+      })
+    return () => {
+      alive = false
+    }
+  }, [maxBrush])
 
+  const requestCancel = (): void => {
+    if (historyIndex.current === 0) {
+      onCancel()
+      return
+    }
+    void askConfirm(t('ui.discardUnsavedChanges'), { danger: true }).then((ok) => {
+      if (ok) onCancel()
+    })
+  }
+
+  // 그리던 사각형이 있으면 그것만 취소하고, 없으면 미저장 확인 후 닫기
+  const handleEscape = (): void => {
+    if (activeRectangle.current) {
+      activeRectangle.current = null
+      drawingPointer.current = null
+      cancelPendingCursor()
+      cursorCanvasRef.current?.getContext('2d')?.clearRect(0, 0, width, height)
+      return
+    }
+    requestCancel()
+  }
+
+  const onKeyDownRef = useRef<(event: KeyboardEvent) => void>(() => {})
   useEffect(() => {
-    function onKeyDown(event: KeyboardEvent): void {
+    if (escapeHandlerRef) escapeHandlerRef.current = handleEscape
+    onKeyDownRef.current = (event: KeyboardEvent): void => {
       if (event.defaultPrevented) return
-      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)
+      const dlg = useDialogStore.getState()
+      if (dlg.confirm || dlg.textPrompt) return
+      // 대화상자 밖(디렉터 화면 안)에 놓인 작업대는 앱 모달이 위에 떠 있으면 단축키를 넘긴다.
+      // 대화상자 안의 작업대(escapeHandlerRef를 받은 쪽)는 자기 대화상자가 곧 모달이라 검사하지 않는다
+      if (!escapeHandlerRef && hasOpenModal()) return
+      const target = event.target as HTMLElement | null
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        target?.isContentEditable
+      )
         return
-      if ((event.metaKey || event.ctrlKey) && event.code === 'KeyZ') {
+      const hasMod = event.metaKey || event.ctrlKey
+      if (hasMod && event.code === 'KeyZ') {
         event.preventDefault()
         if (event.shiftKey) redo()
         else undo()
-      } else if (event.code === 'KeyB') setTool('brush')
-      else if (event.code === 'KeyE') setTool('erase')
-      else if (event.code === 'KeyR') setTool('rectangle')
-      else if (event.key === '[') setAndPersistBrush(Math.max(2, brushSize - 2))
-      else if (event.key === ']') setAndPersistBrush(Math.min(512, brushSize + 2))
-      else if (event.key === 'Escape') onCancel()
+      } else if (hasMod && !event.shiftKey && event.code === 'KeyY') {
+        event.preventDefault()
+        redo()
+      } else if (!hasMod && !event.altKey && event.code === 'KeyB') setTool('brush')
+      else if (!hasMod && !event.altKey && event.code === 'KeyE') setTool('erase')
+      else if (!hasMod && !event.altKey && event.code === 'KeyR') setTool('rectangle')
+      else if (!hasMod && !event.altKey && event.key === '[') {
+        const step = brushSize >= 64 ? 8 : brushSize >= 24 ? 4 : 2
+        setAndPersistBrush(Math.max(2, brushSize - step))
+      } else if (!hasMod && !event.altKey && event.key === ']') {
+        const step = brushSize >= 64 ? 8 : brushSize >= 24 ? 4 : 2
+        setAndPersistBrush(Math.min(maxBrush, brushSize + step))
+      } else if (event.key === 'Escape') {
+        event.preventDefault()
+        handleEscape()
+      }
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
   })
 
+  useEffect(() => {
+    if (!escapeHandlerRef) return
+    return () => {
+      escapeHandlerRef.current = null
+    }
+  }, [escapeHandlerRef])
+
+  useEffect(() => {
+    const listener = (event: KeyboardEvent): void => onKeyDownRef.current(event)
+    window.addEventListener('keydown', listener)
+    return () => window.removeEventListener('keydown', listener)
+  }, [])
+
   function persist(key: string, value: string | number | boolean): void {
+    touchedKeys.current.add(key)
     void window.nais.invoke('settings:set', { key, value: String(value) })
   }
   function setAndPersistBrush(value: number): void {
@@ -238,7 +363,16 @@ export function MaskWorkspace({
     actions.current = actions.current.slice(0, historyIndex.current)
     actions.current.push(action)
     historyIndex.current = actions.current.length
-    replayHistory()
+    // 획 도중이면 그 획이 기록상 이 동작 뒤에 오므로 순서대로 다시 그린다
+    if (activeStroke.current) {
+      replayHistory()
+      return
+    }
+    const canvas = dataCanvas.current
+    if (canvas) {
+      applyAction(canvas.getContext('2d', { willReadFrequently: true })!, action, width, height)
+      setHistoryVersion((version) => version + 1)
+    }
   }
   function undo(): void {
     if (historyIndex.current <= 0) return
@@ -257,7 +391,14 @@ export function MaskWorkspace({
       y: clamp(Math.floor(((event.clientY - rect.top) / rect.height) * height), 0, height - 1)
     }
   }
-  function drawCursor(point: Point): void {
+  function cancelPendingCursor(): void {
+    if (cursorRafRef.current !== null) {
+      cancelAnimationFrame(cursorRafRef.current)
+      cursorRafRef.current = null
+    }
+    pendingCursorRef.current = null
+  }
+  function drawCursorNow(point: Point): void {
     const canvas = cursorCanvasRef.current
     if (!canvas) return
     const ctx = canvas.getContext('2d')!
@@ -267,23 +408,46 @@ export function MaskWorkspace({
       if (!rectangle) return
       const x = Math.min(rectangle.start.x, rectangle.end.x)
       const y = Math.min(rectangle.start.y, rectangle.end.y)
-      ctx.strokeStyle = '#ffffff'
+      const rw = Math.abs(rectangle.end.x - rectangle.start.x)
+      const rh = Math.abs(rectangle.end.y - rectangle.start.y)
       ctx.lineWidth = 1
+      ctx.setLineDash([])
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.65)'
+      ctx.strokeRect(x + 0.5, y + 0.5, rw, rh)
+      ctx.strokeStyle = '#ffffff'
       ctx.setLineDash([3, 2])
-      ctx.strokeRect(
-        x + 0.5,
-        y + 0.5,
-        Math.abs(rectangle.end.x - rectangle.start.x),
-        Math.abs(rectangle.end.y - rectangle.start.y)
-      )
+      ctx.strokeRect(x + 0.5, y + 0.5, rw, rh)
       ctx.setLineDash([])
       return
     }
-    const raster = rasterizeBrushOutline(width, height, point, brushSize, brushShape)
-    if (!raster) return
-    const imageData = ctx.createImageData(raster.width, raster.height)
-    imageData.data.set(raster.data)
-    ctx.putImageData(imageData, raster.left, raster.top)
+    let stamp = brushStampRef.current
+    if (!stamp || stamp.size !== brushSize || stamp.shape !== brushShape) {
+      const created = createBrushOutlineStamp(brushSize, brushShape)
+      const stampCanvas = document.createElement('canvas')
+      stampCanvas.width = created.raster.width
+      stampCanvas.height = created.raster.height
+      const stampCtx = stampCanvas.getContext('2d')!
+      const imageData = stampCtx.createImageData(created.raster.width, created.raster.height)
+      imageData.data.set(created.raster.data)
+      stampCtx.putImageData(imageData, 0, 0)
+      stamp = { size: brushSize, shape: brushShape, origin: created.origin, canvas: stampCanvas }
+      brushStampRef.current = stamp
+    }
+    ctx.drawImage(stamp.canvas, point.x - stamp.origin, point.y - stamp.origin)
+  }
+  const drawCursorRef = useRef<(point: Point) => void>(() => {})
+  useEffect(() => {
+    drawCursorRef.current = drawCursorNow
+  })
+  function scheduleCursor(point: Point): void {
+    pendingCursorRef.current = point
+    if (cursorRafRef.current !== null) return
+    cursorRafRef.current = requestAnimationFrame(() => {
+      cursorRafRef.current = null
+      const next = pendingCursorRef.current
+      pendingCursorRef.current = null
+      if (next) drawCursorRef.current(next)
+    })
   }
   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>): void {
     if (beginPan(event) || event.button !== 0) return
@@ -293,7 +457,8 @@ export function MaskWorkspace({
     const point = sourcePoint(event)
     if (tool === 'rectangle') {
       activeRectangle.current = { start: point, end: point }
-      drawCursor(point)
+      cancelPendingCursor()
+      drawCursorNow(point)
       return
     }
     const action: StrokeAction = {
@@ -304,11 +469,12 @@ export function MaskWorkspace({
       points: [point]
     }
     activeStroke.current = action
-    const ctx = dataCanvas.current?.getContext('2d')
+    const ctx = dataCanvas.current?.getContext('2d', { willReadFrequently: true })
     if (ctx) applyStrokeSegment(ctx, action, point, point)
     const display = maskCanvasRef.current?.getContext('2d')
     if (display) applyStrokeSegment(display, action, point, point, maskColor)
-    drawCursor(point)
+    cancelPendingCursor()
+    drawCursorNow(point)
   }
   function onPointerMove(event: ReactPointerEvent<HTMLCanvasElement>): void {
     if (movePan(event)) return
@@ -319,13 +485,25 @@ export function MaskWorkspace({
         const action = activeStroke.current
         const previous = action.points[action.points.length - 1]
         action.points.push(point)
-        const ctx = dataCanvas.current?.getContext('2d')
+        const ctx = dataCanvas.current?.getContext('2d', { willReadFrequently: true })
         if (ctx) applyStrokeSegment(ctx, action, previous, point)
         const display = maskCanvasRef.current?.getContext('2d')
         if (display) applyStrokeSegment(display, action, previous, point, maskColor)
       }
     }
-    drawCursor(point)
+    scheduleCursor(point)
+  }
+  // 두 번째 손가락이 닿으면 핀치 확대로 넘어간다: 첫 손가락으로 그리던 획·사각형은 버린다
+  function cancelDrawing(): void {
+    if (drawingPointer.current === null) return
+    drawingPointer.current = null
+    activeRectangle.current = null
+    if (activeStroke.current) {
+      activeStroke.current = null
+      replayHistory()
+    }
+    cancelPendingCursor()
+    cursorCanvasRef.current?.getContext('2d')?.clearRect(0, 0, width, height)
   }
   function onPointerEnd(event: ReactPointerEvent<HTMLCanvasElement>): void {
     endPan(event)
@@ -334,6 +512,8 @@ export function MaskWorkspace({
     if (activeRectangle.current) {
       const rectangle = activeRectangle.current
       activeRectangle.current = null
+      cancelPendingCursor()
+      cursorCanvasRef.current?.getContext('2d')?.clearRect(0, 0, width, height)
       pushAction({ type: 'rectangle', start: rectangle.start, end: rectangle.end })
     } else if (activeStroke.current) {
       const action = activeStroke.current
@@ -341,12 +521,13 @@ export function MaskWorkspace({
       actions.current = actions.current.slice(0, historyIndex.current)
       actions.current.push(action)
       historyIndex.current = actions.current.length
-      renderDisplay()
       setHistoryVersion((version) => version + 1)
     }
   }
   function exportMask(): string {
-    const data = dataCanvas.current!.getContext('2d')!.getImageData(0, 0, width, height).data
+    const data = dataCanvas
+      .current!.getContext('2d', { willReadFrequently: true })!
+      .getImageData(0, 0, width, height).data
     const output = document.createElement('canvas')
     output.width = width
     output.height = height
@@ -369,7 +550,7 @@ export function MaskWorkspace({
     <div className={cn('relative min-h-0 overflow-hidden bg-paper', className)}>
       <div
         ref={viewportRef}
-        className={cn('absolute inset-0 overflow-hidden', panning && 'cursor-grabbing')}
+        className={cn('absolute inset-0 touch-none overflow-hidden', panning && 'cursor-grabbing')}
       >
         <div className="absolute will-change-transform" style={frameStyle}>
           <img
@@ -393,24 +574,31 @@ export function MaskWorkspace({
               'absolute inset-0 h-full w-full touch-none',
               panning
                 ? 'cursor-grabbing'
-                : tool === 'rectangle'
-                  ? 'cursor-crosshair'
-                  : 'cursor-none'
+                : spaceHeld
+                  ? 'cursor-grab'
+                  : tool === 'rectangle'
+                    ? 'cursor-crosshair'
+                    : 'cursor-none'
             )}
             style={{ imageRendering: 'pixelated' }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerEnd}
             onPointerCancel={onPointerEnd}
+            onLostPointerCapture={onPointerEnd}
             onPointerLeave={(event) => {
-              if (drawingPointer.current !== event.pointerId)
+              if (drawingPointer.current !== event.pointerId) {
+                cancelPendingCursor()
                 cursorCanvasRef.current?.getContext('2d')?.clearRect(0, 0, width, height)
+              }
             }}
           />
         </div>
         <ZoomControls
           className="absolute right-3 top-3 z-20"
           label={zoomLabel}
+          canZoomOut={canZoomOut}
+          canZoomIn={canZoomIn}
           onZoomOut={zoomOut}
           onReset={resetView}
           onZoomIn={zoomIn}
@@ -467,13 +655,16 @@ export function MaskWorkspace({
         >
           <Square size={15} />
         </ToolButton>
-        <span className="ml-1 shrink-0 font-mono text-[11px] text-muted">{brushSize}px</span>
+        <span className="ml-1 min-w-[3.25rem] shrink-0 text-right font-mono text-[11px] tabular-nums text-muted">
+          {brushSize}px
+        </span>
         <Slider
           className="w-28 shrink-0"
+          aria-label={t('ui.maskBrushShortcut')}
           min={2}
-          max={Math.min(512, Math.max(width, height))}
+          max={maxBrush}
           step={2}
-          value={[brushSize]}
+          value={[Math.min(brushSize, maxBrush)]}
           onValueChange={([value]) => setAndPersistBrush(value)}
         />
         <div className="mx-1 h-6 w-px shrink-0 bg-line" />
@@ -527,7 +718,7 @@ export function MaskWorkspace({
           <Redo2 size={17} />
         </ToolButton>
         <div className="mx-1 h-6 w-px shrink-0 bg-line" />
-        <Button size="sm" variant="ghost" className="shrink-0 gap-1" onClick={onCancel}>
+        <Button size="sm" variant="ghost" className="shrink-0 gap-1" onClick={requestCancel}>
           <X size={14} /> {t('ui.cancel')}
         </Button>
         <Button
@@ -654,7 +845,9 @@ function ToolButton({
     <Button
       size="icon"
       variant={active ? 'default' : 'ghost'}
-      className="shrink-0"
+      aria-label={title}
+      aria-pressed={active}
+      className={cn('shrink-0', active && 'border-accent/40 bg-accent-soft text-accent-ink')}
       title={title}
       disabled={disabled}
       onClick={onClick}

@@ -6,7 +6,7 @@ import { access, mkdtemp, rm } from 'fs/promises'
 import { tmpdir } from 'os'
 import { basename, join, resolve } from 'path'
 import { promisify } from 'util'
-import { broadcast } from './ipc'
+import { broadcast } from './ipc/broadcast'
 import { t } from './i18n'
 import { snapshotBeforeNightly } from './db'
 import { getSetting, setSetting } from './db/settings'
@@ -32,12 +32,66 @@ const execFileP = promisify(execFile)
 const UPSTREAM_OWNER = 'sunanakgo'
 const UPSTREAM_NAME = 'NAIS3'
 const UPSTREAM_REPO = `${UPSTREAM_OWNER}/${UPSTREAM_NAME}`
+const RELEASE_PAGE = `https://github.com/${UPSTREAM_REPO}/releases/latest`
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
+/** 이 시간 동안 데이터가 한 바이트도 안 오면 연결이 죽은 것으로 본다 (와이파이 전환 등) */
+const DOWNLOAD_IDLE_TIMEOUT_MS = 30_000
+
+/** 다운로드 중 연결이 끊긴 오류 — 재시도로 해결되므로 릴리즈 페이지로 보내지 않는다 */
+class UpdateNetworkError extends Error {}
+
+const NETWORK_ERROR_CODES = new Set([
+  'ECONNRESET',
+  'ECONNREFUSED',
+  'ECONNABORTED',
+  'ETIMEDOUT',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ENETUNREACH',
+  'ENETDOWN',
+  'EHOSTUNREACH',
+  'EPIPE',
+  'UND_ERR_SOCKET',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT'
+])
+
+/** electron-updater(Electron net)·fetch(undici) 오류 중 네트워크 단절로 볼 것 */
+function isNetworkError(err: unknown): boolean {
+  if (err instanceof UpdateNetworkError) return true
+  for (let e: unknown = err, depth = 0; e && depth < 4; depth++) {
+    const { code, message } = e as { code?: unknown; message?: unknown }
+    if (typeof code === 'string' && NETWORK_ERROR_CODES.has(code)) return true
+    if (typeof message === 'string' && /net::ERR_|socket hang up/i.test(message)) return true
+    e = (e as { cause?: unknown }).cause
+  }
+  return false
+}
+
+/** 다운로드 실패를 화면에 알린다. 네트워크 단절이면 다시 시도하라고만 한다 */
+function reportDownloadError(err: unknown, version?: string | null): void {
+  const message = err instanceof Error ? err.message : String(err)
+  if (isNetworkError(err)) {
+    broadcast('update:status', { state: 'error', reason: 'network', message })
+    return
+  }
+  // 설치 실패 — macOS는 앱 포커스를 뺏지 않고 릴리즈 페이지를 뒤에 열 수 있다.
+  // Windows에는 그런 옵션이 없어 알림만 띄운다.
+  const releasePageOpened = process.platform === 'darwin'
+  broadcast('update:status', { state: 'error', reason: 'install', message, releasePageOpened })
+  if (releasePageOpened)
+    void shell.openExternal(version ? releasePage(version) : RELEASE_PAGE, { activate: false })
+}
 
 let channel: UpdateChannel = 'stable'
 /** 지금 버튼에 띄운 업데이트 버전 — 받기 전에 나이틀리인지 보고 백업한다 */
 let offeredVersion: string | null = null
 let started = false
+/** Windows: 지금 사용자가 누른 다운로드가 진행 중인지 */
+let winDownloading = false
+/** macOS 재시작 직전 정리 훅 (app.exit(0)은 before-quit를 건너뛴다) */
+let onBeforeExit: (() => void) | undefined
 
 /**
  * 나이틀리는 그 빌드를 만든 저장소의 나이틀리 릴리스를 읽는다 (build.yml이 app-update.yml을 그쪽으로
@@ -58,7 +112,7 @@ function nightlyRepo(): string {
 function releasePage(version: string): string {
   return isPrereleaseVersion(version)
     ? `https://github.com/${nightlyRepo()}/releases/tag/${NIGHTLY_TAG}`
-    : `https://github.com/${UPSTREAM_REPO}/releases/latest`
+    : RELEASE_PAGE
 }
 
 export function getUpdateChannel(): UpdateChannel {
@@ -88,7 +142,8 @@ export function setUpdateChannel(next: UpdateChannel): void {
  * 정식으로 돌아가면 지금 나이틀리보다 새 정식이 나올 때까지 기다린다 (channelOffers). 손으로 옛 버전을
  * 설치해 DB를 열 수 없으면 그 백업으로 되돌리기를 권한다 (index.ts).
  */
-export function setupUpdater(): void {
+export function setupUpdater(options?: { onBeforeExit?: () => void }): void {
+  onBeforeExit = options?.onBeforeExit
   if (!app.isPackaged) return // dev에선 확인 안 함
   channel = getUpdateChannel()
   started = true
@@ -118,8 +173,12 @@ export function setupUpdater(): void {
       // 자동 진행 — 잠깐 상태를 보여준 뒤 재시작 설치
       setTimeout(() => autoUpdater.quitAndInstall(), 1200)
     })
+    // 같은 실패가 error 이벤트와 downloadUpdate() reject로 두 번 올 수 있어 한 번만 알린다.
+    // 백그라운드 확인 실패는 조용히 넘긴다 (다운로드 중이 아닐 때의 error).
     autoUpdater.on('error', (err) => {
-      broadcast('update:status', { state: 'error', message: err?.message ?? String(err) })
+      if (!winDownloading) return
+      winDownloading = false
+      reportDownloadError(err, offeredVersion)
     })
   }
 
@@ -240,10 +299,19 @@ export function startUpdateDownload(): void {
     void downloadAndInstallMac()
     return
   }
+  if (winDownloading) return
   if (!backupBeforeNightly(offeredVersion)) return
-  void autoUpdater.downloadUpdate().catch((err) => {
-    broadcast('update:status', { state: 'error', message: err?.message ?? String(err) })
-  })
+  winDownloading = true
+  autoUpdater.downloadUpdate().then(
+    () => {
+      winDownloading = false
+    },
+    (err) => {
+      if (!winDownloading) return
+      winDownloading = false
+      reportDownloadError(err, offeredVersion)
+    }
+  )
 }
 
 // ─── macOS 커스텀 업데이터 ───────────────────────────────────────────
@@ -287,35 +355,22 @@ async function checkMacUpdate(): Promise<void> {
   }
 }
 
+let macDownloading = false
+
 async function downloadAndInstallMac(): Promise<void> {
   const update = macAsset
-  if (!update) return
+  if (!update || macDownloading) return
   if (!backupBeforeNightly(update.version)) return
+  macDownloading = true
   const { asset } = update
+  let tmp: string | null = null
   try {
     broadcast('update:status', { state: 'downloading', percent: 0 })
 
     // 1. zip 다운로드 (진행률 브로드캐스트)
-    const res = await fetch(asset.browser_download_url)
-    if (!res.ok || !res.body) throw new Error(t('ui.downloadFailedValue', res.status))
-    const tmp = await mkdtemp(join(tmpdir(), 'nais3-update-'))
+    tmp = await mkdtemp(join(tmpdir(), 'nais3-update-'))
     const zipPath = join(tmp, asset.name)
-    const out = createWriteStream(zipPath)
-    const reader = res.body.getReader()
-    let received = 0
-    let lastPct = -1
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      out.write(value)
-      received += value.length
-      const pct = Math.min(99, Math.round((received / asset.size) * 100))
-      if (pct !== lastPct) {
-        lastPct = pct
-        broadcast('update:status', { state: 'downloading', percent: pct })
-      }
-    }
-    await new Promise<void>((res2, rej) => out.end((e?: Error) => (e ? rej(e) : res2())))
+    await downloadMacZip(asset, zipPath)
 
     // 2. 압축 해제 (ditto — 심볼릭 링크·번들 구조 보존)
     const extractDir = join(tmp, 'extracted')
@@ -339,18 +394,67 @@ async function downloadAndInstallMac(): Promise<void> {
     // 4. 재시작
     broadcast('update:status', { state: 'downloaded' })
     setTimeout(() => {
-      app.relaunch()
-      app.exit(0)
+      try {
+        onBeforeExit?.()
+      } finally {
+        app.relaunch()
+        app.exit(0)
+      }
     }, 1200)
   } catch (e) {
-    // 권한 부족 등으로 실패하면 릴리즈 페이지로 폴백
-    broadcast('update:status', {
-      state: 'error',
-      message: t(
-        'ui.automaticInstallFailedOpeningTheReleasePageValue',
-        e instanceof Error ? e.message : String(e)
-      )
+    if (tmp) void rm(tmp, { recursive: true, force: true }).catch(() => {})
+    macDownloading = false
+    reportDownloadError(e, update.version)
+  }
+}
+
+/**
+ * zip을 받는다. 연결 단절(예외·응답 중단·무응답)은 UpdateNetworkError로 바꿔
+ * 재시도 안내로 이어지게 한다. HTTP 오류나 디스크 쓰기 실패는 그대로 던진다.
+ */
+async function downloadMacZip(asset: ReleaseAsset, zipPath: string): Promise<void> {
+  const abort = new AbortController()
+  let idle: ReturnType<typeof setTimeout> | undefined
+  const armIdle = (): void => {
+    clearTimeout(idle)
+    idle = setTimeout(() => abort.abort(), DOWNLOAD_IDLE_TIMEOUT_MS)
+  }
+  const out = createWriteStream(zipPath)
+  // 쓰기 실패는 write/end 콜백에서 받는다 — 처리 안 된 'error' 이벤트로 죽지 않게
+  out.on('error', () => {})
+  const network = <T>(p: Promise<T>): Promise<T> =>
+    p.catch((e: unknown) => {
+      throw new UpdateNetworkError(e instanceof Error ? e.message : String(e), { cause: e })
     })
-    void shell.openExternal(releasePage(update.version))
+  try {
+    armIdle()
+    const res = await network(fetch(asset.browser_download_url, { signal: abort.signal }))
+    if (!res.ok || !res.body) throw new Error(t('ui.downloadFailedValue', res.status))
+    const reader = res.body.getReader()
+    let received = 0
+    let lastPct = -1
+    for (;;) {
+      const { done, value } = await network(reader.read())
+      if (done) break
+      armIdle()
+      // 백프레셔 — 디스크가 느리면 버퍼가 비워질 때까지 기다린다
+      await new Promise<void>((ok, fail) =>
+        out.write(value, (e?: Error | null) => (e ? fail(e) : ok()))
+      )
+      received += value.length
+      const pct = Math.min(99, Math.round((received / asset.size) * 100))
+      if (pct !== lastPct) {
+        lastPct = pct
+        broadcast('update:status', { state: 'downloading', percent: pct })
+      }
+    }
+    // 오류 없이 스트림이 일찍 끝난 경우도 연결 단절
+    if (received < asset.size) {
+      throw new UpdateNetworkError(`received ${received} of ${asset.size} bytes`)
+    }
+    await new Promise<void>((ok, fail) => out.end((e?: Error | null) => (e ? fail(e) : ok())))
+  } finally {
+    clearTimeout(idle)
+    if (!out.writableFinished) out.destroy()
   }
 }

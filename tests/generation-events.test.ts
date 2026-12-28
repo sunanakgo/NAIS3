@@ -14,7 +14,7 @@ function item(id: string, state: QueueItemState): QueueItem {
 }
 
 function status(items: QueueItem[]): QueueStatus {
-  return { items, running: items.some((i) => i.state === 'pending'), delayMs: 0 }
+  return { items, running: items.some((i) => i.state === 'pending'), paused: false, delayMs: 0 }
 }
 
 describe('bindGenerationEvents batch completion alert', () => {

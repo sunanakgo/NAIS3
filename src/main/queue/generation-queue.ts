@@ -231,7 +231,7 @@ export class GenerationQueue extends EventEmitter {
   }
 
   private async run(): Promise<void> {
-    if (this.running) return
+    if (this.running || this.paused || this.closed) return
     this.running = true
     try {
       let next: QueueItem | undefined

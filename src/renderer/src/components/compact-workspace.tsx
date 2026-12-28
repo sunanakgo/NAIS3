@@ -72,6 +72,9 @@ function PaneTabs(): React.JSX.Element {
   const setPane = useLayoutStore((s) => s.setCompactPane)
   const centerMode = useLayoutStore((s) => s.centerMode)
   const generating = useGenerationStore((s) => isGenerating(s.queue))
+  const pausedIdle = useGenerationStore(
+    (s) => Boolean(s.queue?.paused) && !s.queue?.items.some((i) => i.state === 'generating')
+  )
   const page = PAGES.find((p) => p.id === centerMode)
   const tabs: { id: CompactPane; label: MessageId; icon: LucideIcon }[] = [
     { id: 'prompt', label: 'ui.prompt', icon: PenLine },
@@ -106,7 +109,10 @@ function PaneTabs(): React.JSX.Element {
               {tab.id === 'view' && generating && (
                 <span
                   aria-hidden
-                  className="absolute -right-1 -top-0.5 size-2 animate-pulse rounded-full bg-accent ring-2 ring-surface motion-reduce:animate-none"
+                  className={cn(
+                    'absolute -right-1 -top-0.5 size-2 rounded-full bg-accent ring-2 ring-surface motion-reduce:animate-none',
+                    !pausedIdle && 'animate-pulse'
+                  )}
                 />
               )}
             </span>

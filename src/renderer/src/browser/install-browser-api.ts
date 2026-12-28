@@ -66,6 +66,25 @@ let delayRandomization: GenerationDelayRandomization = {
 const queueControllers = new Map<string, AbortController>()
 const finishedQueue = new FinishedQueueLog()
 let queueRunning = false
+let queueReadyAt = 0
+const queueDelayWakers = new Set<() => void>()
+
+function wakeQueueDelay(): void {
+  for (const wake of [...queueDelayWakers]) wake()
+}
+
+function sleepQueueDelay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    if (queue.paused || !queue.items.some((item) => item.state === 'pending')) return resolve()
+    const done = (): void => {
+      clearTimeout(timer)
+      queueDelayWakers.delete(done)
+      resolve()
+    }
+    const timer = setTimeout(done, ms)
+    queueDelayWakers.add(done)
+  })
+}
 
 /** Copy for broadcasts/queries — like the desktop queue, the source image is left out */
 function queueSnapshot(): QueueStatus {
@@ -541,13 +560,19 @@ function browserVibeEncodingLabels(encodings: Record<string, string>, id: number
 }
 
 async function runQueue(): Promise<void> {
-  if (queueRunning) return
+  if (queueRunning || queue.paused) return
   queueRunning = true
   queue.running = true
   emit('queue:changed', queueSnapshot())
   try {
     let item = nextQueueItem()
     while (item) {
+      const wait = queueReadyAt - Date.now()
+      if (wait > 0) {
+        await sleepQueueDelay(wait)
+        item = nextQueueItem()
+        continue
+      }
       item.state = 'generating'
       emit('queue:changed', queueSnapshot())
       const controller = new AbortController()
@@ -678,15 +703,16 @@ async function runQueue(): Promise<void> {
         queueControllers.delete(item.id)
         markQueueItemFinished(item.id)
       }
+      if (queue.items.some((candidate) => candidate.state === 'pending')) {
+        queueReadyAt = Date.now() + randomizedGenerationDelayMs(queue.delayMs, delayRandomization)
+      }
       emit('queue:changed', queueSnapshot())
-      await new Promise((resolve) =>
-        setTimeout(resolve, randomizedGenerationDelayMs(queue.delayMs, delayRandomization))
-      )
       item = nextQueueItem()
     }
   } finally {
     queue.running = false
     queueRunning = false
+    if (!queue.items.some(isActiveQueueItem)) queueReadyAt = 0
     emit('queue:changed', queueSnapshot())
   }
 }
@@ -888,8 +914,10 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
   }
   if (channel === 'queue:setPaused') {
     const paused = request.paused === true
+    if (paused === queue.paused) return undefined
     if (paused && !queue.items.some(isActiveQueueItem)) return undefined
     queue.paused = paused
+    if (paused) wakeQueueDelay()
     emit('queue:changed', queueSnapshot())
     if (!paused) void runQueue()
     return undefined
@@ -903,6 +931,8 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
       }
       if (ids.has(item.id) && item.state === 'generating') queueControllers.get(item.id)?.abort()
     })
+    if (!queue.items.some(isActiveQueueItem)) queueReadyAt = 0
+    if (!queue.items.some((item) => item.state === 'pending')) wakeQueueDelay()
     emit('queue:changed', queueSnapshot())
     return undefined
   }

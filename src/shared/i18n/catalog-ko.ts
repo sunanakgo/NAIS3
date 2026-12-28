@@ -67,7 +67,8 @@ export const KO = {
   'ui.recoveryQueueRunning':
     '생성이 진행 중이거나 일시정지되어 있습니다. 끝나거나 취소한 뒤 복원하세요.',
   'ui.recoveryImportRunning': '백업을 불러오는 중입니다. 끝난 뒤 복원하세요.',
-  'ui.importQueueRunning': '생성이 진행 중입니다. 끝나거나 멈춘 뒤 불러오세요.',
+  'ui.importQueueRunning':
+    '생성이 진행 중이거나 일시정지되어 있습니다. 끝나거나 취소한 뒤 불러오세요.',
   'ui.onboardingRecoveryFound': '이전에 쓰던 데이터를 찾았습니다',
   'ui.recoverableBackups': '복원할 수 있는 백업',
   'ui.recoverableBackupsHint': '업데이트·가져오기·복원 직전에 앱이 데이터 폴더에 남긴 DB입니다.',

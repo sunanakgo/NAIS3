@@ -22,6 +22,15 @@ const queue = (...states: QueueItemState[]): QueueStatus =>
   ({
     items: states.map((state, i) => ({ id: String(i), state })),
     running: true,
+    paused: false,
+    delayMs: 0
+  }) as unknown as QueueStatus
+
+const pausedQueue = (running: boolean, ...states: QueueItemState[]): QueueStatus =>
+  ({
+    items: states.map((state, i) => ({ id: String(i), state })),
+    running,
+    paused: true,
     delayMs: 0
   }) as unknown as QueueStatus
 
@@ -104,5 +113,50 @@ describe('Android background generation', () => {
     expect(native.notificationPermission).toHaveBeenCalledTimes(1)
     expect(native.requestNotificationPermission).not.toHaveBeenCalled()
     expect(settings.alert_native).toBe('1')
+  })
+
+  it('hides the foreground service when paused and idle, and resumes with the same batch progress', async () => {
+    await launch()
+    follow(queue('generating', 'pending', 'pending'))
+    expect(native.showGeneration).toHaveBeenCalledTimes(1)
+    expect(native.showGeneration).toHaveBeenLastCalledWith(
+      expect.objectContaining({ done: 0, total: 3 })
+    )
+
+    // Pausing while the current image is still generating keeps the foreground service alive
+    follow(pausedQueue(true, 'generating', 'pending', 'pending'))
+    expect(native.hideGeneration).not.toHaveBeenCalled()
+
+    // Once the current image finishes and only pending items remain, stop the service
+    follow(pausedQueue(false, 'done', 'pending', 'pending'))
+    expect(native.hideGeneration).toHaveBeenCalledTimes(1)
+
+    // Another update while still paused and idle does not call hideGeneration again
+    follow(pausedQueue(false, 'done', 'pending', 'pending'))
+    expect(native.hideGeneration).toHaveBeenCalledTimes(1)
+
+    // Resuming restarts the service with the preserved batch count (done=1 of total=3)
+    follow(queue('done', 'generating', 'pending'))
+    expect(native.showGeneration).toHaveBeenCalledTimes(2)
+    expect(native.showGeneration).toHaveBeenLastCalledWith(
+      expect.objectContaining({ done: 1, total: 3 })
+    )
+  })
+
+  it('updates the preserved batch count when an item is cancelled while paused', async () => {
+    await launch()
+    follow(queue('generating', 'pending', 'pending'))
+    follow(pausedQueue(false, 'done', 'pending', 'pending'))
+    expect(native.hideGeneration).toHaveBeenCalledTimes(1)
+
+    // Cancel one pending item while paused; service stays hidden and total shrinks to 2
+    follow(pausedQueue(false, 'done', 'pending', 'cancelled'))
+    expect(native.hideGeneration).toHaveBeenCalledTimes(1)
+
+    // Resuming reports done=1 of total=2
+    follow(queue('done', 'generating', 'cancelled'))
+    expect(native.showGeneration).toHaveBeenLastCalledWith(
+      expect.objectContaining({ done: 1, total: 2 })
+    )
   })
 })

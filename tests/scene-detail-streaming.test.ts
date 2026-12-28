@@ -62,6 +62,7 @@ function queue(generating: boolean): QueueStatus {
       }
     ],
     running: generating,
+    paused: false,
     delayMs: 0
   }
 }

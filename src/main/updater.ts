@@ -66,6 +66,8 @@ function reportDownloadError(err: unknown): void {
 
 /** Windows: 지금 사용자가 누른 다운로드가 진행 중인지 */
 let winDownloading = false
+/** macOS 재시작 직전 정리 훅 (app.exit(0)은 before-quit를 건너뛴다) */
+let onBeforeExit: (() => void) | undefined
 
 /**
  * 자동 업데이트.
@@ -74,7 +76,8 @@ let winDownloading = false
  *   .app을 교체하고 재시작한다 (Tauri 방식). 최초 설치 때만 Gatekeeper를 넘기면
  *   이후 업데이트 파일은 앱이 받은 것이라 quarantine이 없어 재실행에 문제 없음.
  */
-export function setupUpdater(): void {
+export function setupUpdater(options?: { onBeforeExit?: () => void }): void {
+  onBeforeExit = options?.onBeforeExit
   if (!app.isPackaged) return // dev에선 확인 안 함
 
   if (process.platform === 'darwin') {
@@ -218,8 +221,12 @@ async function downloadAndInstallMac(): Promise<void> {
     // 4. 재시작
     broadcast('update:status', { state: 'downloaded' })
     setTimeout(() => {
-      app.relaunch()
-      app.exit(0)
+      try {
+        onBeforeExit?.()
+      } finally {
+        app.relaunch()
+        app.exit(0)
+      }
     }, 1200)
   } catch (e) {
     if (tmp) void rm(tmp, { recursive: true, force: true }).catch(() => {})

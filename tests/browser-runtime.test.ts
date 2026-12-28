@@ -711,4 +711,86 @@ describe('browser queue pause', () => {
     expect((await api.invoke('queue:status', undefined)).paused).toBe(false)
     expect(generation.started()).toBe(1)
   })
+
+  it('interrupts the inter-item delay on pause and preserves remaining wait on resume', async () => {
+    vi.useFakeTimers()
+    try {
+      const startedAt: number[] = []
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string) => {
+          if (url.endsWith('/generate')) {
+            startedAt.push(Date.now())
+            return Response.json({ base64: 'YQ==', payloadJson: '{}', vibeEncodings: [] })
+          }
+          return Response.json({ anlas: 100, tier: 'opus' })
+        })
+      )
+      await api.invoke('gen:setDelay', { ms: 1000 })
+      const { ids } = await api.invoke('queue:enqueue', { request: DEFAULT_REQUEST, count: 2 })
+      await vi.advanceTimersByTimeAsync(300)
+      expect(startedAt).toHaveLength(1)
+
+      await api.invoke('queue:setPaused', { paused: true })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(await api.invoke('queue:status', undefined)).toMatchObject({
+        running: false,
+        paused: true
+      })
+
+      // Redundant pause is a no-op and does not emit queue:changed
+      let changeCount = 0
+      const unsubscribe = api.on('queue:changed', () => {
+        changeCount++
+      })
+      try {
+        await api.invoke('queue:setPaused', { paused: true })
+        expect(changeCount).toBe(0)
+      } finally {
+        unsubscribe()
+      }
+
+      await vi.advanceTimersByTimeAsync(200)
+      await api.invoke('queue:setPaused', { paused: false })
+      await vi.advanceTimersByTimeAsync(499)
+      expect(startedAt).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(startedAt).toHaveLength(2)
+      expect(startedAt[1] - startedAt[0]).toBe(1000)
+      expect(await itemStates(ids)).toEqual(['done', 'done'])
+      expect(await api.invoke('queue:status', undefined)).toMatchObject({
+        running: false,
+        paused: false
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('interrupts the inter-item delay immediately when remaining pending items are cancelled', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string) => {
+          if (url.endsWith('/generate')) {
+            return Response.json({ base64: 'YQ==', payloadJson: '{}', vibeEncodings: [] })
+          }
+          return Response.json({ anlas: 100, tier: 'opus' })
+        })
+      )
+      await api.invoke('gen:setDelay', { ms: 5000 })
+      const { ids } = await api.invoke('queue:enqueue', { request: DEFAULT_REQUEST, count: 2 })
+      await vi.advanceTimersByTimeAsync(100)
+      expect(await itemStates(ids)).toEqual(['done', 'pending'])
+      expect((await api.invoke('queue:status', undefined)).running).toBe(true)
+
+      await api.invoke('queue:cancel', { ids: [ids[1]] })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(await itemStates(ids)).toEqual(['done', 'cancelled'])
+      expect((await api.invoke('queue:status', undefined)).running).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

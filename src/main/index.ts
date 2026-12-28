@@ -395,7 +395,8 @@ const startup = app.whenReady().then(async () => {
   if (process.platform === 'darwin' && !app.isPackaged && app.dock) app.dock.setIcon(icon)
 
   createWindow()
-  setupUpdater() // GitHub release 자동 업데이트 확인 (패키징된 앱에서만 실제 동작)
+  // macOS 업데이터는 app.exit(0)으로 재시작해 before-quit를 건너뛰므로 직전에 큐를 정리한다
+  setupUpdater({ onBeforeExit: () => queue.shutdown() }) // GitHub release 자동 업데이트 확인 (패키징된 앱에서만 실제 동작)
 
   app.on('activate', function () {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

@@ -19,23 +19,20 @@ vi.mock('electron', () => ({
     relaunch: electron.relaunch,
     exit: electron.exit
   },
-  BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
-  clipboard: {},
-  ClipboardItem: class {},
-  dialog: {},
+  BrowserWindow: {
+    getAllWindows: () => [],
+    getFocusedWindow: () => null
+  },
   ipcMain: {
     handle: (channel: string, handler: Handler) => electron.handlers.set(channel, handler)
-  },
-  nativeImage: {},
-  Notification: class {},
-  shell: {}
+  }
 }))
 
-// electron-updater loads the real electron through CJS require, which the mock above can't reach
-vi.mock('../src/main/updater', () => ({ startUpdateDownload: vi.fn() }))
-// These import their workers through electron-vite's ?modulePath, which plain Vitest would run
-vi.mock('../src/main/nai/token-counter', () => ({ countPromptTokens: vi.fn() }))
-vi.mock('../src/main/tags', () => ({ searchTags: vi.fn() }))
+const showOpenDialog = vi.hoisted(() => vi.fn())
+vi.mock('../src/main/dialogs', () => ({
+  showOpenDialog,
+  showSaveDialog: vi.fn()
+}))
 
 const restoreRecoverableBackup = vi.hoisted(() => vi.fn())
 vi.mock('../src/main/backup/recovery', async (original) => ({
@@ -45,6 +42,7 @@ vi.mock('../src/main/backup/recovery', async (original) => ({
 
 const REQ = {} as GenerationRequest
 type RestoreResult = IpcInvokeMap['backup:restore']['res']
+type ImportResult = IpcInvokeMap['backup:import']['res']
 
 /** Generation the test finishes itself; each test gets fresh resolvers on the shared queue */
 let resolvers: ((path: string) => void)[] = []
@@ -57,13 +55,13 @@ const queue = new GenerationQueue(
 queue.setDelayMs(0)
 
 beforeAll(async () => {
-  const { registerIpcHandlers } = await import('../src/main/ipc')
-  // Registration subscribes to the queue, so all tests share this one queue
-  registerIpcHandlers({ dbVersion: 0, queue })
+  const { registerBackupHandlers } = await import('../src/main/ipc/backup')
+  registerBackupHandlers({ dbVersion: 0, queue })
 })
 beforeEach(() => {
   resolvers = []
   restoreRecoverableBackup.mockReset()
+  showOpenDialog.mockReset().mockResolvedValue({ canceled: true, filePaths: [] })
   electron.relaunch.mockReset()
   electron.exit.mockReset()
 })
@@ -86,8 +84,15 @@ function restore(): RestoreResult {
   return handler({}, { id: 'backup-1' }) as RestoreResult
 }
 
+function importBackup(): Promise<ImportResult> {
+  const handler = electron.handlers.get('backup:import')
+  if (!handler) throw new Error('backup:import is not registered')
+  return handler({}, undefined) as Promise<ImportResult>
+}
+
 // No database is open here, so the main-process t() falls back to Korean
-const QUEUE_BUSY = translate('ko', 'ui.recoveryQueueRunning', [])
+const RESTORE_QUEUE_BUSY = translate('ko', 'ui.recoveryQueueRunning', [])
+const IMPORT_QUEUE_BUSY = translate('ko', 'ui.importQueueRunning', [])
 
 describe('backup:restore queue guard', () => {
   it('refuses while the queue is paused with pending items even though running is false', async () => {
@@ -98,7 +103,7 @@ describe('backup:restore queue guard', () => {
     await vi.waitFor(() => expect(queue.status().running).toBe(false))
     expect(queue.status()).toMatchObject({ running: false, paused: true })
 
-    expect(restore()).toEqual({ error: QUEUE_BUSY })
+    expect(restore()).toEqual({ error: RESTORE_QUEUE_BUSY })
     expect(restoreRecoverableBackup).not.toHaveBeenCalled()
   })
 
@@ -106,7 +111,7 @@ describe('backup:restore queue guard', () => {
     queue.enqueue({ ...REQ, seed: 1 }, 1)
     await vi.waitFor(() => expect(resolvers).toHaveLength(1))
 
-    expect(restore()).toEqual({ error: QUEUE_BUSY })
+    expect(restore()).toEqual({ error: RESTORE_QUEUE_BUSY })
     expect(restoreRecoverableBackup).not.toHaveBeenCalled()
   })
 
@@ -118,7 +123,7 @@ describe('backup:restore queue guard', () => {
     resolvers[0]('/1.png')
     await vi.advanceTimersByTimeAsync(0)
     expect(queue.status()).toMatchObject({ running: false, paused: true })
-    expect(restore()).toEqual({ error: QUEUE_BUSY })
+    expect(restore()).toEqual({ error: RESTORE_QUEUE_BUSY })
 
     queue.cancel([ids[1]])
     expect(queue.status()).toMatchObject({ running: false, paused: false })
@@ -127,5 +132,55 @@ describe('backup:restore queue guard', () => {
     await vi.advanceTimersByTimeAsync(600)
     expect(electron.relaunch).toHaveBeenCalledTimes(1)
     expect(electron.exit).toHaveBeenCalledWith(0)
+  })
+})
+
+describe('backup:import queue guard', () => {
+  it('refuses while the queue is paused with pending items even though running is false', async () => {
+    queue.enqueue({ ...REQ, seed: 1 }, 3)
+    await vi.waitFor(() => expect(resolvers).toHaveLength(1))
+    queue.setPaused(true)
+    resolvers[0]('/1.png')
+    await vi.waitFor(() => expect(queue.status().running).toBe(false))
+    expect(queue.status()).toMatchObject({ running: false, paused: true })
+
+    expect(await importBackup()).toEqual({ error: IMPORT_QUEUE_BUSY })
+    expect(showOpenDialog).not.toHaveBeenCalled()
+  })
+
+  it('refuses while an item is generating', async () => {
+    queue.enqueue({ ...REQ, seed: 1 }, 1)
+    await vi.waitFor(() => expect(resolvers).toHaveLength(1))
+
+    expect(await importBackup()).toEqual({ error: IMPORT_QUEUE_BUSY })
+    expect(showOpenDialog).not.toHaveBeenCalled()
+  })
+
+  it('refuses after the file dialog closes if the queue became paused with pending items meanwhile', async () => {
+    showOpenDialog.mockImplementationOnce(async () => {
+      queue.enqueue({ ...REQ, seed: 1 }, 2)
+      await vi.waitFor(() => expect(resolvers).toHaveLength(1))
+      queue.setPaused(true)
+      resolvers[0]('/1.png')
+      await vi.waitFor(() => expect(queue.status().running).toBe(false))
+      return { canceled: false, filePaths: ['/tmp/backup.nais'] }
+    })
+
+    expect(await importBackup()).toEqual({ error: IMPORT_QUEUE_BUSY })
+    expect(showOpenDialog).toHaveBeenCalledTimes(1)
+  })
+
+  it('allows opening the import dialog once paused items are cancelled', async () => {
+    const ids = queue.enqueue({ ...REQ, seed: 1 }, 2)
+    await vi.waitFor(() => expect(resolvers).toHaveLength(1))
+    queue.setPaused(true)
+    resolvers[0]('/1.png')
+    await vi.waitFor(() => expect(queue.status().running).toBe(false))
+    expect(await importBackup()).toEqual({ error: IMPORT_QUEUE_BUSY })
+
+    queue.cancel([ids[1]])
+    expect(queue.status()).toMatchObject({ running: false, paused: false })
+    expect(await importBackup()).toEqual({ canceled: true })
+    expect(showOpenDialog).toHaveBeenCalledTimes(1)
   })
 })

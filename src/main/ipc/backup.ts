@@ -26,6 +26,14 @@ function localDateStamp(date = new Date()): string {
   return `${year}-${month}-${day}`
 }
 
+function queueBusy(ctx: IpcContext): boolean {
+  const status = ctx.queue.status()
+  return (
+    status.running ||
+    status.items.some((item) => item.state === 'pending' || item.state === 'generating')
+  )
+}
+
 export function registerBackupHandlers(ctx: IpcContext): void {
   handle('backup:export', async () => {
     const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
@@ -63,7 +71,7 @@ export function registerBackupHandlers(ctx: IpcContext): void {
   let backupImportInFlight = false
 
   handle('backup:import', async () => {
-    if (ctx.queue.status().running) return { error: t('ui.importQueueRunning') }
+    if (queueBusy(ctx)) return { error: t('ui.importQueueRunning') }
     if (backupImportInFlight) return { canceled: true as const }
     backupImportInFlight = true
     try {
@@ -74,11 +82,11 @@ export function registerBackupHandlers(ctx: IpcContext): void {
         properties: ['openFile']
       })
       if (result.canceled || !result.filePaths[0]) return { canceled: true as const }
-      if (ctx.queue.status().running) return { error: t('ui.importQueueRunning') }
+      if (queueBusy(ctx)) return { error: t('ui.importQueueRunning') }
       const filePath = result.filePaths[0]
       // 가져오기는 대상 테이블을 비우고 다시 채운다 — 직전 상태를 남기지 못하면 아무것도 바꾸지 않는다
       const takeSnapshot = async (): Promise<void> => {
-        if (ctx.queue.status().running) throw new Error(t('ui.importQueueRunning'))
+        if (queueBusy(ctx)) throw new Error(t('ui.importQueueRunning'))
         try {
           await snapshotBeforeImportAsync()
         } catch (error) {
@@ -165,11 +173,7 @@ export function registerBackupHandlers(ctx: IpcContext): void {
   handle('backup:restore', ({ id }) => {
     // 생성 결과를 쓰거나 백업을 불러오는 도중에 DB를 닫지 않는다. 일시정지 중엔 running이 false여도 대기 항목이
     // 씬 예약을 들고 있다 — 복원 재시작(app.exit)은 before-quit를 건너뛰어 그 예약이 사라진다
-    const queue = ctx.queue.status()
-    const queueBusy =
-      queue.running ||
-      queue.items.some((item) => item.state === 'pending' || item.state === 'generating')
-    if (queueBusy) return { error: t('ui.recoveryQueueRunning') }
+    if (queueBusy(ctx)) return { error: t('ui.recoveryQueueRunning') }
     if (backupImportInFlight) return { error: t('ui.recoveryImportRunning') }
     try {
       restoreRecoverableBackup(id)

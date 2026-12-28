@@ -69,7 +69,8 @@ export const EN = {
   'ui.recoveryQueueRunning':
     'Generation is in progress or paused. Restore after it finishes or is cancelled.',
   'ui.recoveryImportRunning': 'A backup is being imported. Restore after it finishes.',
-  'ui.importQueueRunning': 'Generation is in progress. Import after it finishes or is stopped.',
+  'ui.importQueueRunning':
+    'Generation is in progress or paused. Import after it finishes or is cancelled.',
   'ui.onboardingRecoveryFound': 'Found your earlier data',
   'ui.recoverableBackups': 'Restorable backups',
   'ui.recoverableBackupsHint':

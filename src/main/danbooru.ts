@@ -44,6 +44,10 @@ export function disconnectDanbooruAccount(): void {
   client.clearCache()
 }
 
+export function cancelDanbooruWiki(rawTag?: string): void {
+  client.cancelPendingWiki(rawTag)
+}
+
 /** 태그 하나의 위키 요약. refresh면 캐시를 건너뛴다 */
 export function getDanbooruWiki(rawTag: string, refresh = false): Promise<DanbooruWikiResult> {
   return client.wiki(

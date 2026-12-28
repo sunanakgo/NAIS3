@@ -313,13 +313,17 @@ async function route(
   }
 
   if (path === 'tags') {
+    if (body.exact === true) {
+      const hit = tags().exact(String(body.query ?? ''))
+      return { items: hit ? [hit] : [] }
+    }
     return { items: tags().search(String(body.query ?? ''), Number(body.limit)) }
   }
 
   // 단부루 결과는 { error } 모양도 정상 응답이므로 result로 감싸 보낸다 (gateway()는 error를 예외로 본다)
   if (path === 'danbooru-verify') {
     return {
-      result: await danbooru().verify(String(body.userId ?? ''), String(body.apiKey ?? ''))
+      result: await danbooru().verify(String(body.userId ?? ''), String(body.apiKey ?? ''), signal)
     }
   }
 
@@ -329,9 +333,20 @@ async function route(
         String(body.tag ?? ''),
         danbooruCredentials(body.credentials),
         isWikiTranslationTarget(body.lang) ? body.lang : null,
-        body.refresh === true
+        body.refresh === true,
+        signal
       )
     }
+  }
+
+  if (path === 'danbooru-clear-cache') {
+    danbooruClient?.clearCache()
+    return { ok: true }
+  }
+
+  if (path === 'danbooru-cancel-wiki') {
+    danbooruClient?.cancelPendingWiki(typeof body.tag === 'string' ? body.tag : undefined)
+    return { ok: true }
   }
 
   throw new Error(`Unknown browser gateway route: ${path}`)
@@ -339,14 +354,16 @@ async function route(
 
 let danbooruClient: DanbooruClient | null = null
 function danbooru(): DanbooruClient {
-  danbooruClient ??= createDanbooruClient({
-    version: () =>
-      String(
-        (JSON.parse(readFileSync(resolve('package.json'), 'utf8')) as { version?: unknown })
-          .version ?? '0'
-      ),
-    findTag: async (name) => tags().exact(name)
-  })
+  if (!danbooruClient) {
+    const version = String(
+      (JSON.parse(readFileSync(resolve('package.json'), 'utf8')) as { version?: unknown })
+        .version ?? '0'
+    )
+    danbooruClient = createDanbooruClient({
+      version: () => version,
+      findTag: async (name) => tags().exact(name)
+    })
+  }
   return danbooruClient
 }
 

@@ -11,18 +11,38 @@ export const DANBOORU_SITE = 'https://danbooru.donmai.us'
 export type DanbooruErrorCode =
   'noAccount' | 'userNotFound' | 'unauthorized' | 'challenge' | 'rateLimited' | 'network' | 'http'
 
+const DANBOORU_HOST_RE = /^(?:[a-z0-9-]+\.)?donmai\.us$/i
+
 /**
  * 사용자가 넣은 단부루 숫자 ID. `123456`, `#123456`, `user #123456`, 프로필 주소
  * (`https://danbooru.donmai.us/users/123456`)를 받는다. 알아볼 수 없으면 null
  */
 export function parseDanbooruUserId(input: string): number | null {
   const text = input.trim()
-  const match =
-    /^(?:user\s*)?#?\s*(\d+)$/i.exec(text) ??
-    /^(?:https?:\/\/)?[^/\s]*\/users\/(\d+)\/?(?:[?#].*)?$/i.exec(text)
-  if (!match) return null
-  const id = Number(match[1])
-  return Number.isSafeInteger(id) && id > 0 ? id : null
+  if (!text) return null
+  const direct =
+    /^(\d+)$/.exec(text) ?? /^#\s*(\d+)$/.exec(text) ?? /^user(?:\s*#\s*|\s+)(\d+)$/i.exec(text)
+  if (direct) {
+    const id = Number(direct[1])
+    return Number.isSafeInteger(id) && id > 0 ? id : null
+  }
+  if (/\s/.test(text)) return null
+  try {
+    const parsed = new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`)
+    if (
+      (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+      DANBOORU_HOST_RE.test(parsed.hostname)
+    ) {
+      const pathMatch = /^\/users\/(\d+)\/?$/.exec(parsed.pathname)
+      if (pathMatch) {
+        const id = Number(pathMatch[1])
+        return Number.isSafeInteger(id) && id > 0 ? id : null
+      }
+    }
+  } catch {
+    return null
+  }
+  return null
 }
 
 export interface DanbooruAccountInfo {
@@ -104,7 +124,7 @@ export function categoryName(category: unknown): string | null {
 }
 
 export function wikiPageUrl(tag: string): string {
-  return `${DANBOORU_SITE}/wiki_pages/${encodeURIComponent(tag)}`
+  return `${DANBOORU_SITE}/wiki_pages/show_or_new?title=${encodeURIComponent(tag)}`
 }
 
 /** NAI 표기(공백) → 단부루 표기(밑줄, 소문자) */
@@ -127,7 +147,7 @@ export interface PromptTagHit {
 }
 
 /**
- * offset 글자가 속한 태그. 주석(`#` 뒤)·조각(`<이름>`)·숫자뿐인 토막·빈 자리는 null.
+ * offset 글자가 속한 태그. 주석 줄(`#`로 시작)·조각(`<이름>`)·숫자뿐인 토막·빈 자리는 null.
  * 가중치 구문(`1.2::tag::`, `{}`, `[]`)과 NAI 접두어(`artist:`)는 벗긴다.
  */
 export function promptTagAt(text: string, offset: number): PromptTagHit | null {
@@ -135,10 +155,16 @@ export function promptTagAt(text: string, offset: number): PromptTagHit | null {
   if (SEGMENT_SEPARATORS.test(text[offset])) return null
 
   const lineStart = text.lastIndexOf('\n', offset - 1) + 1
-  const beforeInLine = text.slice(lineStart, offset)
-  if (beforeInLine.includes('#')) return null
-  // 닫히지 않은 `<` 안 = 조각 이름
-  if (beforeInLine.lastIndexOf('<') > beforeInLine.lastIndexOf('>')) return null
+  const nextNewline = text.indexOf('\n', offset)
+  const lineEnd = nextNewline === -1 ? text.length : nextNewline
+  const line = text.slice(lineStart, lineEnd)
+  // removeComments·commentSpans와 동일 규칙: 줄 첫머리가 `#`인 줄만 주석 (줄 중간 `#`는 태그)
+  if (line.trimStart().startsWith('#')) return null
+  // prompt-weights.ts와 동일 규칙: 짝이 맞는 `<...>` 조각 안만 제외 (`<3` 같은 이모티콘은 줄을 막지 않음)
+  for (const m of line.matchAll(/<[^<>\n]+>/g)) {
+    const fragStart = lineStart + m.index
+    if (offset >= fragStart && offset < fragStart + m[0].length) return null
+  }
 
   let start = offset
   while (start > 0 && !SEGMENT_SEPARATORS.test(text[start - 1])) start--
@@ -154,10 +180,13 @@ export function promptTagAt(text: string, offset: number): PromptTagHit | null {
   if (weight) {
     start += weight[0].length
     segment = segment.slice(weight[0].length)
+    const afterWeightLead = segment.length - segment.trimStart().length
+    start += afterWeightLead
+    segment = segment.slice(afterWeightLead)
   }
   const closing = segment.indexOf('::')
   if (closing !== -1) segment = segment.slice(0, closing)
-  // `::` 뒤나 앞(가중치 숫자) 위를 가리키고 있었다면 태그 위가 아니다
+  // `::` 뒤나 앞(가중치 숫자·공백) 위를 가리키고 있었다면 태그 위가 아니다
   if (offset < start || offset >= start + segment.length) return null
 
   const prefix = NAI_PREFIX.exec(segment)
@@ -181,8 +210,8 @@ const STOP_SECTION_RE =
 
 /** `[expand]...[/expand]`처럼 짝이 맞는 블록 태그를 통째로 지운다 */
 function stripBlockTag(text: string, tagName: string): string {
-  const openRe = new RegExp(`^\\[${tagName}(?:=[^\\]]*)?\\]$`, 'i')
-  const combinedRe = new RegExp(`(\\[${tagName}(?:=[^\\]]*)?\\]|\\[\\/${tagName}\\])`, 'gi')
+  const openRe = new RegExp(`^\\[${tagName}(?:[=\\s][^\\]]*)?\\]$`, 'i')
+  const combinedRe = new RegExp(`(\\[${tagName}(?:[=\\s][^\\]]*)?\\]|\\[\\/${tagName}\\])`, 'gi')
   let out = ''
   let depth = 0
   let lastIndex = 0

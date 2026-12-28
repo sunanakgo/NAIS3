@@ -6,9 +6,11 @@
  *   User-Agent에 `user #<숫자 ID>`가 없는 API 요청을 막으므로, 연결 확인을 포함한 모든 요청에
  *   `User-Agent: NAIS3/x (user #id)`를 붙인다. 계정 이름(Basic 인증에 필요)은 ID로 받아 온다.
  * - 요청은 하나씩, 최소 1초 간격 (danbooru-uploader와 같은 간격).
+ * - 계정 확인(verify)은 대기 중인 호버 위키 요청보다 우선 처리한다.
+ * - 새 호버 위키 요청이 들어오면 아직 시작되지 않은 이전 호버 대기열을 취소해 1초 슬롯을 낭비하지 않는다.
  * - 로컬 태그 목록에 없는 이름은 묻지 않는다. 결과·실패는 메모리에 캐시하고 같은
  *   태그의 동시 요청은 하나로 합친다.
- * - 429면 Retry-After 동안 모든 요청을 멈춘다.
+ * - 429면 Retry-After(최대 5분) 동안 모든 요청을 멈춘다.
  */
 import {
   DANBOORU_SITE,
@@ -27,6 +29,7 @@ import {
 const REQUEST_INTERVAL_MS = 1000
 const REQUEST_TIMEOUT_MS = 15_000
 const DEFAULT_RETRY_AFTER_MS = 60_000
+const MAX_RETRY_AFTER_MS = 5 * 60 * 1000
 const HIT_TTL_MS = 6 * 60 * 60 * 1000
 const ERROR_TTL_MS = 5 * 60 * 1000
 const CACHE_LIMIT = 500
@@ -60,15 +63,19 @@ export interface DanbooruClient {
    */
   verify(
     userIdInput: string,
-    apiKey: string
+    apiKey: string,
+    signal?: AbortSignal
   ): Promise<{ credentials: DanbooruCredentials } | DanbooruFailure>
   /** 태그 하나의 위키 요약. lang이 있으면 번역, refresh면 캐시를 건너뛴다 */
   wiki(
     rawTag: string,
     auth: DanbooruCredentials | null,
     lang: string | null,
-    refresh?: boolean
+    refresh?: boolean,
+    signal?: AbortSignal
   ): Promise<DanbooruWikiResult>
+  /** 대기 중이거나 진행 중인 위키 조회를 취소한다 (rawTag 생략 시 전체) */
+  cancelPendingWiki(rawTag?: string): void
   clearCache(): void
 }
 
@@ -80,6 +87,12 @@ export class DanbooruError extends Error {
     readonly detail?: string
   ) {
     super(status ? `${code} (HTTP ${status})` : code)
+  }
+}
+
+class CancelledError extends Error {
+  constructor() {
+    super('cancelled')
   }
 }
 
@@ -98,7 +111,21 @@ interface TagRow {
 
 type CacheEntry = { expires: number; value: Promise<DanbooruWikiResult> }
 
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+interface QueuedTask<T> {
+  priority: 'high' | 'normal'
+  signal?: AbortSignal
+  run: () => Promise<T>
+  resolve: (value: T) => void
+  reject: (error: unknown) => void
+  detach?: () => void
+}
+
+interface ActiveWiki {
+  id: number
+  tag: string
+  controller: AbortController
+  started: boolean
+}
 
 function authHeader(username: string, apiKey: string): string {
   return `Basic ${Buffer.from(`${username}:${apiKey}`, 'utf-8').toString('base64')}`
@@ -106,8 +133,19 @@ function authHeader(username: string, apiKey: string): string {
 
 function isChallenge(response: Response): boolean {
   if (response.headers.get('cf-mitigated')) return true
+  // 502/503/504 등 5xx 게이트웨이 HTML 오류 페이지는 Cloudflare 챌린지가 아니라 서버 오류다
+  if (response.status >= 500) return false
   const type = response.headers.get('content-type') ?? ''
   return !type.includes('json')
+}
+
+function cancelBody(response: Response): void {
+  void response.body?.cancel().catch(() => undefined)
+}
+
+function combinedTimeoutSignal(signal?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+  return signal ? AbortSignal.any([timeout, signal]) : timeout
 }
 
 const MAX_DETAIL_LENGTH = 200
@@ -133,11 +171,17 @@ function toErrorResult(error: unknown): DanbooruFailure {
 
 export function createDanbooruClient(options: DanbooruClientOptions): DanbooruClient {
   const fetchImpl: FetchLike = options.fetch ?? ((url, init) => fetch(url, init))
-  let queue: Promise<unknown> = Promise.resolve()
+  const pendingTasks: QueuedTask<unknown>[] = []
+  let draining = false
+  let waitTimer: ReturnType<typeof setTimeout> | null = null
+  let waitResolve: (() => void) | null = null
   let lastRequestAt = 0
   let blockedUntil = 0
+  let cacheGeneration = 0
   const cache = new Map<string, CacheEntry>()
   const translations = new Map<string, Promise<string>>()
+  const activeWikis = new Map<number, ActiveWiki>()
+  let nextWikiId = 1
 
   function userAgent(userId: number): string {
     let version = '0'
@@ -149,84 +193,237 @@ export function createDanbooruClient(options: DanbooruClientOptions): DanbooruCl
     return `NAIS3/${version} (user #${userId})`
   }
 
-  /** 큐에 넣어 한 번에 하나씩, 1초 간격으로 보낸다 */
-  function enqueue<T>(task: () => Promise<T>): Promise<T> {
-    const run = queue.then(async () => {
-      const now = Date.now()
-      if (now < blockedUntil) throw new DanbooruError('rateLimited', 429)
-      const wait = lastRequestAt + REQUEST_INTERVAL_MS - now
-      if (wait > 0) await sleep(wait)
-      try {
-        return await task()
-      } finally {
-        lastRequestAt = Date.now()
-      }
-    })
-    queue = run.catch(() => undefined)
-    return run
+  function wakeWaiter(): void {
+    if (waitTimer) {
+      clearTimeout(waitTimer)
+      waitTimer = null
+    }
+    if (waitResolve) {
+      const resolve = waitResolve
+      waitResolve = null
+      resolve()
+    }
   }
 
-  async function getJson(path: string, auth: RequestAuth): Promise<unknown> {
-    return enqueue(async () => {
-      let response: Response
-      try {
-        response = await fetchImpl(`${DANBOORU_SITE}${path}`, {
-          method: 'GET',
-          headers: {
-            Accept: 'application/json',
-            'User-Agent': userAgent(auth.userId),
-            ...(auth.username && auth.apiKey
-              ? { Authorization: authHeader(auth.username, auth.apiKey) }
-              : {})
-          },
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-        })
-      } catch {
-        throw new DanbooruError('network')
-      }
-
-      if (response.status === 429) {
-        const seconds = Number(response.headers.get('retry-after'))
-        blockedUntil =
-          Date.now() +
-          (Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : DEFAULT_RETRY_AFTER_MS)
-        throw new DanbooruError('rateLimited', 429)
-      }
-      if (isChallenge(response)) throw new DanbooruError('challenge', response.status)
-      // 키가 틀렸는지 권한이 없는지는 응답 코드로 믿고 가릴 수 없다 — 단부루의 설명을 같이 넘긴다
-      if (response.status === 401 || response.status === 403) {
-        throw new DanbooruError('unauthorized', response.status, await errorDetail(response))
-      }
-      if (!response.ok) {
-        throw new DanbooruError('http', response.status, await errorDetail(response))
-      }
-      try {
-        return await response.json()
-      } catch {
-        throw new DanbooruError('challenge', response.status)
-      }
+  function sleepInterruptible(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      waitResolve = resolve
+      waitTimer = setTimeout(() => {
+        waitTimer = null
+        waitResolve = null
+        resolve()
+      }, ms)
     })
   }
 
-  function remember(key: string, value: Promise<DanbooruWikiResult>, ttl: number): void {
+  function popNextTask(): QueuedTask<unknown> | undefined {
+    const highIndex = pendingTasks.findIndex((task) => task.priority === 'high')
+    const index = highIndex !== -1 ? highIndex : 0
+    const [task] = pendingTasks.splice(index, 1)
+    task?.detach?.()
+    return task
+  }
+
+  async function drain(): Promise<void> {
+    if (draining) return
+    draining = true
+    try {
+      while (pendingTasks.length > 0) {
+        const now = Date.now()
+        if (now < blockedUntil) {
+          const task = popNextTask()
+          if (!task) break
+          task.reject(new DanbooruError('rateLimited', 429))
+          continue
+        }
+        const wait = lastRequestAt + REQUEST_INTERVAL_MS - now
+        if (wait > 0) {
+          await sleepInterruptible(wait)
+          continue
+        }
+        const task = popNextTask()
+        if (!task) break
+        if (task.signal?.aborted) {
+          task.reject(new CancelledError())
+          continue
+        }
+        if (Date.now() < blockedUntil) {
+          task.reject(new DanbooruError('rateLimited', 429))
+          continue
+        }
+        try {
+          const value = await task.run()
+          task.resolve(value)
+        } catch (error) {
+          task.reject(error)
+        } finally {
+          lastRequestAt = Date.now()
+        }
+      }
+    } finally {
+      draining = false
+      if (pendingTasks.length > 0) void drain()
+    }
+  }
+
+  /** 우선순위 큐에 넣어 한 번에 하나씩, 1초 간격으로 보낸다 (high = verify 우선) */
+  function enqueue<T>(
+    run: () => Promise<T>,
+    opts: { priority: 'high' | 'normal'; signal?: AbortSignal }
+  ): Promise<T> {
+    if (opts.signal?.aborted) return Promise.reject(new CancelledError())
+    return new Promise<T>((resolve, reject) => {
+      const task: QueuedTask<T> = {
+        priority: opts.priority,
+        signal: opts.signal,
+        run,
+        resolve,
+        reject
+      }
+      if (opts.signal) {
+        const onAbort = (): void => {
+          const idx = pendingTasks.indexOf(task as QueuedTask<unknown>)
+          if (idx !== -1) {
+            pendingTasks.splice(idx, 1)
+            if (pendingTasks.length === 0) wakeWaiter()
+            reject(new CancelledError())
+          }
+        }
+        opts.signal.addEventListener('abort', onAbort, { once: true })
+        task.detach = () => opts.signal?.removeEventListener('abort', onAbort)
+      }
+      pendingTasks.push(task as QueuedTask<unknown>)
+      void drain()
+    })
+  }
+
+  async function getJson(
+    path: string,
+    auth: RequestAuth,
+    opts: { priority: 'high' | 'normal'; signal?: AbortSignal; onStart?: () => void }
+  ): Promise<unknown> {
+    return enqueue(
+      async () => {
+        if (opts.signal?.aborted) throw new CancelledError()
+        opts.onStart?.()
+        let response: Response
+        try {
+          response = await fetchImpl(`${DANBOORU_SITE}${path}`, {
+            method: 'GET',
+            headers: {
+              Accept: 'application/json',
+              'User-Agent': userAgent(auth.userId),
+              ...(auth.username && auth.apiKey
+                ? { Authorization: authHeader(auth.username, auth.apiKey) }
+                : {})
+            },
+            signal: combinedTimeoutSignal(opts.signal)
+          })
+        } catch {
+          if (opts.signal?.aborted) throw new CancelledError()
+          throw new DanbooruError('network')
+        }
+
+        if (response.status === 429) {
+          const seconds = Number(response.headers.get('retry-after'))
+          const retryMs =
+            Number.isFinite(seconds) && seconds > 0
+              ? Math.min(seconds * 1000, MAX_RETRY_AFTER_MS)
+              : DEFAULT_RETRY_AFTER_MS
+          blockedUntil = Date.now() + retryMs
+          cancelBody(response)
+          throw new DanbooruError('rateLimited', 429)
+        }
+        if (isChallenge(response)) {
+          cancelBody(response)
+          throw new DanbooruError('challenge', response.status)
+        }
+        // 키가 틀렸는지 권한이 없는지는 응답 코드로 믿고 가릴 수 없다 — 단부루의 설명을 같이 넘긴다
+        if (response.status === 401 || response.status === 403) {
+          const detail = await errorDetail(response)
+          if (opts.signal?.aborted) throw new CancelledError()
+          throw new DanbooruError('unauthorized', response.status, detail)
+        }
+        if (!response.ok) {
+          const detail = await errorDetail(response)
+          if (opts.signal?.aborted) throw new CancelledError()
+          throw new DanbooruError('http', response.status, detail)
+        }
+        try {
+          return await response.json()
+        } catch {
+          if (opts.signal?.aborted) throw new CancelledError()
+          throw new DanbooruError('challenge', response.status)
+        }
+      },
+      { priority: opts.priority, signal: opts.signal }
+    )
+  }
+
+  function remember(
+    key: string,
+    value: Promise<DanbooruWikiResult>,
+    ttl: number,
+    gen: number
+  ): void {
+    if (gen !== cacheGeneration) return
     cache.delete(key)
     cache.set(key, { expires: Date.now() + ttl, value })
     while (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value as string)
   }
 
-  async function lookupTag(name: string, auth: DanbooruCredentials): Promise<TagRow | null> {
+  function supersedeQueuedWikis(): void {
+    for (const active of activeWikis.values()) {
+      if (!active.started) active.controller.abort()
+    }
+  }
+
+  function cancelPendingWiki(rawTag?: string): void {
+    if (rawTag !== undefined) {
+      const query = toDanbooruTagName(rawTag)
+      if (!query) return
+      for (const active of activeWikis.values()) {
+        if (active.tag === query) active.controller.abort()
+      }
+      return
+    }
+    for (const active of activeWikis.values()) {
+      active.controller.abort()
+    }
+  }
+
+  function clearCache(): void {
+    cacheGeneration++
+    cache.clear()
+    translations.clear()
+    cancelPendingWiki()
+  }
+
+  async function lookupTag(
+    name: string,
+    auth: DanbooruCredentials,
+    signal: AbortSignal,
+    onStart: () => void
+  ): Promise<TagRow | null> {
     const rows = await getJson(
       `/tags.json?search[name]=${encodeURIComponent(name)}&only=${encodeURIComponent(TAG_FIELDS)}&limit=1`,
-      auth
+      auth,
+      { priority: 'normal', signal, onStart }
     )
     if (!Array.isArray(rows) || rows.length === 0) return null
     return (rows as TagRow[]).find((row) => row?.name === name) ?? (rows[0] as TagRow)
   }
 
-  async function lookupAlias(name: string, auth: DanbooruCredentials): Promise<string | null> {
+  async function lookupAlias(
+    name: string,
+    auth: DanbooruCredentials,
+    signal: AbortSignal,
+    onStart: () => void
+  ): Promise<string | null> {
     const rows = await getJson(
       `/tag_aliases.json?search[antecedent_name]=${encodeURIComponent(name)}&search[status]=active&only=consequent_name&limit=1`,
-      auth
+      auth,
+      { priority: 'normal', signal, onStart }
     )
     const target = Array.isArray(rows)
       ? (rows[0] as { consequent_name?: unknown })?.consequent_name
@@ -234,11 +431,20 @@ export function createDanbooruClient(options: DanbooruClientOptions): DanbooruCl
     return typeof target === 'string' && target ? target : null
   }
 
-  async function translate(text: string, lang: string): Promise<string> {
+  async function translate(
+    text: string,
+    lang: string,
+    refresh: boolean,
+    signal?: AbortSignal
+  ): Promise<string> {
+    if (signal?.aborted) throw new CancelledError()
     const key = `${lang}\n${text}`
-    const cached = translations.get(key)
-    if (cached) return cached
+    if (!refresh) {
+      const cached = translations.get(key)
+      if (cached) return cached
+    }
 
+    const gen = cacheGeneration
     // 비공식 Google 번역 (gtx). 막히면 원문으로 돌아간다
     const promise = (async () => {
       const response = await fetchImpl(
@@ -247,18 +453,30 @@ export function createDanbooruClient(options: DanbooruClientOptions): DanbooruCl
           method: 'POST',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
           body: `q=${encodeURIComponent(text)}`,
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+          signal: combinedTimeoutSignal(signal)
         }
       )
-      if (!response.ok) throw new Error(`translate HTTP ${response.status}`)
+      if (!response.ok) {
+        cancelBody(response)
+        throw new Error(`translate HTTP ${response.status}`)
+      }
       const translated = parseGoogleTranslate(await response.json())
       if (!translated) throw new Error('translate: empty result')
       return translated
     })()
-    translations.set(key, promise)
-    promise.catch(() => translations.delete(key))
-    if (translations.size > CACHE_LIMIT)
-      translations.delete(translations.keys().next().value as string)
+
+    if (gen === cacheGeneration) {
+      translations.delete(key)
+      translations.set(key, promise)
+      while (translations.size > CACHE_LIMIT) {
+        translations.delete(translations.keys().next().value as string)
+      }
+    }
+    promise.catch(() => {
+      if (gen === cacheGeneration && translations.get(key) === promise) {
+        translations.delete(key)
+      }
+    })
     return promise
   }
 
@@ -266,21 +484,24 @@ export function createDanbooruClient(options: DanbooruClientOptions): DanbooruCl
     query: string,
     local: { type: string; count: number },
     auth: DanbooruCredentials,
-    lang: string | null
+    lang: string | null,
+    refresh: boolean,
+    signal: AbortSignal,
+    onStart: () => void
   ): Promise<DanbooruWikiInfo> {
-    let row = await lookupTag(query, auth)
+    let row = await lookupTag(query, auth, signal, onStart)
     let aliasedFrom: string | null = null
 
     const consequent = row?.antecedent_alias?.consequent_name
     if (typeof consequent === 'string' && consequent && consequent !== query) {
       aliasedFrom = query
-      row = (await lookupTag(consequent, auth)) ?? row
+      row = (await lookupTag(consequent, auth, signal, onStart)) ?? row
     } else if (!row) {
       // 로컬 목록에는 있는데 단부루 태그로는 없다 = 별칭으로 흡수됐을 가능성
-      const target = await lookupAlias(query, auth)
+      const target = await lookupAlias(query, auth, signal, onStart)
       if (target && target !== query) {
         aliasedFrom = query
-        row = await lookupTag(target, auth)
+        row = await lookupTag(target, auth, signal, onStart)
       }
     }
 
@@ -298,8 +519,9 @@ export function createDanbooruClient(options: DanbooruClientOptions): DanbooruCl
     let translationFailed = false
     if (summary && lang) {
       try {
-        translated = await translate(summary, lang)
-      } catch {
+        translated = await translate(summary, lang, refresh, signal)
+      } catch (error) {
+        if (signal.aborted || error instanceof CancelledError) throw new CancelledError()
         translationFailed = true
       }
     }
@@ -318,16 +540,21 @@ export function createDanbooruClient(options: DanbooruClientOptions): DanbooruCl
   }
 
   return {
-    async verify(userIdInput, apiKey) {
+    async verify(userIdInput, apiKey, signal) {
       const userId = parseDanbooruUserId(userIdInput)
       const key = apiKey.trim()
       if (!userId) return { error: 'userNotFound' }
       if (!key) return { error: 'unauthorized' }
+      if (signal?.aborted) return { error: 'network' }
       try {
         // 1) 공개 사용자 정보에서 계정 이름을 받는다 — 인증 없이, User-Agent에는 처음부터 진짜 ID
         let user: { id?: unknown; name?: unknown }
         try {
-          user = (await getJson(`/users/${userId}.json?only=id,name`, { userId })) as typeof user
+          user = (await getJson(
+            `/users/${userId}.json?only=id,name`,
+            { userId },
+            { priority: 'high', signal }
+          )) as typeof user
         } catch (error) {
           if (error instanceof DanbooruError && error.code === 'http' && error.status === 404) {
             return { error: 'userNotFound', status: 404 }
@@ -339,14 +566,18 @@ export function createDanbooruClient(options: DanbooruClientOptions): DanbooruCl
         }
 
         // 2) 그 이름 + API 키가 맞는지 확인한다
-        const profile = (await getJson('/profile.json?only=id,name', {
-          userId,
-          username: user.name,
-          apiKey: key
-        })) as { id?: unknown; name?: unknown }
+        const profile = (await getJson(
+          '/profile.json?only=id,name',
+          {
+            userId,
+            username: user.name,
+            apiKey: key
+          },
+          { priority: 'high', signal }
+        )) as { id?: unknown; name?: unknown }
         // 키가 다른 계정의 것이면 (이름은 맞아도) 받아들이지 않는다
         if (profile?.id !== userId) return { error: 'unauthorized' }
-        cache.clear()
+        clearCache()
         return {
           credentials: {
             username: typeof profile.name === 'string' && profile.name ? profile.name : user.name,
@@ -359,35 +590,63 @@ export function createDanbooruClient(options: DanbooruClientOptions): DanbooruCl
       }
     },
 
-    async wiki(rawTag, auth, lang, refresh = false) {
+    async wiki(rawTag, auth, lang, refresh = false, signal) {
       const query = toDanbooruTagName(rawTag)
       if (!query) return { unknown: true }
+      if (signal?.aborted) return { error: 'network' }
 
       const local = await options.findTag(query.replace(/_/g, ' ')).catch(() => null)
       if (!local) return { unknown: true }
       if (!auth) return { error: 'noAccount' }
+      if (signal?.aborted) return { error: 'network' }
 
       const key = `${auth.userId}\n${lang ?? 'en'}\n${query}`
       const cached = cache.get(key)
       if (!refresh && cached && cached.expires > Date.now()) return cached.value
 
-      const value = resolveWiki(query, local, auth, lang).then(
-        (info): DanbooruWikiResult => ({ info }),
-        (error: unknown): DanbooruWikiResult => toErrorResult(error)
-      )
-      remember(key, value, HIT_TTL_MS)
+      // 새 위키 조회가 왔으면 아직 시작되지 않은 이전 호버 대기열을 버린다
+      supersedeQueuedWikis()
+
+      const gen = cacheGeneration
+      const controller = new AbortController()
+      const wikiId = nextWikiId++
+      const active: ActiveWiki = { id: wikiId, tag: query, controller, started: false }
+      activeWikis.set(wikiId, active)
+
+      const onExternalAbort = (): void => controller.abort()
+      signal?.addEventListener('abort', onExternalAbort, { once: true })
+
+      const value = resolveWiki(query, local, auth, lang, refresh, controller.signal, () => {
+        active.started = true
+      })
+        .then(
+          (info): DanbooruWikiResult => ({ info }),
+          (error: unknown): DanbooruWikiResult => toErrorResult(error)
+        )
+        .finally(() => {
+          activeWikis.delete(wikiId)
+          signal?.removeEventListener('abort', onExternalAbort)
+        })
+
+      remember(key, value, HIT_TTL_MS, gen)
       const result = await value
-      if ('error' in result) {
-        // 일시적 실패는 캐시하지 않고, 나머지 실패는 짧게만 (같은 태그 위에서 마우스를 흔들어도 다시 쏘지 않도록)
-        if (result.error === 'rateLimited' || result.error === 'network') cache.delete(key)
-        else remember(key, value, ERROR_TTL_MS)
+      const stillCurrent = gen === cacheGeneration && cache.get(key)?.value === value
+      if (stillCurrent) {
+        if (controller.signal.aborted) {
+          cache.delete(key)
+        } else if ('error' in result) {
+          // 일시적 실패는 캐시하지 않고, 나머지 실패는 짧게만 (같은 태그 위에서 마우스를 흔들어도 다시 쏘지 않도록)
+          if (result.error === 'rateLimited' || result.error === 'network') cache.delete(key)
+          else remember(key, value, ERROR_TTL_MS, gen)
+        } else if ('info' in result && result.info.translationFailed) {
+          // 번역만 실패한 응답은 6시간 캐시하지 않고 짧게만 캐시해 재시도가 가능하게 한다
+          remember(key, value, ERROR_TTL_MS, gen)
+        }
       }
       return result
     },
 
-    clearCache() {
-      cache.clear()
-      translations.clear()
-    }
+    cancelPendingWiki,
+    clearCache
   }
 }

@@ -705,7 +705,7 @@ export interface IpcInvokeMap {
   'frags:folderColor': { req: { id: number; color: string | null }; res: void }
   'frags:folderDelete': { req: { id: number }; res: void }
   'tags:search': {
-    req: { query: string; limit?: number }
+    req: { query: string; limit?: number; exact?: boolean }
     res: { items: { tag: string; count: number; type: string; rank: number }[] }
   }
   /** 단부루 계정 (태그 위키 툴팁) — API 키는 렌더러로 돌려주지 않는다 */
@@ -718,6 +718,8 @@ export interface IpcInvokeMap {
   'danbooru:clearAccount': { req: void; res: void }
   /** 태그 하나의 위키 요약 (+ 앱 언어 번역) */
   'danbooru:wiki': { req: { tag: string; refresh?: boolean }; res: DanbooruWikiResult }
+  /** 대기 중인(또는 지정한 태그의) 위키 조회를 취소 */
+  'danbooru:cancelWiki': { req: { tag?: string } | void; res: void }
   /** 모델별 토큰 카운트 (V5=Qwen 3.5, 이전 모델=T5) */
   'tokens:count': { req: { texts: string[]; model: string }; res: { counts: number[] } }
   /** 히스토리 이미지를 i2i/인페인트 소스로 읽기 */

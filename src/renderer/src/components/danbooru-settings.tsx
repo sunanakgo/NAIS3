@@ -72,8 +72,14 @@ export function DanbooruSection(): React.JSX.Element {
   }
 
   async function disconnect(): Promise<void> {
-    await window.nais.invoke('danbooru:clearAccount', undefined)
-    setAccount(null)
+    setError('')
+    setErrorDetail('')
+    try {
+      await window.nais.invoke('danbooru:clearAccount', undefined)
+      setAccount(null)
+    } catch {
+      setError(t('ui.danbooruWikiErrorNetwork'))
+    }
   }
 
   return (
@@ -123,6 +129,10 @@ export function DanbooruSection(): React.JSX.Element {
             onChange={(e) => {
               setUserId(e.target.value)
               setError('')
+              setErrorDetail('')
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void connect()
             }}
           />
           <div className="relative min-w-0">
@@ -138,8 +148,11 @@ export function DanbooruSection(): React.JSX.Element {
               onChange={(e) => {
                 setApiKey(e.target.value)
                 setError('')
+                setErrorDetail('')
               }}
-              onKeyDown={(e) => e.key === 'Enter' && void connect()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void connect()
+              }}
             />
             <button
               type="button"

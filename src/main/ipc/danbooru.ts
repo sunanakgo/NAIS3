@@ -1,4 +1,5 @@
 import {
+  cancelDanbooruWiki,
   connectDanbooruAccount,
   disconnectDanbooruAccount,
   getDanbooruAccount,
@@ -13,4 +14,7 @@ export function registerDanbooruHandlers(): void {
     disconnectDanbooruAccount()
   })
   handle('danbooru:wiki', ({ tag, refresh }) => getDanbooruWiki(tag, refresh))
+  handle('danbooru:cancelWiki', (req) => {
+    cancelDanbooruWiki(req?.tag)
+  })
 }

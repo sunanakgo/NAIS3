@@ -91,6 +91,7 @@ async function gateway<T>(route: string, body: unknown, signal?: AbortSignal): P
 }
 
 const DANBOORU_CREDENTIALS_KEY = 'danbooru_credentials'
+const browserWikiControllers = new Map<string, AbortController>()
 
 interface BrowserDanbooruCredentials {
   username: string
@@ -105,7 +106,12 @@ function browserDanbooruCredentials(state: BrowserState): BrowserDanbooruCredent
     const value = JSON.parse(raw) as Partial<BrowserDanbooruCredentials>
     if (typeof value.username !== 'string' || !value.username) return null
     if (typeof value.apiKey !== 'string' || !value.apiKey) return null
-    if (typeof value.userId !== 'number' || value.userId <= 0) return null
+    if (
+      typeof value.userId !== 'number' ||
+      !Number.isSafeInteger(value.userId) ||
+      value.userId <= 0
+    )
+      return null
     return { username: value.username, apiKey: value.apiKey, userId: value.userId }
   } catch {
     return null
@@ -1028,7 +1034,6 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
   if (channel === 'backup:dismissRecoveryNotice') return undefined
   if (channel === 'backup:restore') return { error: 'Browser runtime has no database backups' }
   if (channel === 'update:status') return undefined
-  // 단부루 위키 툴팁은 데스크톱 전용 — 브라우저에서는 계정이 없는 것처럼 보인다
   // 단부루 계정은 NAI 토큰처럼 이 개발용 브라우저 프로필에 둔다 (작업 공간 백업에는 들어가지 않는다)
   if (channel === 'danbooru:getAccount') {
     const credentials = browserDanbooruCredentials(await readBrowserState())
@@ -1049,23 +1054,50 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
     }
   }
   if (channel === 'danbooru:clearAccount') {
+    for (const controller of browserWikiControllers.values()) controller.abort()
+    browserWikiControllers.clear()
     await mutateBrowserState((state) => {
       delete state.settings[DANBOORU_CREDENTIALS_KEY]
     })
+    await gateway('danbooru-clear-cache', {}).catch(() => undefined)
+    return undefined
+  }
+  if (channel === 'danbooru:cancelWiki') {
+    const tag = typeof request?.tag === 'string' ? request.tag : undefined
+    if (tag !== undefined) {
+      browserWikiControllers.get(tag)?.abort()
+      browserWikiControllers.delete(tag)
+    } else {
+      for (const controller of browserWikiControllers.values()) controller.abort()
+      browserWikiControllers.clear()
+    }
+    await gateway('danbooru-cancel-wiki', tag !== undefined ? { tag } : {}).catch(() => undefined)
     return undefined
   }
   if (channel === 'danbooru:wiki') {
     const state = await readBrowserState()
-    const { result } = await gateway<{ result: DanbooruWikiResult }>('danbooru-wiki', {
-      tag: request.tag,
-      refresh: request.refresh === true,
-      credentials: browserDanbooruCredentials(state),
-      lang: resolveWikiLanguage(
-        state.settings[DANBOORU_WIKI_LANGUAGE_KEY],
-        state.settings.ui_language
+    const tag = String(request.tag ?? '')
+    browserWikiControllers.get(tag)?.abort()
+    const controller = new AbortController()
+    browserWikiControllers.set(tag, controller)
+    try {
+      const { result } = await gateway<{ result: DanbooruWikiResult }>(
+        'danbooru-wiki',
+        {
+          tag,
+          refresh: request.refresh === true,
+          credentials: browserDanbooruCredentials(state),
+          lang: resolveWikiLanguage(
+            state.settings[DANBOORU_WIKI_LANGUAGE_KEY],
+            state.settings.ui_language
+          )
+        },
+        controller.signal
       )
-    })
-    return result
+      return result
+    } finally {
+      if (browserWikiControllers.get(tag) === controller) browserWikiControllers.delete(tag)
+    }
   }
 
   throw new Error(`Browser runtime does not support ${channel}`)

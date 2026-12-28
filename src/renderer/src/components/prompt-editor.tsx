@@ -139,50 +139,109 @@ export const PromptEditor = memo(function PromptEditor({
     start: number
     end: number
     anchor: { x: number; y: number }
+    sourceValue: string
   } | null>(null)
   const wikiHoverTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined)
   const wikiCloseTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const wikiSeqRef = useRef(0)
 
   const closeWiki = (): void => {
+    wikiSeqRef.current++
     clearTimeout(wikiHoverTimerRef.current)
     clearTimeout(wikiCloseTimerRef.current)
     setWiki(null)
   }
   const keepWiki = (): void => clearTimeout(wikiCloseTimerRef.current)
   const scheduleCloseWiki = (): void => {
+    wikiSeqRef.current++
     clearTimeout(wikiHoverTimerRef.current)
     clearTimeout(wikiCloseTimerRef.current)
     wikiCloseTimerRef.current = setTimeout(() => setWiki(null), WIKI_CLOSE_DELAY_MS)
   }
 
   const hoverWiki = (x: number, y: number): void => {
+    wikiSeqRef.current++
     clearTimeout(wikiHoverTimerRef.current)
     wikiHoverTimerRef.current = setTimeout(() => {
       const mirror = mirrorRef.current
       const ta = textareaRef.current
       if (!mirror || !ta) return
+      const snapshotValue = ta.value
       const offset = textOffsetAtPoint(mirror, x, y)
-      const hit = offset === null ? null : promptTagAt(ta.value, offset)
+      const hit = offset === null ? null : promptTagAt(snapshotValue, offset)
       if (!hit) {
         scheduleCloseWiki()
         return
       }
-      keepWiki()
-      // 마지막 동작이 이긴다: 마우스로 태그를 짚으면 자동완성을 닫고 툴팁을 띄운다
-      // (쉼표로 닫지 않은 태그 끝에 커서가 있으면 추천이 열려 있어 툴팁이 막혔다).
-      // 다시 타자를 치면 onKeyDown이 툴팁을 닫고 onChange가 추천을 되연다
-      closeSuggestions()
-      setWiki((prev) =>
-        prev && prev.tag === hit.tag && prev.start === hit.start
-          ? prev
-          : { ...hit, anchor: { x, y } }
-      )
+      const seq = ++wikiSeqRef.current
+      // 로컬 태그 목록에 있는 이름만 연다 — 알 수 없는 단어에서 로딩 카드가 번쩍이거나
+      // 열린 자동완성을 미리 닫지 않도록 먼저 확인한다
+      void window.nais
+        .invoke('tags:search', { query: hit.tag, exact: true })
+        .then(({ items }) => {
+          if (wikiSeqRef.current !== seq) return
+          const currentTa = textareaRef.current
+          if (!currentTa || currentTa.value !== snapshotValue) return
+          if (!items || items.length === 0) {
+            scheduleCloseWiki()
+            return
+          }
+          keepWiki()
+          // 마지막 동작이 이긴다: 실제 단부루 태그를 짚으면 자동완성을 닫고 툴팁을 띄운다
+          // (쉼표로 닫지 않은 태그 끝에 커서가 있으면 추천이 열려 있어 툴팁이 막혔다).
+          // 다시 타자를 치면 onKeyDown이 툴팁을 닫고 onChange가 추천을 되연다
+          closeSuggestions()
+          setWiki((prev) =>
+            prev &&
+            prev.tag === hit.tag &&
+            prev.start === hit.start &&
+            prev.sourceValue === snapshotValue
+              ? prev
+              : { ...hit, anchor: { x, y }, sourceValue: snapshotValue }
+          )
+        })
+        .catch(() => {
+          if (wikiSeqRef.current === seq) scheduleCloseWiki()
+        })
     }, WIKI_HOVER_DELAY_MS)
   }
+
+  const activeWiki = wiki && wiki.sourceValue === value && wikiActive ? wiki : null
 
   useEffect(() => {
     if (!wikiActive) closeWiki()
   }, [wikiActive])
+
+  // 외부에서 value가 바뀌면(씬 전환·프리셋 적용·실행 취소 등) 툴팁과 보류 중인 호버를 닫는다
+  useEffect(() => {
+    closeWiki()
+  }, [value])
+
+  // 툴팁이 열려 있는 동안 조상 스크롤·창 리사이즈·Escape(포커스 없음 포함)로 닫는다
+  const wikiOpen = activeWiki !== null
+  useEffect(() => {
+    if (!wikiOpen) return
+    const onScroll = (e: Event): void => {
+      if (e.target instanceof Element && e.target.closest('[data-tag-wiki-tooltip]')) return
+      closeWiki()
+    }
+    const onResize = (): void => closeWiki()
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.isComposing || e.keyCode === 229) return
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      closeWiki()
+    }
+    window.addEventListener('scroll', onScroll, true)
+    window.addEventListener('resize', onResize)
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => {
+      window.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('resize', onResize)
+      window.removeEventListener('keydown', onKeyDown, true)
+    }
+  }, [wikiOpen])
 
   useEffect(
     () => () => {
@@ -558,8 +617,11 @@ export const PromptEditor = memo(function PromptEditor({
           if (wikiActive && e.buttons === 0) hoverWiki(e.clientX, e.clientY)
         }}
         onMouseLeave={() => {
-          if (wiki) scheduleCloseWiki()
-          else clearTimeout(wikiHoverTimerRef.current)
+          if (activeWiki) scheduleCloseWiki()
+          else {
+            wikiSeqRef.current++
+            clearTimeout(wikiHoverTimerRef.current)
+          }
         }}
         onMouseDown={closeWiki}
         onFocus={() => {
@@ -594,7 +656,15 @@ export const PromptEditor = memo(function PromptEditor({
           useFragmentsStore.getState().openEditor(fragment.id)
         }}
         onKeyDown={(e) => {
-          if (wiki) closeWiki()
+          if (activeWiki) {
+            if (e.key === 'Escape' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+              e.preventDefault()
+              e.stopPropagation()
+              closeWiki()
+              return
+            }
+            closeWiki()
+          }
           if (e.nativeEvent.isComposing || e.keyCode === 229) return
           if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
             e.preventDefault()
@@ -752,11 +822,11 @@ export const PromptEditor = memo(function PromptEditor({
         </span>
       )}
 
-      {wiki && wikiActive && suggestions.length === 0 && (
+      {activeWiki && suggestions.length === 0 && (
         <TagWikiTooltip
-          key={wiki.tag}
-          tag={wiki.tag}
-          anchor={wiki.anchor}
+          key={activeWiki.tag}
+          tag={activeWiki.tag}
+          anchor={activeWiki.anchor}
           onPointerEnter={keepWiki}
           onPointerLeave={scheduleCloseWiki}
         />

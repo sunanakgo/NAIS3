@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { create } from 'zustand'
 import {
   DANBOORU_WIKI_LANGUAGE_KEY,
@@ -64,7 +65,11 @@ export const useDanbooruStore = create<DanbooruState>((set) => ({
 
 /** 툴팁을 띄워도 되는가 (처음 부를 때 상태를 읽어 온다) */
 export function useDanbooruTooltipActive(): boolean {
-  const { loaded, account, enabled, load } = useDanbooruStore()
-  if (!loaded) void load()
-  return loaded && enabled && account !== null
+  const loaded = useDanbooruStore((s) => s.loaded)
+  const connected = useDanbooruStore((s) => s.account !== null)
+  const enabled = useDanbooruStore((s) => s.enabled)
+  useEffect(() => {
+    if (!loaded) void useDanbooruStore.getState().load()
+  }, [loaded])
+  return loaded && enabled && connected
 }

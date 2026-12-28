@@ -5,7 +5,8 @@ import {
   promptTagAt,
   resolveWikiLanguage,
   toDanbooruTagName,
-  parseDanbooruUserId
+  parseDanbooruUserId,
+  wikiPageUrl
 } from '../src/shared/danbooru-wiki'
 import { buildTagIndex, createTagSearcher } from '../src/shared/tag-search'
 
@@ -54,13 +55,29 @@ describe('promptTagAt', () => {
     expect(tagAt('smile, :d, ^_^', '^_^')).toBe('^_^')
   })
 
-  it('주석·조각·빈자리·숫자뿐인 토막은 태그가 아니다', () => {
-    expect(tagAt('smile # long hair', 'long')).toBeNull()
+  it('주석 줄·조각·빈자리·숫자뿐인 토막은 태그가 아니다', () => {
+    expect(tagAt('# long hair', 'long')).toBeNull()
+    expect(promptTagAt('#comment', 0)).toBeNull()
+    expect(tagAt('   # long hair', 'long')).toBeNull()
     expect(tagAt('<my set>, smile', 'set')).toBeNull()
     expect(tagAt('<my set>, smile', 'smile')).toBe('smile')
     expect(promptTagAt('a, , b', 3)).toBeNull()
     expect(tagAt('smile, 1.5, hat', '1.5')).toBeNull()
     expect(promptTagAt('smile', 5)).toBeNull()
+  })
+
+  it('가중치 뒤 공백·줄 중간 #·이모티콘 <3 경계를 정확히 다룬다', () => {
+    const weighted = '1.2:: artist:wlop ::'
+    expect(tagAt(weighted, 'wlop')).toBe('wlop')
+    expect(promptTagAt(weighted, weighted.indexOf('::') + 2)).toBeNull() // `1.2::` 뒤 공백
+    expect(tagAt(weighted, 'artist')).toBeNull()
+    expect(promptTagAt(weighted, weighted.lastIndexOf(' ::'))).toBeNull() // `::` 앞 공백
+
+    expect(tagAt('charles richter (#compass), smile', 'compass')).toBe('charles_richter_(#compass)')
+    expect(tagAt('htol#niq: hotaru no nikki, smile', 'hotaru')).toBe('htol#niq:_hotaru_no_nikki')
+
+    expect(tagAt('<3, smile, blue eyes', 'smile')).toBe('smile')
+    expect(tagAt('<3, smile, blue eyes', 'eyes')).toBe('blue_eyes')
   })
 
   it('끝 공백 위는 태그가 아니다', () => {
@@ -75,6 +92,15 @@ describe('toDanbooruTagName', () => {
   })
 })
 
+describe('wikiPageUrl', () => {
+  it('슬래시·마침표가 든 태그도 show_or_new?title= 쿼리로 안전하게 만든다', () => {
+    expect(wikiPageUrl('fate/stay_night')).toBe(
+      'https://danbooru.donmai.us/wiki_pages/show_or_new?title=fate%2Fstay_night'
+    )
+    expect(wikiPageUrl('c.c.')).toBe('https://danbooru.donmai.us/wiki_pages/show_or_new?title=c.c.')
+  })
+})
+
 describe('parseDTextWiki', () => {
   it('링크·서식을 평문으로 풀고 관련 태그 절에서 멈춘다', () => {
     const body = [
@@ -82,6 +108,9 @@ describe('parseDTextWiki', () => {
       '',
       '[expand=Examples]',
       '!post #123',
+      '[/expand]',
+      '[expand "More examples"]',
+      'hidden line',
       '[/expand]',
       'h4. See also',
       '* [[short hair]]'
@@ -155,20 +184,34 @@ describe('resolveWikiLanguage', () => {
 })
 
 describe('parseDanbooruUserId', () => {
-  it('숫자, #숫자, user #숫자, 프로필 주소를 받는다', () => {
+  it('숫자, #숫자, user #숫자, 단부루 프로필 주소를 받는다', () => {
     for (const input of [
       '508240',
       ' #508240 ',
       'user #508240',
+      'user 508240',
+      'user#508240',
       'https://danbooru.donmai.us/users/508240',
+      'https://safebooru.donmai.us/users/508240#top',
       'danbooru.donmai.us/users/508240/?tab=x'
     ]) {
       expect(parseDanbooruUserId(input)).toBe(508240)
     }
   })
 
-  it('이름·0·빈 값은 받지 않는다', () => {
-    for (const input of ['', 'alice', '0', '12a', '-5', 'https://danbooru.donmai.us/posts/1']) {
+  it('이름·0·빈 값·외부 호스트 URL은 받지 않는다', () => {
+    for (const input of [
+      '',
+      'alice',
+      'user508240',
+      '0',
+      '12a',
+      '-5',
+      'https://danbooru.donmai.us/posts/1',
+      'https://evil.com/users/508240',
+      'https://donmai.us.evil.com/users/508240',
+      `user${' '.repeat(5000)}x`
+    ]) {
       expect(parseDanbooruUserId(input)).toBeNull()
     }
   })

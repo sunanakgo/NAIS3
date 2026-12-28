@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3'
 import { app } from 'electron'
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'fs'
-import { mkdir } from 'fs/promises'
+import { mkdir, readdir, rm } from 'fs/promises'
 import { join } from 'path'
 import { Worker } from 'worker_threads'
 import { isPrereleaseVersion } from '../../shared/app-version'
@@ -237,20 +237,49 @@ export function snapshotBeforeNightly(fromVersion: string): string {
 }
 
 /**
- * 최근 NIGHTLY_SNAPSHOTS_KEPT개와, 정식 버전에서 나이틀리로 넘어갈 때 남긴 것 중 가장 최근 하나를 남긴다.
- * 나이틀리끼리 여러 번 업데이트해도 정식판 데이터로 돌아갈 백업은 밀려나지 않는다
+ * Non-blocking version of snapshotBeforeNightly so large databases do not freeze the main thread
+ * before downloading an update.
  */
-export function pruneNightlySnapshots(dir: string): void {
-  const files = readdirSync(dir)
-    .filter((f) => NIGHTLY_SNAPSHOT_NAME.test(f))
-    .sort()
+export async function snapshotBeforeNightlyAsync(fromVersion: string): Promise<string> {
+  const dir = join(getBackupDir(), 'pre-nightly')
+  await mkdir(dir, { recursive: true })
+  await removeSnapshotTempsAsync(dir)
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+  const dest = join(dir, `pre-nightly-${stamp}-v${fromVersion}.db`)
+  await writeSnapshotAsync(getDb(), dest)
+  await pruneNightlySnapshotsAsync(dir)
+  return dest
+}
+
+function nightlySnapshotsToDelete(entries: string[]): string[] {
+  const files = entries.filter((f) => NIGHTLY_SNAPSHOT_NAME.test(f)).sort()
   const keep = new Set(files.slice(-NIGHTLY_SNAPSHOTS_KEPT))
   const fromStable = files
     .filter((f) => !isPrereleaseVersion(NIGHTLY_SNAPSHOT_NAME.exec(f)?.[1] ?? ''))
     .at(-1)
   if (fromStable) keep.add(fromStable)
-  for (const f of files) {
-    if (!keep.has(f)) rmSync(join(dir, f), { force: true })
+  return files.filter((f) => !keep.has(f))
+}
+
+/**
+ * 최근 NIGHTLY_SNAPSHOTS_KEPT개와, 정식 버전에서 나이틀리로 넘어갈 때 남긴 것 중 가장 최근 하나를 남긴다.
+ * 나이틀리끼리 여러 번 업데이트해도 정식판 데이터로 돌아갈 백업은 밀려나지 않는다
+ */
+export function pruneNightlySnapshots(dir: string): void {
+  for (const f of nightlySnapshotsToDelete(readdirSync(dir))) {
+    rmSync(join(dir, f), { force: true })
+  }
+}
+
+async function pruneNightlySnapshotsAsync(dir: string): Promise<void> {
+  let entries: string[]
+  try {
+    entries = await readdir(dir)
+  } catch {
+    return
+  }
+  for (const f of nightlySnapshotsToDelete(entries)) {
+    await rm(join(dir, f), { force: true }).catch(() => {})
   }
 }
 

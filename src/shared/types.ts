@@ -1069,8 +1069,8 @@ export interface IpcEventMap {
     version?: string
     percent?: number
     message?: string
-    /** error: network = connection lost mid-download (retry), install = anything else */
-    reason?: 'network' | 'install'
+    /** error: network = connection lost mid-download (retry), backup = pre-update DB snapshot failed, install = anything else */
+    reason?: 'network' | 'install' | 'backup'
     /** error/install: the release page was opened in the background */
     releasePageOpened?: boolean
   }

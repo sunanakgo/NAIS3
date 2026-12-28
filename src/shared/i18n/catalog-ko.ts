@@ -396,7 +396,7 @@ export const KO = {
   'ui.updateChannelStableConfirmMessage':
     '앞으로 나이틀리는 받지 않습니다. NAIS3는 더 낮은 버전을 설치하지 않으므로 지금 빌드({0})를 그대로 쓰다가, 이 빌드보다 새 정식이 나오면 바로 받습니다.',
   'ui.nightlyUpdateBackupFailedValue':
-    '나이틀리를 받기 전에 데이터를 백업하지 못해 업데이트하지 않았습니다 ({0})',
+    '업데이트 전에 데이터를 백업하지 못해 업데이트하지 않았습니다 ({0})',
   'ui.generateGenerateScenes': '생성 / 씬 생성',
   'ui.togglePromptPanel': '프롬프트 패널 토글',
   'ui.toggleHistoryPanel': '히스토리 패널 토글',

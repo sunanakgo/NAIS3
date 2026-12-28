@@ -8,7 +8,7 @@ import { basename, join, resolve } from 'path'
 import { promisify } from 'util'
 import { broadcast } from './ipc/broadcast'
 import { t } from './i18n'
-import { snapshotBeforeNightly } from './db'
+import { snapshotBeforeNightlyAsync } from './db'
 import { getSetting, setSetting } from './db/settings'
 import {
   NIGHTLY_TAG,
@@ -90,8 +90,13 @@ let offeredVersion: string | null = null
 let started = false
 /** Windows: 지금 사용자가 누른 다운로드가 진행 중인지 */
 let winDownloading = false
+let winDownloadingVersion: string | null = null
 /** macOS 재시작 직전 정리 훅 (app.exit(0)은 before-quit를 건너뛴다) */
 let onBeforeExit: (() => void) | undefined
+
+function isDownloading(): boolean {
+  return winDownloading || macDownloading
+}
 
 /**
  * 나이틀리는 그 빌드를 만든 저장소의 나이틀리 릴리스를 읽는다 (build.yml이 app-update.yml을 그쪽으로
@@ -123,7 +128,7 @@ export function getUpdateChannel(): UpdateChannel {
 export function setUpdateChannel(next: UpdateChannel): void {
   setSetting(UPDATE_CHANNEL_KEY, next)
   channel = next
-  if (!started) return
+  if (!started || isDownloading()) return
   offeredVersion = null
   macAsset = null
   broadcast('update:status', { state: 'none' })
@@ -153,6 +158,7 @@ export function setupUpdater(options?: { onBeforeExit?: () => void }): void {
     autoUpdater.autoInstallOnAppQuit = true
 
     autoUpdater.on('update-available', (info) => {
+      if (winDownloading) return
       if (!channelOffers(channel, info.version, app.getVersion())) {
         offeredVersion = null
         broadcast('update:status', { state: 'none' })
@@ -162,6 +168,7 @@ export function setupUpdater(options?: { onBeforeExit?: () => void }): void {
       broadcast('update:status', { state: 'available', version: info.version })
     })
     autoUpdater.on('update-not-available', () => {
+      if (winDownloading) return
       offeredVersion = null
       broadcast('update:status', { state: 'none' })
     })
@@ -178,7 +185,9 @@ export function setupUpdater(options?: { onBeforeExit?: () => void }): void {
     autoUpdater.on('error', (err) => {
       if (!winDownloading) return
       winDownloading = false
-      reportDownloadError(err, offeredVersion)
+      const version = winDownloadingVersion
+      winDownloadingVersion = null
+      reportDownloadError(err, version)
     })
   }
 
@@ -187,6 +196,7 @@ export function setupUpdater(options?: { onBeforeExit?: () => void }): void {
 }
 
 function checkForUpdates(): Promise<void> {
+  if (isDownloading()) return Promise.resolve()
   if (process.platform === 'darwin') return checkMacUpdate()
   return checkFeedUpdates()
 }
@@ -211,7 +221,7 @@ function checkFeedUpdates(): Promise<void> {
       } catch {
         /* 네트워크 오류 등은 조용히 무시 (버튼은 안 뜸) */
       }
-    } while (feedRecheck)
+    } while (feedRecheck && !isDownloading())
   })().finally(() => {
     feedCheck = null
   })
@@ -238,6 +248,7 @@ async function feedVersion(url: string): Promise<string | null> {
  * 아침 빌드 뒤 오후에 나온 정식이 나이틀리를 앞서면 그날 바로 정식을 받는다.
  */
 async function checkFeedUpdate(): Promise<void> {
+  if (isDownloading()) return
   const checkedChannel = channel
   let feed: UpdateChannel = 'stable'
   if (checkedChannel === 'nightly') {
@@ -248,8 +259,8 @@ async function checkFeedUpdate(): Promise<void> {
     ])
     feed = nightlyChannelFeed(nightlyVersion, stableVersion)
   }
-  // 확인하는 사이 채널이 바뀌었으면 새 채널의 확인에 맡긴다
-  if (checkedChannel !== channel) return
+  // 확인하는 사이 채널이 바뀌었거나 다운로드가 시작됐으면 건드리지 않는다
+  if (checkedChannel !== channel || isDownloading()) return
   configureFeed(feed)
   await autoUpdater.checkForUpdates()
 }
@@ -278,16 +289,17 @@ function configureFeed(feed: UpdateChannel): void {
  * 열지 못하고, 나이틀리 시절 작업은 이 백업에 남는다. 실패하면 받지 않는다 — Windows는 받아 둔 업데이트를
  * 앱을 끌 때 저절로 설치할 수 있어, 받기 전에 남겨야 한다.
  */
-function backupBeforeNightly(version: string | null): boolean {
+async function backupBeforeNightly(version: string | null): Promise<boolean> {
   if (!version) return true
   if (!isPrereleaseVersion(version) && !isPrereleaseVersion(app.getVersion())) return true
   try {
-    snapshotBeforeNightly(app.getVersion())
+    await snapshotBeforeNightlyAsync(app.getVersion())
     return true
   } catch (e) {
     broadcast('update:status', {
       state: 'error',
-      message: t('ui.nightlyUpdateBackupFailedValue', e instanceof Error ? e.message : String(e))
+      reason: 'backup',
+      message: e instanceof Error ? e.message : String(e)
     })
     return false
   }
@@ -299,19 +311,31 @@ export function startUpdateDownload(): void {
     void downloadAndInstallMac()
     return
   }
+  void downloadAndInstallFeed()
+}
+
+async function downloadAndInstallFeed(): Promise<void> {
   if (winDownloading) return
-  if (!backupBeforeNightly(offeredVersion)) return
+  const version = offeredVersion
+  if (!version) {
+    broadcast('update:status', { state: 'none' })
+    return
+  }
   winDownloading = true
-  autoUpdater.downloadUpdate().then(
-    () => {
-      winDownloading = false
-    },
-    (err) => {
-      if (!winDownloading) return
-      winDownloading = false
-      reportDownloadError(err, offeredVersion)
-    }
-  )
+  winDownloadingVersion = version
+  if (!(await backupBeforeNightly(version))) {
+    winDownloading = false
+    winDownloadingVersion = null
+    return
+  }
+  try {
+    await autoUpdater.downloadUpdate()
+  } catch (err) {
+    if (!winDownloading) return
+    winDownloading = false
+    winDownloadingVersion = null
+    reportDownloadError(err, version)
+  }
 }
 
 // ─── macOS 커스텀 업데이터 ───────────────────────────────────────────
@@ -328,6 +352,7 @@ async function fetchRelease(url: string): Promise<GithubRelease | null> {
 }
 
 async function checkMacUpdate(): Promise<void> {
+  if (isDownloading()) return
   const checkedChannel = channel
   try {
     // /releases/latest never returns a prerelease. The nightly channel also reads the nightly
@@ -340,8 +365,8 @@ async function checkMacUpdate(): Promise<void> {
       (release): release is GithubRelease => release !== null
     )
     if (!releases.length) return
-    // 확인하는 사이 채널이 바뀌었으면 새 채널의 확인 결과를 덮지 않는다
-    if (checkedChannel !== channel) return
+    // 확인하는 사이 채널이 바뀌었거나 다운로드가 시작됐으면 결과를 덮지 않는다
+    if (checkedChannel !== channel || isDownloading()) return
     const update = pickMacUpdate(releases, app.getVersion(), process.arch, checkedChannel)
     macAsset = update
     offeredVersion = update?.version ?? null
@@ -358,10 +383,17 @@ async function checkMacUpdate(): Promise<void> {
 let macDownloading = false
 
 async function downloadAndInstallMac(): Promise<void> {
+  if (macDownloading) return
   const update = macAsset
-  if (!update || macDownloading) return
-  if (!backupBeforeNightly(update.version)) return
+  if (!update) {
+    broadcast('update:status', { state: 'none' })
+    return
+  }
   macDownloading = true
+  if (!(await backupBeforeNightly(update.version))) {
+    macDownloading = false
+    return
+  }
   const { asset } = update
   let tmp: string | null = null
   try {

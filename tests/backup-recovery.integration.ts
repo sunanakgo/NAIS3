@@ -27,7 +27,8 @@ import {
   getDbPath,
   initDb,
   pruneNightlySnapshots,
-  snapshotBeforeNightly
+  snapshotBeforeNightly,
+  snapshotBeforeNightlyAsync
 } from '../src/main/db'
 import { isNewerDatabaseError } from '../src/main/db/migrate'
 import { migrations } from '../src/main/db/migrations'
@@ -315,6 +316,46 @@ describe('nightly update backups', () => {
         'notes.db'
       ].sort()
     )
+  })
+
+  it('takes a non-blocking pre-nightly snapshot, cleans temps, and keeps the stable backup', async () => {
+    addCharacter('stable-async')
+    const dir = at('backups/pre-nightly')
+    mkdirSync(dir, { recursive: true })
+    const name = (day: number, version: string): string =>
+      `pre-nightly-2020-01-0${day}T00-00-00-000Z-v${version}.db`
+    const older = [
+      name(1, '1.0.28'),
+      name(2, '1.0.29'),
+      name(3, '1.0.30-nightly.20200103.1'),
+      name(4, '1.0.30-nightly.20200104.1'),
+      name(5, '1.0.30-nightly.20200105.1')
+    ]
+    for (const file of older) writeFileSync(join(dir, file), '')
+    writeFileSync(join(dir, 'pre-nightly-interrupted.db.abc.tmp'), 'partial')
+
+    const created = await snapshotBeforeNightlyAsync('1.0.30-nightly.20200106.1')
+
+    expect(created.endsWith('-v1.0.30-nightly.20200106.1.db')).toBe(true)
+    const createdName = created.split(/[\\/]/).at(-1)!
+    expect(readdirSync(dir).sort()).toEqual(
+      [
+        name(2, '1.0.29'),
+        name(4, '1.0.30-nightly.20200104.1'),
+        name(5, '1.0.30-nightly.20200105.1'),
+        createdName
+      ].sort()
+    )
+    const [newest] = listRecoverableBackups().items
+    expect(newest.kind).toBe('nightly')
+    expect(newest.counts.characters).toBe(1)
+    const snapshot = new Database(created, { readonly: true })
+    try {
+      expect(characterNames(snapshot)).toEqual(['stable-async'])
+      expect(snapshot.pragma('user_version', { simple: true })).toBe(migrations.length)
+    } finally {
+      snapshot.close()
+    }
   })
 })
 

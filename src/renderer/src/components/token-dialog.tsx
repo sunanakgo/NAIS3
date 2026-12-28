@@ -1502,12 +1502,16 @@ function AboutSection(): React.JSX.Element {
 function UpdateChannelRow({ version }: { version: string }): React.JSX.Element {
   const t = useT()
   const [channel, setChannel] = useState<UpdateChannel | null>(null)
+  const updateStatus = useUpdateStore((s) => s.status)
+  const disabled =
+    !channel || !version || updateStatus === 'downloading' || updateStatus === 'downloaded'
 
   useEffect(() => {
     void window.nais.invoke('update:getChannel', undefined).then((r) => setChannel(r.channel))
   }, [])
 
   const change = async (value: string): Promise<void> => {
+    if (disabled) return
     const next: UpdateChannel = value === 'nightly' ? 'nightly' : 'stable'
     if (next === channel) return
     if (next === 'nightly') {
@@ -1531,7 +1535,7 @@ function UpdateChannelRow({ version }: { version: string }): React.JSX.Element {
     <div className="mt-2">
       <Row label={t('ui.updateChannel')} hint={t('ui.updateChannelHint')}>
         <Select value={channel ?? undefined} onValueChange={(v) => void change(v)}>
-          <SelectTrigger className="w-28" aria-label={t('ui.updateChannel')} disabled={!channel}>
+          <SelectTrigger className="w-28" aria-label={t('ui.updateChannel')} disabled={disabled}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

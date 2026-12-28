@@ -39,8 +39,43 @@ jobs:
     if: ${{ !cancelled() && (needs.validate.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.validate.result == 'skipped')) }}
     uses: ./.github/workflows/build.yml
 
+  android:
+    needs: validate
+    if: ${{ !cancelled() && (needs.validate.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.validate.result == 'skipped')) }}
+    uses: ./.github/workflows/android.yml
+    with:
+      unsigned: ${{ github.event_name == 'push' }}
+
+  # Only this runner receives the release key. No package install or Gradle build runs here.
+  sign-android:
+    needs: android
+    if: github.event_name == 'push'
+    environment: android-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: android-unsigned
+          path: unsigned
+      - name: Sign and verify the Android beta APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: bash .github/scripts/sign-android.sh release unsigned/app-release-unsigned.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-android
+          path: dist/*.apk
+          if-no-files-found: error
+
   release:
-    needs: build
+    needs: [build, sign-android]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -56,6 +91,7 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - uses: actions/download-artifact@v8
         with:
+          pattern: dist-*
           merge-multiple: true
           path: dist
       - run: node scripts/verify-release.mjs assets all

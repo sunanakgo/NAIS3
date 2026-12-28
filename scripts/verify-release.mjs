@@ -24,8 +24,11 @@ export function expectedAssets(version, target = 'all') {
     'darwin-x64': [`nais3-${version}-x64.dmg`, `nais3-${version}-x64-mac.zip`],
     'linux-x64': ['latest-linux.yml', `nais3-${version}-x86_64.AppImage`]
   }
-  assert.ok(target === 'all' || Object.hasOwn(platforms, target), `Unsupported target: ${target}`)
-  return target === 'all' ? Object.values(platforms).flat() : platforms[target]
+  const desktop = Object.values(platforms).flat()
+  if (target === 'desktop') return desktop
+  if (target === 'all') return [...desktop, `NAIS3-${version}-android-beta.apk`]
+  assert.ok(Object.hasOwn(platforms, target), `Unsupported target: ${target}`)
+  return platforms[target]
 }
 
 async function hashFile(path) {
@@ -38,7 +41,7 @@ export async function verifyAssets(directory, version, target = 'all') {
   const expected = expectedAssets(version, target)
   const names = await readdir(directory)
   const publicNames =
-    target === 'all'
+    target === 'all' || target === 'desktop'
       ? names
       : names.filter(
           (name) =>
@@ -49,6 +52,13 @@ export async function verifyAssets(directory, version, target = 'all') {
   for (const name of expected) {
     const file = await stat(join(directory, name))
     assert.ok(file.isFile() && file.size > 0, `Empty or invalid asset: ${name}`)
+  }
+
+  // The signing job checks the APK signature with apksigner before upload.
+  for (const name of expected.filter((name) => name.endsWith('.apk'))) {
+    const apk = await JSZip.loadAsync(await readFile(join(directory, name)))
+    assert.ok(apk.file('AndroidManifest.xml'), `Missing Android manifest: ${name}`)
+    assert.ok(apk.file('classes.dex'), `Missing Android app code: ${name}`)
   }
 
   const feeds = [
@@ -147,7 +157,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     console.log(`Release ${argument} is absent or still a draft`)
   } else {
     throw new Error(
-      'Usage: verify-release.mjs version <tag> | assets <target|all> [directory] | draft <tag>'
+      'Usage: verify-release.mjs version <tag> | assets <target|desktop|all> [directory] | draft <tag>'
     )
   }
 }

@@ -100,7 +100,7 @@ jobs:
         with:
           merge-multiple: true
           path: dist
-      - run: node scripts/verify-release.mjs assets all
+      - run: node scripts/verify-release.mjs assets desktop
 
   publish:
     needs: [prepare, verify]

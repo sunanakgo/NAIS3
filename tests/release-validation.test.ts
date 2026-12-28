@@ -57,12 +57,17 @@ async function updateFeed(feed: string, installer: string): Promise<void> {
 }
 
 const appImage = `nais3-${version}-x86_64.AppImage`
+const apkName = `NAIS3-${version}-android-beta.apk`
 // ELF magic, then the type 2 AppImage marker at offset 8.
 const appImageHeader = Buffer.from('\x7fELF\x02\x01\x01\x00AI\x02', 'latin1')
 
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'nais3-release-test-'))
   for (const name of expectedAssets(version)) await writeFile(join(directory, name), 'fixture data')
+  const apk = new JSZip()
+  apk.file('AndroidManifest.xml', 'fixture manifest')
+  apk.file('classes.dex', 'fixture dex')
+  await writeFile(join(directory, apkName), await apk.generateAsync({ type: 'nodebuffer' }))
   await writeFile(
     join(directory, appImage),
     Buffer.concat([appImageHeader, Buffer.from('fixture data')])
@@ -86,8 +91,29 @@ describe('release validation gates', () => {
     expect(() => verifyVersion('1.0.26-rc.1', 'v1.0.26-rc.1')).toThrow()
   })
 
-  it('accepts the complete nine-file release contract', async () => {
-    expect(await verifyAssets(directory, version)).toHaveLength(9)
+  it('requires the Android beta APK for stable drafts and excludes it from nightlies', async () => {
+    const stable = await verifyAssets(directory, version)
+    expect(stable).toHaveLength(10)
+    expect(stable).toContain(apkName)
+    await expect(verifyAssets(directory, version, 'desktop')).rejects.toThrow('Unexpected')
+    await rm(join(directory, apkName))
+    await expect(verifyAssets(directory, version)).rejects.toThrow('Unexpected or missing')
+    expect(await verifyAssets(directory, version, 'desktop')).toHaveLength(9)
+  })
+
+  it('rejects a test-key APK, even when the release APK is present', async () => {
+    await writeFile(join(directory, `NAIS3-${version}-android-beta-testkey.apk`), 'preview')
+    await expect(verifyAssets(directory, version)).rejects.toThrow('Unexpected or missing')
+  })
+
+  it('rejects an APK without the Android manifest or app code', async () => {
+    const apk = new JSZip()
+    const file = join(directory, apkName)
+    await writeFile(file, await apk.generateAsync({ type: 'nodebuffer' }))
+    await expect(verifyAssets(directory, version)).rejects.toThrow('Missing Android manifest')
+    apk.file('AndroidManifest.xml', 'fixture manifest')
+    await writeFile(file, await apk.generateAsync({ type: 'nodebuffer' }))
+    await expect(verifyAssets(directory, version)).rejects.toThrow('Missing Android app code')
   })
 
   it('rejects a non-AppImage file and a stale Linux update feed', async () => {

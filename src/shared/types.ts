@@ -1,3 +1,5 @@
+import type { DanbooruAccountInfo, DanbooruFailure, DanbooruWikiResult } from './danbooru-wiki'
+
 // 메인 프로세스와 렌더러가 공유하는 타입.
 // 규칙: 렌더러는 이 타입들로만 메인과 대화한다 (IPC 계약).
 
@@ -144,6 +146,9 @@ export interface QueueStatus {
   paused: boolean
   delayMs: number
 }
+
+/** prompt: the system can still ask; denied: only its settings can allow notifications */
+export type NotifyPermission = 'granted' | 'prompt' | 'denied'
 
 /** Anlas 가드가 요청을 막아 큐를 멈춤 — reason은 사용자에게 보일 이유, stopped는 함께 멈춘 대기 항목 수 */
 export interface QueueHalt {
@@ -445,6 +450,8 @@ export interface Scene {
 export interface SceneImage {
   id: number
   filePath: string
+  /** Stored webp / Android thumbnail URL ('' if none) */
+  thumbnailUrl: string
   seed: number | null
   favorite: boolean
 }
@@ -706,9 +713,21 @@ export interface IpcInvokeMap {
   'frags:folderColor': { req: { id: number; color: string | null }; res: void }
   'frags:folderDelete': { req: { id: number }; res: void }
   'tags:search': {
-    req: { query: string; limit?: number }
+    req: { query: string; limit?: number; exact?: boolean }
     res: { items: { tag: string; count: number; type: string; rank: number }[] }
   }
+  /** 단부루 계정 (태그 위키 툴팁) — API 키는 렌더러로 돌려주지 않는다 */
+  'danbooru:getAccount': { req: void; res: { account: DanbooruAccountInfo | null } }
+  /** 숫자 ID(사용자가 넣은 문자열 그대로)로 이름을 받아 /profile.json으로 확인한 뒤에만 저장 */
+  'danbooru:setAccount': {
+    req: { userId: string; apiKey: string }
+    res: { account: DanbooruAccountInfo } | DanbooruFailure
+  }
+  'danbooru:clearAccount': { req: void; res: void }
+  /** 태그 하나의 위키 요약 (+ 앱 언어 번역) */
+  'danbooru:wiki': { req: { tag: string; refresh?: boolean }; res: DanbooruWikiResult }
+  /** 대기 중인(또는 지정한 태그의) 위키 조회를 취소 */
+  'danbooru:cancelWiki': { req: { tag?: string } | void; res: void }
   /** 모델별 토큰 카운트 (V5=Qwen 3.5, 이전 모델=T5) */
   'tokens:count': { req: { texts: string[]; model: string }; res: { counts: number[] } }
   /** 히스토리 이미지를 i2i/인페인트 소스로 읽기 */
@@ -740,6 +759,12 @@ export interface IpcInvokeMap {
     req: { done: number; failed: number; stopped?: string }
     res: void
   }
+  /** Whether the completion notification can appear; denied: only the system settings allow it */
+  'notify:permission': { req: void; res: { state: NotifyPermission } }
+  /** Asks to allow notifications where the system can still ask (Android 13+) */
+  'notify:requestPermission': { req: void; res: { state: NotifyPermission } }
+  /** Opens the system's notification settings for the app (Android) */
+  'notify:openSettings': { req: void; res: void }
   /** 디렉터 툴 실행 — 결과를 히스토리에 저장하고 파일 경로 + 결과 base64 반환 */
   'director:run': {
     req: { method: DirectorMethod; imageBase64: string; prompt?: string; defry?: number }
@@ -811,7 +836,8 @@ export interface IpcInvokeMap {
   /** 전체 데이터 .nais 내보내기 (저장 다이얼로그) */
   'backup:export': {
     req: void
-    res: { saved: boolean; skippedFiles?: number; error?: string }
+    /** path: 앱이 위치를 정해 저장했을 때(Android) 파일 관리자에 보이는 그 파일의 위치 */
+    res: { saved: boolean; skippedFiles?: number; error?: string; path?: string }
   }
   /** 이전 NAIS3 버전에서 읽을 수 있는 JSON 내보내기 */
   'backup:exportLegacy': {
@@ -1022,6 +1048,8 @@ export interface IpcEventMap {
   'scenes:reservationsChanged': Record<string, never>
   /** 단축키로 앱 화면 배율이 바뀜 */
   'window:zoomChanged': { factor: number }
+  /** 웹 검색 페이지 안에서 Mod+L — 게스트의 키 입력은 앱 창에 오지 않으므로 메인이 전달 */
+  'websearch:focusAddress': Record<string, never>
   /** 바이브 인코딩 완료 — 카드의 인코딩 표시 갱신용 */
   'vibes:encoded': Record<string, never>
   /** 검색 색인 백필 진행 (시작·청크마다·끝) */
@@ -1034,5 +1062,17 @@ export interface IpcEventMap {
     version?: string
     percent?: number
     message?: string
+    /** error: network = connection lost mid-download (retry), install = anything else */
+    reason?: 'network' | 'install'
+    /** error/install: the release page was opened in the background */
+    releasePageOpened?: boolean
   }
+  /** 백업 불러오기 진행 상태 (아카이브 추출·안전 스냅샷·DB 반영) */
+  'backup:importProgress': BackupImportProgress
+}
+
+export interface BackupImportProgress {
+  phase: 'reading' | 'extracting' | 'snapshotting' | 'applying'
+  completed?: number
+  total?: number
 }

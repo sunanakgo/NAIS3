@@ -1,6 +1,7 @@
 import { Check, Copy, ImageOff, Loader2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { ImageMetadata } from '@shared/types'
+import { UC_PRESET_OPTIONS } from '../lib/constants'
 import { useGenerationStore } from '../stores/generation-store'
 import {
   isSplitMeta,
@@ -8,13 +9,50 @@ import {
   metadataVibeModel,
   useMetadataStore
 } from '../stores/metadata-store'
+import { toast } from '../stores/toast-store'
 import { cn } from '../lib/utils'
 import { useT } from '../lib/i18n'
 import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogTitle } from './ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select'
 
-const UC_LABELS: Record<number, string> = { 0: 'Heavy', 1: 'Light', 3: 'Human Focus', 4: 'None' }
+const UC_LABELS: Record<number, string> = Object.fromEntries(
+  UC_PRESET_OPTIONS.map((opt) => [opt.value, opt.label])
+)
+
+const DEFAULT_SELECTION: Record<string, boolean> = {
+  prompt: true,
+  negativePrompt: true,
+  characters: true,
+  quality: true,
+  ucPreset: true,
+  seed: false,
+  steps: true,
+  cfgScale: true,
+  cfgRescale: true,
+  sampler: true,
+  noiseSchedule: true,
+  resolution: true,
+  variety: true,
+  vibes: false
+}
+
+function availableSelectionKeys(meta: ImageMetadata): string[] {
+  const keys = ['prompt', 'negativePrompt']
+  if (meta.seed != null) keys.push('seed')
+  if (meta.steps != null) keys.push('steps')
+  if (meta.cfgScale != null) keys.push('cfgScale')
+  if (meta.cfgRescale != null) keys.push('cfgRescale')
+  if (meta.sampler) keys.push('sampler')
+  if (meta.noiseSchedule) keys.push('noiseSchedule')
+  if (meta.width && meta.height) keys.push('resolution')
+  if (meta.variety != null) keys.push('variety')
+  if (meta.qualityToggle != null) keys.push('quality')
+  if (meta.ucPreset != null) keys.push('ucPreset')
+  if (meta.characterPrompts && meta.characterPrompts.length > 0) keys.push('characters')
+  if (meta.vibes?.some((v) => v.encoded)) keys.push('vibes')
+  return keys
+}
 
 /** 이미지 메타데이터 팝업 — 좌: 이미지+파라미터 / 우: 프롬프트. 체크한 요소만 적용 */
 export function MetadataDialog(): React.JSX.Element {
@@ -27,40 +65,34 @@ export function MetadataDialog(): React.JSX.Element {
   const close = useMetadataStore((s) => s.close)
   const applyToMain = useMetadataStore((s) => s.applyToMain)
 
-  // 기본 전부 체크, 시드·바이브만 해제 (바이브는 켜진 바이브를 끄고 라이브러리에 항목을 만들어 opt-in)
-  const [sel, setSel] = useState<Record<string, boolean>>({})
+  // 기본 전부 체크, 시드·바이브만 해제 (meta가 바뀔 때 동기 초기화해 1프레임 깜빡임 방지)
+  const [prevMeta, setPrevMeta] = useState<ImageMetadata | null>(meta)
+  const [sel, setSel] = useState<Record<string, boolean>>(() => ({ ...DEFAULT_SELECTION }))
   /** 메타데이터에 바이브 인코딩 모델이 없을 때 사용자가 고른 모델 */
   const [vibeModelChoice, setVibeModelChoice] = useState<string | undefined>(undefined)
-  useEffect(() => {
-    if (!meta) return
-    const timer = setTimeout(() => {
-      setSel({
-        prompt: true,
-        negativePrompt: true,
-        characters: true,
-        quality: true,
-        ucPreset: true,
-        seed: false,
-        steps: true,
-        cfgScale: true,
-        cfgRescale: true,
-        sampler: true,
-        noiseSchedule: true,
-        resolution: true,
-        variety: true,
-        vibes: false
-      })
-      setVibeModelChoice(undefined)
-    })
-    return () => clearTimeout(timer)
-  }, [meta])
+  if (meta !== prevMeta) {
+    setPrevMeta(meta)
+    setSel({ ...DEFAULT_SELECTION })
+    setVibeModelChoice(undefined)
+  }
   const toggle = (k: string): void => setSel((s) => ({ ...s, [k]: !s[k] }))
+  const keys = meta ? availableSelectionKeys(meta) : []
+  const selectedCount = keys.filter((k) => sel[k]).length
+  const allSelected = keys.length > 0 && selectedCount === keys.length
+  const setAll = (checked: boolean): void => {
+    const next: Record<string, boolean> = { ...sel }
+    for (const k of keys) next[k] = checked
+    setSel(next)
+  }
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && close()}>
       {/* max-h + 내부 스크롤 — 작은 창에서 다이얼로그가 화면을 넘어 버튼이 가려지는 것 방지 */}
-      <DialogContent className="flex max-h-[85vh] max-w-[760px] flex-col p-0">
-        <DialogTitle className="border-b border-line px-5 py-3.5 text-[15px]">
+      <DialogContent
+        aria-describedby={undefined}
+        className="flex max-h-[85vh] max-w-[760px] flex-col p-0"
+      >
+        <DialogTitle className="border-b border-line py-3.5 pl-5 pr-12 text-[15px]">
           {t('ui.imageMetadata')}{' '}
           <span className="text-[12px] font-normal text-faint">
             {t('ui.onlyCheckedItemsAreApplied')}
@@ -130,7 +162,7 @@ export function MetadataDialog(): React.JSX.Element {
                 <Stat
                   k="variety"
                   label="Variety+"
-                  value={meta.variety ? 'ON' : undefined}
+                  value={meta.variety ? 'ON' : meta.variety === false ? 'OFF' : undefined}
                   sel={sel}
                   toggle={toggle}
                 />
@@ -158,7 +190,9 @@ export function MetadataDialog(): React.JSX.Element {
                 {meta.model && (
                   <div className="col-span-2 rounded-md border border-line bg-surface-2/40 px-2.5 py-1.5">
                     <p className="text-[10.5px] text-faint">{t('ui.model')}</p>
-                    <p className="truncate font-mono text-[12.5px] text-ink">{meta.model}</p>
+                    <p className="truncate font-mono text-[12.5px] text-ink" title={meta.model}>
+                      {meta.model}
+                    </p>
                   </div>
                 )}
               </div>
@@ -199,7 +233,7 @@ export function MetadataDialog(): React.JSX.Element {
                   <CheckLabel
                     checked={sel.characters}
                     onClick={() => toggle('characters')}
-                    label={t('ui.characterValue', meta.characterPrompts.length)}
+                    label={t('ui.characterCount', meta.characterPrompts.length)}
                   />
                   <div
                     className={cn(
@@ -223,7 +257,9 @@ export function MetadataDialog(): React.JSX.Element {
                         {c.negativePrompt && (
                           <>
                             <div className="mb-0.5 mt-1 flex items-center justify-between gap-2">
-                              <p className="text-[10.5px] font-medium text-faint">uc</p>
+                              <p className="text-[10.5px] font-medium text-faint">
+                                {t('ui.negative')}
+                              </p>
                               <CopyButton
                                 value={c.negativePrompt}
                                 label={t('ui.copyCharacterValueNegative', i + 1)}
@@ -241,17 +277,26 @@ export function MetadataDialog(): React.JSX.Element {
           </div>
         ) : null}
 
-        <div className="flex justify-end gap-2 border-t border-line px-5 py-3">
-          <Button variant="ghost" onClick={close}>
-            {t('ui.close')}
-          </Button>
-          <Button
-            variant="accent"
-            disabled={!meta}
-            onClick={() => applyToMain(sel, { vibeModel: vibeModelChoice })}
-          >
-            {t('ui.applyToMain')}
-          </Button>
+        <div className="flex items-center justify-between gap-2 border-t border-line px-5 py-3">
+          {meta ? (
+            <Button variant="ghost" size="sm" onClick={() => setAll(!allSelected)}>
+              {allSelected ? t('ui.deselectAll') : t('ui.selectAll')}
+            </Button>
+          ) : (
+            <span />
+          )}
+          <div className="flex gap-2">
+            <Button variant="ghost" onClick={close}>
+              {t('ui.close')}
+            </Button>
+            <Button
+              variant="accent"
+              disabled={!meta || selectedCount === 0}
+              onClick={() => applyToMain(sel, { vibeModel: vibeModelChoice })}
+            >
+              {t('ui.applyToMain')}
+            </Button>
+          </div>
         </div>
       </DialogContent>
     </Dialog>
@@ -481,16 +526,28 @@ function ReadonlyPrompt({
 }
 
 function CopyButton({ value, label }: { value: string; label: string }): React.JSX.Element {
+  const t = useT()
+  const [copied, setCopied] = useState(false)
   return (
     <button
-      className="grid size-6 shrink-0 place-items-center rounded-md text-faint transition-colors hover:bg-surface-2 hover:text-ink disabled:opacity-35"
+      type="button"
+      aria-label={label}
+      className="grid size-6 shrink-0 place-items-center rounded-md text-faint outline-none transition-colors hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-35"
       title={label}
       disabled={!value}
       onClick={() => {
-        if (value) void navigator.clipboard.writeText(value)
+        if (!value) return
+        void navigator.clipboard
+          .writeText(value)
+          .then(() => {
+            setCopied(true)
+            toast(t('ui.copiedToClipboard'), 'success')
+            window.setTimeout(() => setCopied(false), 1200)
+          })
+          .catch(() => toast(t('ui.copyFailed'), 'error'))
       }}
     >
-      <Copy size={13} />
+      {copied ? <Check size={13} className="text-accent-ink" /> : <Copy size={13} />}
     </button>
   )
 }
@@ -509,12 +566,14 @@ function Stat({
   toggle: (k: string) => void
 }): React.JSX.Element | null {
   if (value == null || value === '') return null
-  const checked = sel[k]
+  const checked = !!sel[k]
   return (
     <button
+      type="button"
+      aria-pressed={checked}
       onClick={() => toggle(k)}
       className={cn(
-        'flex items-center gap-2 rounded-md border bg-surface-2/40 px-2 py-1.5 text-left transition-colors',
+        'flex items-center gap-2 rounded-md border bg-surface-2/40 px-2 py-1.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/40',
         checked ? 'border-accent/50' : 'border-line opacity-50'
       )}
     >

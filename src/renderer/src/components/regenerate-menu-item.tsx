@@ -48,19 +48,21 @@ export function RegenerateMenuItem({ filePath }: { filePath: string }): React.JS
         : unavailable
           ? t(unavailable)
           : null
+  const disabled = generating || !!unavailable
+  const reasonTip =
+    unavailable && unavailable !== 'ui.metadataNotFound'
+      ? t(unavailable)
+      : t('ui.regenerateWithTheSameSettingsAndANewSeed')
   return (
-    <ContextMenuItem
-      disabled={generating || !!unavailable}
-      className="data-[disabled]:opacity-50"
-      title={
-        unavailable && unavailable !== 'ui.metadataNotFound'
-          ? t(unavailable)
-          : t('ui.regenerateWithTheSameSettingsAndANewSeed')
-      }
-      onSelect={() => void regenerateFromImage(filePath, metadata.current ?? undefined)}
-    >
-      <RefreshCw size={13} className="text-hue-cyan" /> {t('ui.regenerate')}
-      {hint && <span className="ml-auto pl-3 text-[11px] text-faint">{hint}</span>}
-    </ContextMenuItem>
+    <span className="block" title={reasonTip}>
+      <ContextMenuItem
+        disabled={disabled}
+        className="data-[disabled]:opacity-50"
+        onSelect={() => void regenerateFromImage(filePath, metadata.current ?? undefined)}
+      >
+        <RefreshCw size={13} className="text-hue-cyan" /> {t('ui.regenerate')}
+        {hint && <span className="ml-auto pl-3 text-[11px] text-faint">{hint}</span>}
+      </ContextMenuItem>
+    </span>
   )
 }

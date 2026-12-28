@@ -31,12 +31,15 @@ import {
   type LocalEditKind
 } from '@shared/types'
 import { useT } from '../lib/i18n'
+import { isAndroid } from '../lib/platform'
+import { hasOpenModal } from '../lib/modal-guard'
 import { useArtistTagsStore } from '../stores/artist-tags-store'
 import { askConfirm } from '../stores/dialog-store'
 import { openInDirector, useDirectorStore } from '../stores/director-store'
 import { useGenerationStore } from '../stores/generation-store'
 import { useLayoutStore } from '../stores/layout-store'
 import { useSidePageStore } from '../stores/side-page-store'
+import { toast } from '../stores/toast-store'
 import { cn } from '../lib/utils'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
@@ -230,6 +233,11 @@ export function DirectorMode(): React.JSX.Element {
     let alive = true
     void imageDims(source).then(({ width, height }) => {
       if (!alive) return
+      if (width <= 0 || height <= 0) {
+        setSourceInfo(null)
+        toast(t('ui.fileReadFailed'), 'error')
+        return
+      }
       const isOpus = tier === 'opus'
       setSourceInfo({
         source,
@@ -244,7 +252,27 @@ export function DirectorMode(): React.JSX.Element {
     return () => {
       alive = false
     }
-  }, [source, tier])
+  }, [source, tier, t])
+
+  // 디렉터 캔버스에서 Ctrl/Cmd+Z로 이전 스택 단계 실행 취소
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.code !== 'KeyZ') return
+      if (inpaint || loading || !isResult || useSidePageStore.getState().page) return
+      if (hasOpenModal()) return
+      const target = e.target as HTMLElement | null
+      if (
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.isContentEditable
+      )
+        return
+      e.preventDefault()
+      undo()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [inpaint, loading, isResult, undo])
 
   // i2i/인페인트로 보내고 메인 페이지로 전환 (현재 이미지 사용)
   async function sendToMain(): Promise<void> {
@@ -345,20 +373,24 @@ export function DirectorMode(): React.JSX.Element {
       const result = e.target?.result as string
       setSource(result.replace(/^data:[^,]+,/, ''))
     }
+    reader.onerror = () => toast(t('ui.fileReadFailed'), 'error')
     reader.readAsDataURL(file)
   }
 
   const shown = source ? `data:image/png;base64,${source}` : null
 
   return (
-    <div className="flex min-h-0 flex-1 gap-3">
+    // 좁은 화면(휴대폰 세로)에선 캔버스 아래에 툴 패널을 쌓는다. min-w-0이 없으면 툴 설명(한 줄로
+    // 말줄임)의 전체 길이가 최소 폭이 되어, 영어처럼 설명이 긴 언어에서 화면 오른쪽으로 삐져나간다
+    <div className="flex min-h-0 min-w-0 flex-1 gap-3 max-sm:flex-col max-sm:gap-2">
       {/* 캔버스 */}
       <div
         className={cn(
-          'relative flex min-w-0 flex-1 items-center justify-center overflow-hidden rounded-xl border bg-surface',
-          dragOver ? 'border-accent' : 'border-line'
+          'relative flex min-w-0 flex-1 items-center justify-center overflow-hidden rounded-xl border bg-surface max-sm:min-h-0',
+          dragOver && !inpaint ? 'border-accent' : 'border-line'
         )}
         onDragOver={(e) => {
+          if (inpaint) return
           // 외부 파일 또는 히스토리 썸네일(내부 드래그) 둘 다 허용
           if (
             e.dataTransfer.types.includes('Files') ||
@@ -374,6 +406,7 @@ export function DirectorMode(): React.JSX.Element {
         onDrop={(e) => {
           e.preventDefault()
           setDragOver(false)
+          if (inpaint) return
           const internalPath = e.dataTransfer.getData('nais/file-path')
           if (internalPath) {
             void openInDirector(internalPath)
@@ -381,6 +414,7 @@ export function DirectorMode(): React.JSX.Element {
           }
           const file = e.dataTransfer.files?.[0]
           if (file?.type.startsWith('image/')) loadFile(file)
+          else if (file) toast(t('ui.imageFilesOnly'), 'info')
         }}
       >
         {inpaint ? (
@@ -418,25 +452,33 @@ export function DirectorMode(): React.JSX.Element {
             )}
           </>
         ) : (
-          <div
+          <button
+            type="button"
             // 점선 박스를 실제 드롭 가능 영역(캔버스 전체)과 일치시킴 — 여백만큼 작아 보이던 문제 (B10)
             className={cn(
-              'absolute inset-2 flex cursor-pointer flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed p-8 text-faint transition-colors',
+              'absolute inset-2 flex cursor-pointer flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed p-8 text-center text-balance break-keep text-faint outline-none transition-colors focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/40',
               dragOver ? 'border-accent text-accent-ink' : 'border-line'
             )}
             onClick={() => fileRef.current?.click()}
           >
             <Upload size={44} strokeWidth={1.2} className="opacity-40" />
-            <p className="text-[14px] font-medium">{t('ui.openOrDragAnImageHere')}</p>
-            <p className="text-[12px] opacity-60">
-              {t('ui.youCanAlsoRightClickAHistoryImageToSendItHere')}
+            {/* 휴대폰엔 끌어다 놓기·우클릭이 없다 */}
+            <p className="text-[14px] font-medium">
+              {t(isAndroid ? 'ui.openAnImageHere' : 'ui.openOrDragAnImageHere')}
             </p>
-          </div>
+            <p className="text-[12px] opacity-60">
+              {t(
+                isAndroid
+                  ? 'ui.longPressAHistoryImageToSendItHere'
+                  : 'ui.youCanAlsoRightClickAHistoryImageToSendItHere'
+              )}
+            </p>
+          </button>
         )}
 
         {loading && (
           <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-black/45 text-white backdrop-blur-sm">
-            <Loader2 size={40} className="animate-spin" />
+            <Loader2 size={40} className="animate-spin motion-reduce:animate-none" />
             <span className="text-[13px]" aria-live="polite">
               {freeBgProgress ? freeBgProgressLabel(t, freeBgProgress) : t('ui.processing')}
             </span>
@@ -446,9 +488,9 @@ export function DirectorMode(): React.JSX.Element {
           </div>
         )}
 
-        {/* 이미지가 이미 있을 때의 드롭 안내 (없을 땐 점선 박스가 하이라이트됨) */}
+        {/* 이미지가 이미 있을 때의 드롭 안내 (없거나 인페인트 편집 중엔 숨김) */}
         <DropOverlay
-          show={dragOver && !!shown}
+          show={dragOver && !!shown && !inpaint}
           icon={Wand2}
           label={t('ui.dropHereToReplaceThisImage')}
           sub={t('ui.openANewImageInDirectorTools')}
@@ -468,7 +510,7 @@ export function DirectorMode(): React.JSX.Element {
       </div>
 
       {/* 툴 패널 — 위: 그룹별 툴 목록 / 아래: 고른 툴의 옵션과 실행 버튼 */}
-      <div className="flex w-[320px] shrink-0 flex-col overflow-hidden rounded-xl border border-line bg-surface">
+      <div className="flex w-[320px] shrink-0 flex-col overflow-hidden rounded-xl border border-line bg-surface max-sm:min-h-0 max-sm:w-full max-sm:flex-1 max-sm:shrink">
         {/* 헤더 — 히스토리 패널 헤더와 같은 높이·크기 */}
         <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
           <Wand2 size={14} className="text-muted" />
@@ -516,7 +558,13 @@ export function DirectorMode(): React.JSX.Element {
         <div className="border-t border-line p-3">
           {!source || !selectedTool ? (
             <p className="py-3 text-center text-[12px] text-muted">
-              {t(!source ? 'ui.directorOpenImageFirst' : 'ui.directorSelectTool')}
+              {t(
+                !source
+                  ? 'ui.directorOpenImageFirst'
+                  : isAndroid
+                    ? 'ui.directorSelectToolTouch'
+                    : 'ui.directorSelectTool'
+              )}
             </p>
           ) : (
             <div className="grid gap-2.5">
@@ -554,7 +602,7 @@ export function DirectorMode(): React.JSX.Element {
                     value={emotionOpt.emotion}
                     onValueChange={(emotion) => setEmotionOpt({ ...emotionOpt, emotion })}
                   >
-                    <SelectTrigger className="h-8 w-full">
+                    <SelectTrigger className="h-8 w-full" aria-label={t(selectedTool.label)}>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -612,7 +660,8 @@ function DirectorImageControls({
         size="icon"
         variant="ghost"
         className="rounded-full"
-        title={t('ui.erase')}
+        aria-label={t('ui.clearSource')}
+        title={t('ui.clearSource')}
         onClick={clear}
       >
         <X size={16} />
@@ -621,6 +670,7 @@ function DirectorImageControls({
         size="icon"
         variant="ghost"
         className="rounded-full"
+        aria-label={t('ui.undoPreviousImage')}
         title={t('ui.undoPreviousImage')}
         disabled={!isResult}
         onClick={undo}
@@ -632,6 +682,7 @@ function DirectorImageControls({
         size="icon"
         variant="ghost"
         className="rounded-full"
+        aria-label={t('ui.openAnotherImage')}
         title={t('ui.openAnotherImage')}
         onClick={openFile}
       >
@@ -774,7 +825,14 @@ function DefryRow({
   return (
     <div className="flex items-center gap-2 px-0.5">
       <span className="w-16 shrink-0 text-[11px] text-muted">{t('ui.defryValue', value)}</span>
-      <Slider min={0} max={5} step={1} value={[value]} onValueChange={([v]) => onChange(v)} />
+      <Slider
+        aria-label={t('ui.defryValue', value)}
+        min={0}
+        max={5}
+        step={1}
+        value={[value]}
+        onValueChange={([v]) => onChange(v)}
+      />
     </div>
   )
 }

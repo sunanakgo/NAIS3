@@ -1,8 +1,8 @@
 import { ArrowLeft, Loader2, Minus, Play, Plus, Star, Trash2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Scene } from '@shared/types'
 import { isMediumEffortModel, promptTokenLimit } from '@shared/nai-models'
-import { imageUrl } from '../lib/constants'
+import { imageUrl, thumbnailFallback, thumbnailSrcSet } from '../lib/constants'
 import { ResolutionPicker } from './resolution-picker'
 import { useGenerationStore } from '../stores/generation-store'
 import { useScenesStore, appendPrompt } from '../stores/scenes-store'
@@ -10,15 +10,18 @@ import { useCharactersStore } from '../stores/characters-store'
 import { askConfirm } from '../stores/dialog-store'
 import { toast } from '../stores/toast-store'
 import { cn } from '../lib/utils'
+import { isAndroid, useCompactLayout } from '../lib/platform'
 import { ImageContextMenu } from './image-context-menu'
 import { Lightbox } from './lightbox'
 import { PromptEditor } from './prompt-editor'
 import { ReserveCount } from './reserve-count'
 import { Button } from './ui/button'
 import { useT } from '../lib/i18n'
+import { hasOpenModal } from '../lib/modal-guard'
 
 export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
   const t = useT()
+  const compact = useCompactLayout()
   const select = useScenesStore((s) => s.select)
   const update = useScenesStore((s) => s.update)
   const adjustReserve = useScenesStore((s) => s.adjustReserve)
@@ -51,8 +54,56 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
   )
   const streaming = generatingSceneId === scene.id
   const sentinelRef = useRef<HTMLDivElement>(null)
-  const [cols, setCols] = useState(3)
-  const [lightboxIdx, setLightboxIdx] = useState(-1)
+  const [cols, setColsState] = useState(() => {
+    const saved = Number(localStorage.getItem('scene_detail_columns'))
+    return saved >= 2 && saved <= 5 ? saved : 3
+  })
+  const setCols = (n: number): void => {
+    setColsState(n)
+    localStorage.setItem('scene_detail_columns', String(n))
+  }
+  // 카드 너비 → <img sizes>. 큰 카드(2열·고배율)는 srcset에서 원본을 골라 흐려지지 않게 한다.
+  // 창 크기를 끄는 동안 매 프레임 그리드가 다시 그려지지 않도록 32px 단위로 올려 잡는다.
+  // 안드로이드 고배율 화면에서는 srcset이 원본 PNG를 디코드해 메모리 부담이 크므로 썸네일만 쓴다.
+  const [gridWidth, setGridWidth] = useState(0)
+  const gridRef = useCallback((el: HTMLDivElement | null) => {
+    if (isAndroid || !el) return
+    const quantize = (width: number): number => (width > 0 ? Math.ceil(width / 32) * 32 : 0)
+    setGridWidth(quantize(el.clientWidth))
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(([entry]) =>
+      setGridWidth(quantize(entry.contentRect.width))
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  const GRID_GAP = 8
+  const cardSizes =
+    !isAndroid && gridWidth > 0
+      ? `${Math.max(1, Math.ceil((gridWidth - GRID_GAP * (cols - 1)) / cols))}px`
+      : undefined
+  const cardSrcSet = (thumbnailUrl: string, filePath: string): string | undefined =>
+    cardSizes ? thumbnailSrcSet(thumbnailUrl, filePath, scene.width, scene.height) : undefined
+  // 인덱스가 아닌 경로로 추적해 실시간 생성 재로드 시 보고 있던 이미지가 밀리지 않게 한다
+  const [lightboxPath, setLightboxPath] = useState<string | null>(null)
+  const lightboxIdx = lightboxPath ? images.findIndex((i) => i.filePath === lightboxPath) : -1
+  // 보던 이미지가 목록에서 빠지면(삭제·새로고침) 닫힌 상태로 정리 — 나중에 다시 로드돼도 저절로 열리지 않게
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (lightboxPath && lightboxIdx < 0 && !imagesLoading) setLightboxPath(null)
+  }, [lightboxPath, lightboxIdx, imagesLoading])
+  useEffect(() => setLightboxPath(null), [scene.id])
+
+  const confirmDeleteImage = async (id: number): Promise<void> => {
+    if (
+      await askConfirm(t('ui.deleteImages'), {
+        confirmLabel: t('ui.delete'),
+        danger: true
+      })
+    ) {
+      await deleteImage(id)
+    }
+  }
 
   // F1 튐 방지: 스트리밍 마지막 프레임을 붙들었다가 완성본이 로드되면 교체.
   // 스트리밍 시작 시점의 최상단 이미지 id를 기록 → 그와 다른 새 이미지가 로드되면 프레임 해제.
@@ -75,6 +126,7 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
   // 스트리밍이 끝났는데 아직 새 이미지가 안 들어왔으면 프레임 유지, 들어와 로드되면 해제
   const newTop =
     !streaming && holding && images[0] && images[0].id !== baselineTopId.current ? images[0] : null
+  const newTopSrcSet = newTop ? cardSrcSet(newTop.thumbnailUrl, newTop.filePath) : undefined
   const showTile = streaming || holding
 
   // F9: 씬 에디터 토큰 수를 base(메인)+씬 합산으로 표시 — 실제 전송은 base 뒤에 씬을 붙이므로
@@ -117,11 +169,21 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
     }
   }, [basePrompt, baseNegative, scene.prompt, scene.negativePrompt, charItems, model])
 
-  // ESC로 씬 목록으로 (라이트박스가 열려 있으면 라이트박스만 닫힘)
+  // ESC로 씬 목록으로 (입력칸 포커스 중엔 먼저 blur, 라이트박스·모달이 열려 있으면 양보)
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape' || e.defaultPrevented) return
       if (lightboxIdx >= 0) return
+      if (hasOpenModal() || document.querySelector('[role="menu"][data-state="open"]')) return
+      const target = e.target as HTMLElement | null
+      if (
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.isContentEditable
+      ) {
+        target.blur()
+        return
+      }
       select(null)
     }
     window.addEventListener('keydown', onKey)
@@ -152,6 +214,7 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
           <ArrowLeft size={15} /> {t('ui.sceneList')}
         </Button>
         <input
+          aria-label={t('ui.sceneName')}
           className="min-w-0 flex-1 truncate rounded-md bg-transparent px-2 py-1 text-[15px] font-medium outline-none focus:bg-surface-2"
           value={scene.name}
           onChange={(e) => void update(scene.id, { name: e.target.value })}
@@ -254,9 +317,11 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
           <div className="flex-1" />
           {/* 즐겨찾기만 보기 (N4) */}
           <button
+            type="button"
+            aria-pressed={favoritesOnly}
             onClick={() => setFavoritesOnly(!favoritesOnly)}
             className={cn(
-              'flex h-6 items-center gap-1 rounded-md px-2 text-[11.5px] font-medium transition-colors',
+              'flex h-6 items-center gap-1 rounded-md px-2 text-[11.5px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/40',
               favoritesOnly ? 'bg-favorite/90 text-black' : 'bg-surface-2 text-muted hover:text-ink'
             )}
             title={t('ui.showFavoritesOnly')}
@@ -285,13 +350,15 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
           >
             <Trash2 size={12} /> {t('ui.declutter')}
           </button>
-          <div className="flex items-center gap-0.5 rounded-md bg-surface-2 p-0.5">
+          <div role="group" className="flex items-center gap-0.5 rounded-md bg-surface-2 p-0.5">
             {[2, 3, 4, 5].map((n) => (
               <button
                 key={n}
+                type="button"
+                aria-pressed={cols === n}
                 onClick={() => setCols(n)}
                 className={cn(
-                  'grid h-5 w-5 place-items-center rounded text-[11px] font-medium',
+                  'grid h-5 w-5 place-items-center rounded text-[11px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
                   cols === n ? 'bg-paper text-ink' : 'text-muted hover:text-ink'
                 )}
               >
@@ -305,10 +372,13 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
           <p className="py-10 text-center text-[13px] text-faint">
             {favoritesOnly
               ? t('ui.noFavoritedImages')
-              : t('ui.noImagesGeneratedYetQueueAboveAndPressTheGenerateButtonOnTheLeft')}
+              : compact
+                ? t('ui.noImagesYetGenerateFromThePromptTab')
+                : t('ui.noImagesGeneratedYetQueueAboveAndPressTheGenerateButtonOnTheLeft')}
           </p>
         ) : (
           <div
+            ref={gridRef}
             className="grid gap-2"
             style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
           >
@@ -327,60 +397,77 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
                 {/* 완성본이 도착하면 숨겨서 미리 디코드 → 로드되는 순간 프레임 해제(끊김 없음) */}
                 {newTop && (
                   <img
-                    src={imageUrl(newTop.filePath)}
+                    src={newTop.thumbnailUrl || imageUrl(newTop.filePath)}
+                    // 그리드 카드와 같은 후보를 미리 디코드
+                    srcSet={newTopSrcSet}
+                    sizes={newTopSrcSet ? cardSizes : undefined}
                     className="hidden"
                     onLoad={() => setHolding(false)}
+                    onError={() => setHolding(false)}
                     alt=""
                   />
                 )}
               </div>
             )}
             {/* 프레임을 붙들고 있는 동안엔 완성본(최상단)을 중복 표시하지 않는다 */}
-            {(newTop ? images.slice(1) : images).map((img, i) => (
-              <ImageContextMenu
-                key={img.id}
-                filePath={img.filePath}
-                onDelete={() => void deleteImage(img.id)}
-              >
-                <div
-                  className="group relative overflow-hidden rounded-md bg-surface-2"
-                  style={{ aspectRatio: `${scene.width} / ${scene.height}` }}
+            {(newTop ? images.slice(1) : images).map((img) => {
+              const srcSet = cardSrcSet(img.thumbnailUrl, img.filePath)
+              return (
+                <ImageContextMenu
+                  key={img.id}
+                  filePath={img.filePath}
+                  onDelete={() => void confirmDeleteImage(img.id)}
                 >
-                  <img
-                    src={imageUrl(img.filePath)}
-                    className="h-full w-full cursor-pointer object-cover"
-                    loading="lazy"
-                    // 라이브러리/프리뷰로 드래그해서 추가 (히스토리 썸네일과 동일)
-                    draggable
-                    onDragStart={(e) => {
-                      e.dataTransfer.setData('nais/file-path', img.filePath)
-                      e.dataTransfer.effectAllowed = 'copy'
-                    }}
-                    onClick={() => setLightboxIdx(newTop ? i + 1 : i)}
-                    alt=""
-                  />
-                  <button
-                    className={cn(
-                      'absolute left-1 top-1 grid size-6 place-items-center rounded-full backdrop-blur transition',
-                      img.favorite
-                        ? 'bg-favorite/90 text-black'
-                        : 'bg-black/40 text-white opacity-0 group-hover:opacity-100'
-                    )}
-                    onClick={() => void toggleFavorite(img.id)}
-                    title={t('ui.favorites')}
+                  <div
+                    className="group relative overflow-hidden rounded-md bg-surface-2"
+                    style={{ aspectRatio: `${scene.width} / ${scene.height}` }}
                   >
-                    <Star size={13} fill={img.favorite ? 'currentColor' : 'none'} />
-                  </button>
-                  <button
-                    className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/40 text-white opacity-0 backdrop-blur transition hover:bg-danger hover:text-on-danger group-hover:opacity-100"
-                    onClick={() => void deleteImage(img.id)}
-                    title={t('ui.delete')}
-                  >
-                    <Trash2 size={13} />
-                  </button>
-                </div>
-              </ImageContextMenu>
-            ))}
+                    <img
+                      src={img.thumbnailUrl || imageUrl(img.filePath)}
+                      srcSet={srcSet}
+                      sizes={srcSet ? cardSizes : undefined}
+                      className="h-full w-full cursor-pointer object-cover"
+                      loading="lazy"
+                      decoding="async"
+                      {...thumbnailFallback(img.filePath)}
+                      // 라이브러리/프리뷰로 드래그해서 추가 (히스토리 썸네일과 동일, 안드로이드는 끈다)
+                      draggable={!isAndroid}
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData('nais/file-path', img.filePath)
+                        e.dataTransfer.effectAllowed = 'copy'
+                      }}
+                      onClick={() => setLightboxPath(img.filePath)}
+                      alt=""
+                    />
+                    <button
+                      type="button"
+                      aria-label={t('ui.favorites')}
+                      aria-pressed={img.favorite}
+                      className={cn(
+                        'absolute left-1 top-1 grid size-6 place-items-center rounded-full outline-none backdrop-blur transition focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/60',
+                        img.favorite
+                          ? 'bg-favorite/90 text-black'
+                          : 'bg-black/40 text-white opacity-0 group-hover:opacity-100 touch:opacity-100'
+                      )}
+                      onClick={() => void toggleFavorite(img.id)}
+                      title={t('ui.favorites')}
+                    >
+                      <Star size={13} fill={img.favorite ? 'currentColor' : 'none'} />
+                    </button>
+                    {/* 터치에선 숨긴다: 길게 눌러 여는 메뉴로만 지운다 */}
+                    <button
+                      type="button"
+                      aria-label={t('ui.delete')}
+                      className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/40 text-white opacity-0 outline-none backdrop-blur transition hover:bg-danger hover:text-on-danger focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/60 group-hover:opacity-100 touch:hidden"
+                      onClick={() => void confirmDeleteImage(img.id)}
+                      title={t('ui.delete')}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                </ImageContextMenu>
+              )
+            })}
           </div>
         )}
         <div ref={sentinelRef} className="h-4" />
@@ -393,8 +480,8 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
         <Lightbox
           filePaths={images.map((i) => i.filePath)}
           index={lightboxIdx}
-          onIndex={setLightboxIdx}
-          onClose={() => setLightboxIdx(-1)}
+          onIndex={(next) => setLightboxPath(images[next]?.filePath ?? null)}
+          onClose={() => setLightboxPath(null)}
         />
       )}
     </div>

@@ -40,11 +40,21 @@ import {
   mutateBrowserState,
   nextBrowserId,
   readBrowserState,
+  type AndroidImageFile,
   type BrowserAccount,
   type BrowserImage,
+  type BrowserLibraryImage,
+  type BrowserScene,
   type BrowserState
 } from './browser-db'
+import type * as AndroidStorage from './android/storage'
 import { browserSearchFacets, filterBrowserImages, filterBrowserLibrary } from './browser-search'
+import {
+  DANBOORU_WIKI_LANGUAGE_KEY,
+  resolveWikiLanguage,
+  type DanbooruFailure,
+  type DanbooruWikiResult
+} from '@shared/danbooru-wiki'
 
 const listeners = new Map<keyof IpcEventMap, Set<(payload: unknown) => void>>()
 const queue: QueueStatus = { items: [], running: false, paused: false, delayMs: 600 }
@@ -84,6 +94,11 @@ function emit<C extends keyof IpcEventMap>(channel: C, payload: IpcEventMap[C]):
 }
 
 async function gateway<T>(route: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  // The Android app has no development server: run the same routes inside the WebView
+  if (import.meta.env.MODE === 'android') {
+    const { inAppGateway } = await import('./android/in-app-gateway')
+    return inAppGateway<T>(route, body, signal)
+  }
   const response = await fetch(`/__nais/api/${route}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -91,9 +106,38 @@ async function gateway<T>(route: string, body: unknown, signal?: AbortSignal): P
     signal
   })
   const result = (await response.json()) as T & { error?: string }
-  if (!response.ok || result.error)
-    throw new Error(result.error ?? `Gateway error ${response.status}`)
+  // Only a failed request throws: an `error` field in a 200 answer is the route's result,
+  // as the desktop IPC handlers return it
+  if (!response.ok) throw new Error(result.error ?? `Gateway error ${response.status}`)
   return result
+}
+
+const DANBOORU_CREDENTIALS_KEY = 'danbooru_credentials'
+const browserWikiControllers = new Map<string, AbortController>()
+
+interface BrowserDanbooruCredentials {
+  username: string
+  apiKey: string
+  userId: number
+}
+
+function browserDanbooruCredentials(state: BrowserState): BrowserDanbooruCredentials | null {
+  const raw = state.settings[DANBOORU_CREDENTIALS_KEY]
+  if (!raw) return null
+  try {
+    const value = JSON.parse(raw) as Partial<BrowserDanbooruCredentials>
+    if (typeof value.username !== 'string' || !value.username) return null
+    if (typeof value.apiKey !== 'string' || !value.apiKey) return null
+    if (
+      typeof value.userId !== 'number' ||
+      !Number.isSafeInteger(value.userId) ||
+      value.userId <= 0
+    )
+      return null
+    return { username: value.username, apiKey: value.apiKey, userId: value.userId }
+  } catch {
+    return null
+  }
 }
 
 function accountInfo(account: BrowserAccount): BrowserAccount {
@@ -149,7 +193,7 @@ async function pickFiles(accept: string, multiple = false): Promise<File[]> {
   })
 }
 
-async function fileBase64(file: File): Promise<string> {
+async function fileBase64(file: Blob): Promise<string> {
   const url = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result))
@@ -159,30 +203,82 @@ async function fileBase64(file: File): Promise<string> {
   return url.slice(url.indexOf(',') + 1)
 }
 
-function download(base64: string, name: string, mime = 'image/png'): void {
+/**
+ * Saves a file for the person: the browser's download, or a new file in the Android app.
+ * Returns where the Android app saved it, as a file manager shows it; undefined for a browser
+ * download, whose place the browser decides.
+ */
+async function download(
+  base64: string,
+  name: string,
+  mime = 'image/png'
+): Promise<string | undefined> {
+  // An Android WebView ignores download links; the app saves through MediaStore instead
+  if (import.meta.env.MODE === 'android') {
+    const { saveFile } = await import('./android/native')
+    return saveFile(base64, name, mime)
+  }
   const anchor = document.createElement('a')
   anchor.href = `data:${mime};base64,${base64}`
   anchor.download = name
   anchor.click()
+  return undefined
+}
+
+/** YYYY-MM-DD in local time, as the desktop app stamps its backups */
+function localDateStamp(date = new Date()): string {
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${date.getFullYear()}-${month}-${day}`
 }
 
 function webPath(base64: string): string {
-  return `data:image/png;base64,${base64}`
+  return `data:${IMAGE_MIME[imageKind(base64) ?? 'png']};base64,${base64}`
 }
 
-/** Whether base64 content is PNG, JPEG or WebP, judged by its leading signature bytes */
-function isRefImageBase64(base64: string): boolean {
+/** The Android app's image files (android/storage.ts); null in the web workspace */
+async function androidStorage(): Promise<typeof AndroidStorage | null> {
+  return import.meta.env.MODE === 'android' ? import('./android/storage') : null
+}
+
+type ImageKind = 'png' | 'jpg' | 'webp'
+const IMAGE_MIME: Record<ImageKind, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  webp: 'image/webp'
+}
+
+/** PNG, JPEG or WebP, judged by the leading signature bytes; null for anything else */
+function imageKind(base64: string): ImageKind | null {
   let head: string
   try {
     head = atob(base64.slice(0, 16))
   } catch {
-    return false
+    return null
   }
-  return (
-    head.startsWith('\x89PNG\r\n\x1a\n') ||
-    head.startsWith('\xff\xd8\xff') ||
-    (head.startsWith('RIFF') && head.slice(8, 12) === 'WEBP')
-  )
+  if (head.startsWith('\x89PNG\r\n\x1a\n')) return 'png'
+  if (head.startsWith('\xff\xd8\xff')) return 'jpg'
+  if (head.startsWith('RIFF') && head.slice(8, 12) === 'WEBP') return 'webp'
+  return null
+}
+
+/** Whether base64 content is PNG, JPEG or WebP, judged by its leading signature bytes */
+function isRefImageBase64(base64: string): boolean {
+  return imageKind(base64) !== null
+}
+
+/** Downloads image bytes under a name whose extension matches their format */
+async function downloadImage(base64: string, stem: string): Promise<void> {
+  const kind = imageKind(base64) ?? 'png'
+  await download(base64, `${stem}.${kind}`, IMAGE_MIME[kind])
+}
+
+/** An image's bytes as base64: kept in the record, or read from the file the Android app serves */
+async function imageBase64(image: { base64: string; filePath: string }): Promise<string> {
+  if (image.base64) return image.base64
+  const response = await fetch(image.filePath)
+  if (!response.ok) throw new Error(`Image could not be read (${response.status})`)
+  return fileBase64(await response.blob())
 }
 
 /** Stored base64 thumbnail → the URL field carried by the shared list types */
@@ -190,11 +286,31 @@ function thumbnailDataUrl(base64: string | undefined): string {
   return base64 ? `data:image/webp;base64,${base64}` : ''
 }
 
-function withThumbnailUrl<T extends { thumbnail: string }>({
+/** A record's thumbnail URL: the Android app's thumbnail file, or the stored base64 */
+function thumbnailUrlOf(image: { thumbnail: string; thumbUrl?: string } | undefined): string {
+  return image?.thumbUrl || thumbnailDataUrl(image?.thumbnail)
+}
+
+function withThumbnailUrl<T extends { thumbnail: string; thumbUrl?: string }>({
   thumbnail,
   ...rest
 }: T): Omit<T, 'thumbnail'> & { thumbnailUrl: string } {
-  return { ...rest, thumbnailUrl: thumbnailDataUrl(thumbnail) }
+  return { ...rest, thumbnailUrl: thumbnailUrlOf({ thumbnail, thumbUrl: rest.thumbUrl }) }
+}
+
+async function pngBlob(image: Blob): Promise<Blob> {
+  const bitmap = await createImageBitmap(image)
+  const canvas = document.createElement('canvas')
+  canvas.width = bitmap.width
+  canvas.height = bitmap.height
+  canvas.getContext('2d')?.drawImage(bitmap, 0, 0)
+  bitmap.close()
+  return new Promise((resolve, reject) =>
+    canvas.toBlob(
+      (blob) => (blob ? resolve(blob) : reject(new Error('Image could not be copied'))),
+      'image/png'
+    )
+  )
 }
 
 async function imageDimensions(base64: string): Promise<{ width: number; height: number }> {
@@ -206,27 +322,162 @@ async function imageDimensions(base64: string): Promise<{ width: number; height:
   })
 }
 
+type ImageFiles = Pick<BrowserImage, 'filePath' | 'thumbnail' | 'base64' | 'ephemeral'> &
+  AndroidImageFile
+
+/**
+ * Where a new history image's bytes go. The web workspace keeps them in the record. The Android
+ * app writes a file first, as the desktop app does: scene images to the scene's folder, other
+ * images to the output folder, and main generations made with auto-save off to the app's
+ * files, where only the newest few are kept (trimEphemeral).
+ */
+async function newImageFiles(
+  state: BrowserState,
+  base64: string,
+  target: { seed: number; sceneId?: number | null; mainJob?: boolean }
+): Promise<ImageFiles> {
+  const storage = await androidStorage()
+  if (!storage) return { filePath: webPath(base64), thumbnail: base64, base64 }
+  const now = new Date()
+  const scene = state.scenes.find((candidate) => candidate.id === target.sceneId)
+  const ephemeral = !scene && target.mainJob === true && state.settings.auto_save === '0'
+  const stem = storage.mainStem(target.seed, now)
+  const stored = await storage.storeImage(
+    base64,
+    scene
+      ? {
+          place: 'gallery',
+          folder: storage.sceneFolder(
+            state.scenePresets.find((preset) => preset.id === scene.presetId)?.name ?? null,
+            scene.name,
+            scene.id
+          ),
+          stem: storage.sceneStem(scene.name, scene.id),
+          numbered: true
+        }
+      : ephemeral
+        ? { place: 'app', folder: storage.EPHEMERAL_FOLDER, stem }
+        : {
+            place: 'gallery',
+            folder: storage.mainFolder(state.settings.date_folders !== '0', now),
+            stem
+          }
+  )
+  return {
+    filePath: stored.filePath,
+    thumbnail: '',
+    base64: '',
+    uri: stored.uri,
+    thumbUri: stored.thumbUri,
+    thumbUrl: stored.thumbUrl,
+    ...(ephemeral ? { ephemeral: true } : {})
+  }
+}
+
+/** Main generations made with auto-save off that stay, as the desktop app keeps 20 in memory */
+const EPHEMERAL_KEEP = 20
+
+/** Drops unsaved images past the newest EPHEMERAL_KEEP; returns the dropped records */
+function trimEphemeral(state: BrowserState): BrowserImage[] {
+  let kept = 0
+  return removeImages(state, (image) => image.ephemeral === true && ++kept > EPHEMERAL_KEEP)
+}
+
+/** Scene card count, favorite mark and cover: the newest favorite, else the newest image */
+function refreshSceneCover(state: BrowserState, scene: BrowserScene): void {
+  const images = state.images.filter((image) => image.sceneId === scene.id)
+  const cover = images.find((image) => image.favorite) ?? images[0]
+  scene.imageCount = images.length
+  scene.hasFavorite = cover?.favorite ?? false
+  scene.thumbnail = cover?.thumbnail ?? ''
+  scene.thumbnailPath = cover?.filePath ?? ''
+  if (cover?.thumbUrl) scene.thumbUrl = cover.thumbUrl
+  else delete scene.thumbUrl
+}
+
+/** Refreshes the cards of the scenes these images belong to */
+function refreshScenesOf(state: BrowserState, images: BrowserImage[]): void {
+  const ids = new Set(images.map((image) => image.sceneId))
+  for (const scene of state.scenes) if (ids.has(scene.id)) refreshSceneCover(state, scene)
+}
+
+/** Drops history records and refreshes their scenes' cards; returns the dropped records */
+function removeImages(state: BrowserState, drop: (image: BrowserImage) => boolean): BrowserImage[] {
+  const removed: BrowserImage[] = []
+  state.images = state.images.filter((image) => {
+    if (!drop(image)) return true
+    removed.push(image)
+    return false
+  })
+  refreshScenesOf(state, removed)
+  return removed
+}
+
+/**
+ * Deletes the Android app's own files behind dropped records: thumbnails, unsaved images, and
+ * with `copies` the images themselves (library copies). Gallery images are never deleted here.
+ */
+async function releaseAppFiles(
+  images: (AndroidImageFile & { ephemeral?: boolean })[],
+  copies = false
+): Promise<void> {
+  const storage = await androidStorage()
+  await storage?.deleteAppFiles(
+    images.flatMap((image) => [image.thumbUri, copies || image.ephemeral ? image.uri : null])
+  )
+}
+
+/** Thrown when the person cancels the trash dialog: the image stays, and callers say nothing */
+function trashCancelled(): Error {
+  const error = new Error('Moving the image to the trash was cancelled')
+  error.name = 'AbortError'
+  return error
+}
+
+/**
+ * Deletes history records. Gallery files stay, as on desktop, unless the setting to delete
+ * files is on: the Android app then asks to move them to the trash (Android 11+), and records
+ * whose trash the person declines are kept. It never deletes a gallery file outright.
+ */
+async function deleteImages(
+  drop: (image: BrowserImage) => boolean
+): Promise<{ deleted: number; declined: number }> {
+  const storage = await androidStorage()
+  const state = await readBrowserState()
+  const targets = state.images.filter(drop)
+  if (targets.length === 0) return { deleted: 0, declined: 0 }
+  const declined =
+    storage && state.settings.history_delete_file === '1'
+      ? await storage.trashImages(targets.flatMap((image) => (image.uri ? [image.uri] : [])))
+      : new Set<string>()
+  const ids = new Set(
+    targets.filter((image) => !image.uri || !declined.has(image.uri)).map((image) => image.id)
+  )
+  const removed = await mutateBrowserState((next) =>
+    removeImages(next, (image) => ids.has(image.id))
+  )
+  await releaseAppFiles(removed)
+  return { deleted: removed.length, declined: targets.length - ids.size }
+}
+
 async function saveBrowserImage(
   base64: string,
   kind: string,
   payloadJson: string | null = null
 ): Promise<string> {
-  return mutateBrowserState((state) => {
-    const id = nextBrowserId(state)
-    const filePath = webPath(base64)
+  return mutateBrowserState(async (state) => {
+    const files = await newImageFiles(state, base64, { seed: 0 })
     state.images.unshift({
-      id,
-      filePath,
-      thumbnail: base64,
+      id: nextBrowserId(state),
+      ...files,
       kind,
       seed: null,
       createdAt: new Date().toISOString(),
-      base64,
       payloadJson,
       sceneId: null,
       favorite: false
     })
-    return filePath
+    return files.filePath
   })
 }
 
@@ -248,6 +499,35 @@ async function recordAnlasSpend(
 function browserLang(state: { settings: Record<string, string> }): Lang {
   const lang = state.settings.ui_language
   return isLang(lang) ? lang : 'en'
+}
+
+/**
+ * The Android app's notification for a finished queue, worded as on desktop (src/main/ipc.ts).
+ * It appears only while the app is not in front. The page's chime does not play there, so the
+ * completion sound setting decides whether the notification makes a sound.
+ */
+async function notifyDoneOnAndroid({
+  done,
+  failed,
+  stopped
+}: IpcInvokeMap['notify:done']['req']): Promise<void> {
+  const state = await readBrowserState()
+  const lang = browserLang(state)
+  const counts =
+    failed > 0
+      ? translate(lang, 'ui.valueImagesDoneValueFailed', [done, failed])
+      : translate(lang, 'ui.valueImagesDone', [done])
+  const { NaisNative } = await import('./android/native')
+  await NaisNative.notifyDone({
+    title: translate(
+      lang,
+      stopped ? 'ui.nais3GenerationStopped' : 'ui.nais3GenerationComplete',
+      []
+    ),
+    text: stopped ? `${counts}\n${stopped}` : counts,
+    silent: state.settings.alert_sound !== '1',
+    channel: translate(lang, 'ui.androidDoneChannel', [])
+  }).catch(() => {})
 }
 
 /** 브라우저 바이브 인코딩 캐시(`id:model:ie`)에서 한 바이브의 "모델 (IE n)" 목록 */
@@ -273,6 +553,9 @@ async function runQueue(): Promise<void> {
       const controller = new AbortController()
       queueControllers.set(item.id, controller)
       try {
+        // Read before generating: deleting the scene meanwhile clears the request's sceneId,
+        // and a scene job still saves its paid image instead of keeping it unsaved
+        const mainJob = item.request.sceneId === undefined
         const state = await readBrowserState()
         const account = activeAccount(state)
         if (!account) throw new Error('NAI token is not configured')
@@ -317,6 +600,7 @@ async function runQueue(): Promise<void> {
           {
             token: account.token,
             request: preprocessRequest(item.request, browserFragmentSource(state)),
+            imageFormat: state.settings.image_format === 'webp' ? 'webp' : 'png',
             vibes: selectedVibes.map((vibe) => ({
               id: vibe.id,
               imageBase64: vibe.thumbnail,
@@ -334,18 +618,21 @@ async function runQueue(): Promise<void> {
           },
           controller.signal
         )
-        const image = await mutateBrowserState((next) => {
-          const id = nextBrowserId(next)
+        const { image, released } = await mutateBrowserState(async (next) => {
+          const sceneId = item!.request.sceneId ?? null
+          const files = await newImageFiles(next, result.base64, {
+            seed: item!.request.seed,
+            sceneId,
+            mainJob
+          })
           const created: BrowserImage = {
-            id,
-            filePath: webPath(result.base64),
-            thumbnail: result.base64,
+            id: nextBrowserId(next),
+            ...files,
             kind: 'generated',
             seed: item!.request.seed,
             createdAt: new Date().toISOString(),
-            base64: result.base64,
             payloadJson: result.payloadJson,
-            sceneId: item!.request.sceneId ?? null,
+            sceneId,
             favorite: false
           }
           next.images.unshift(created)
@@ -357,14 +644,10 @@ async function runQueue(): Promise<void> {
             vibe.encodedModels = [...new Set([...(vibe.encodedModels ?? []), item!.request.model])]
             vibe.encodedReady = true
           }
-          const scene = next.scenes.find((candidate) => candidate.id === created.sceneId)
-          if (scene) {
-            scene.imageCount += 1
-            scene.thumbnail = created.thumbnail
-            scene.thumbnailPath = created.filePath
-          }
-          return created
+          refreshScenesOf(next, [created])
+          return { image: created, released: created.ephemeral ? trimEphemeral(next) : [] }
         })
+        void releaseAppFiles(released)
         const after = await gateway<IpcInvokeMap['nai:balance']['res']>(
           'balance',
           {
@@ -412,7 +695,8 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
   const request = (rawRequest ?? {}) as Record<string, unknown>
 
   if (channel === 'db:status') return { version: 1, path: 'IndexedDB/nais3-web' }
-  if (channel === 'app:version') return { version: 'web-dev' }
+  if (channel === 'app:version')
+    return { version: import.meta.env.MODE === 'android' ? __NAIS_ANDROID_VERSION__ : 'web-dev' }
   if (channel === 'settings:get') {
     const state = await readBrowserState()
     return { value: state.settings[String(request.key)] ?? null }
@@ -783,7 +1067,7 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
   if (channel === 'frags:exportTxt') {
     const fragment = (await readBrowserState()).fragments.find((item) => item.id === request.id)
     if (!fragment) return { saved: false }
-    download(
+    await download(
       btoa(unescape(encodeURIComponent(fragment.content))),
       `${fragment.name}.txt`,
       'text/plain;charset=utf-8'
@@ -840,7 +1124,12 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
   if (channel === 'images:readForSource') {
     const item = findBrowserImage(await readBrowserState(), request.filePath)
     if (!item) return { error: 'Image not found' }
-    return { base64: item.base64, ...(await imageDimensions(item.base64)) }
+    try {
+      const base64 = await imageBase64(item)
+      return { base64, ...(await imageDimensions(base64)) }
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : String(error) }
+    }
   }
   if (channel === 'images:readMetadata') {
     const state = await readBrowserState()
@@ -856,9 +1145,14 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
   if (channel === 'images:analyzeArtists') {
     const state = await readBrowserState()
     const stored = findBrowserImage(state, request.filePath)
-    const imageBase64 = String(request.base64 ?? stored?.base64 ?? '')
-    if (!imageBase64) return { error: 'Image not found' }
-    return gateway('analyze-artists', { imageBase64 })
+    const base64 =
+      typeof request.base64 === 'string'
+        ? request.base64
+        : stored
+          ? await imageBase64(stored).catch(() => '')
+          : ''
+    if (!base64) return { error: 'Image not found' }
+    return gateway('analyze-artists', { imageBase64: base64 })
   }
   if (channel === 'images:removeBackgroundFree') {
     try {
@@ -930,39 +1224,41 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
   if (channel === 'images:saveAs') {
     const item = findBrowserImage(await readBrowserState(), request.filePath)
     if (!item) return { saved: false }
-    download(item.base64, `nais3-${item.id}.png`)
+    await downloadImage(await imageBase64(item), `nais3-${item.id}`)
     return { saved: true }
   }
   if (channel === 'images:saveBase64As') {
-    download(String(request.base64), String(request.defaultName ?? 'nais3.png'))
+    await download(String(request.base64), String(request.defaultName ?? 'nais3.png'))
     return { saved: true }
   }
   if (channel === 'images:copy') {
     const item = findBrowserImage(await readBrowserState(), request.filePath)
     if (!item || !navigator.clipboard || typeof ClipboardItem === 'undefined')
       return { copied: false }
-    const blob = await (await fetch(webPath(item.base64))).blob()
-    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+    const blob = await (await fetch(webPath(await imageBase64(item)))).blob()
+    // The clipboard takes PNG: WebP or JPEG images are redrawn as one
+    const png = blob.type === 'image/png' ? blob : await pngBlob(blob)
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
     return { copied: true }
   }
   if (channel === 'images:delete') {
-    await mutateBrowserState((state) => {
-      state.images = state.images.filter((item) => item.id !== request.id)
-    })
+    // deleteFile is not honored: only the setting moves files to the trash, for every delete
+    const { declined } = await deleteImages((item) => item.id === request.id)
+    if (declined > 0) throw trashCancelled()
     return undefined
   }
   if (channel === 'images:clearAll') {
-    const count = await mutateBrowserState((state) => {
-      const count = state.images.length
-      state.images = []
-      return count
-    })
-    return { count }
+    // Records only: saved files stay, as the confirmation says
+    const removed = await mutateBrowserState((state) => removeImages(state, () => true))
+    await releaseAppFiles(removed)
+    return { count: removed.length }
   }
   if (channel === 'images:setFavorite') {
     await mutateBrowserState((state) => {
       const item = state.images.find((candidate) => candidate.id === request.id)
-      if (item) item.favorite = Boolean(request.favorite)
+      if (!item) return
+      item.favorite = Boolean(request.favorite)
+      refreshScenesOf(state, [item])
     })
     return undefined
   }
@@ -981,11 +1277,39 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
   if (channel.startsWith('promptPresets:')) return promptPresetsDispatch(channel, request)
   if (channel.startsWith('library:')) return libraryDispatch(channel, request)
 
-  if (channel === 'settings:getSaveDir') return { dir: 'Browser downloads', isDefault: true }
+  if (channel === 'settings:getSaveDir') {
+    const storage = await androidStorage()
+    if (!storage) return { dir: 'Browser downloads', isDefault: true }
+    const folder = request.target === 'scene' ? storage.SCENE_FOLDER : storage.MAIN_FOLDER
+    // Pictures is where Android 10+ saves; the page previewed outside the app has no native side
+    const root = await storage.saveRoot().catch(() => 'Pictures')
+    return { dir: `${root}/${folder}`, isDefault: true }
+  }
   if (channel === 'settings:pickSaveDir') return { dir: null }
   if (channel === 'settings:resetSaveDir') return { dir: 'Browser downloads' }
   // 브라우저 모드는 브라우저 자체 확대·축소를 쓴다 — 설정의 화면 배율 항목도 숨긴다
   if (channel === 'window:getZoom' || channel === 'window:zoom') return { factor: 1 }
+  if (channel === 'notify:done' && import.meta.env.MODE === 'android') {
+    await notifyDoneOnAndroid(request as IpcInvokeMap['notify:done']['req'])
+    return undefined
+  }
+  if (channel === 'notify:permission' || channel === 'notify:requestPermission') {
+    if (import.meta.env.MODE === 'android') {
+      const { NaisNative } = await import('./android/native')
+      return channel === 'notify:permission'
+        ? NaisNative.notificationPermission()
+        : NaisNative.requestNotificationPermission()
+    }
+    // The web workspace never shows the completion notification
+    return { state: 'denied' }
+  }
+  if (channel === 'notify:openSettings') {
+    if (import.meta.env.MODE === 'android') {
+      const { NaisNative } = await import('./android/native')
+      await NaisNative.openNotificationSettings()
+    }
+    return undefined
+  }
   if (
     channel === 'window:control' ||
     channel === 'window:setBackground' ||
@@ -995,19 +1319,48 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
     return undefined
   if (channel === 'backup:export') {
     const state = await readBrowserState()
-    download(
-      btoa(unescape(encodeURIComponent(JSON.stringify(exportBrowserWorkspace(state), null, 2)))),
-      'nais3-web-backup.json',
+    const exported = exportBrowserWorkspace(state, {
+      excludeImages: import.meta.env.MODE === 'android'
+    })
+    const path = await download(
+      btoa(unescape(encodeURIComponent(JSON.stringify(exported, null, 2)))),
+      // The Android app keeps every backup in one folder: date them as the desktop app does
+      import.meta.env.MODE === 'android'
+        ? `NAIS3-backup-${localDateStamp()}.json`
+        : 'nais3-web-backup.json',
       'application/json'
     )
-    return { saved: true }
+    return path ? { saved: true, path } : { saved: true }
   }
   if (channel === 'backup:import') {
     const file = (await pickFiles('.json,application/json'))[0]
     if (!file) return { canceled: true }
     try {
       const parsed: unknown = JSON.parse(await file.text())
-      await mutateBrowserState((state) => importBrowserWorkspace(state, parsed))
+      const replaced = await mutateBrowserState((state) => {
+        const prevImages = state.images
+        const prevLibrary = state.libraryImages
+        importBrowserWorkspace(state, parsed)
+        const keptUris = new Set(
+          [...state.images, ...state.libraryImages].flatMap((image) =>
+            [image.uri, image.thumbUri].filter((uri): uri is string => !!uri)
+          )
+        )
+        const orphaned = <T extends AndroidImageFile & { ephemeral?: boolean }>(
+          list: T[]
+        ): (AndroidImageFile & { ephemeral?: boolean })[] =>
+          list.map((image) => ({
+            ...image,
+            uri: image.uri && !keptUris.has(image.uri) ? image.uri : undefined,
+            thumbUri: image.thumbUri && !keptUris.has(image.thumbUri) ? image.thumbUri : null
+          }))
+        return {
+          images: orphaned(prevImages),
+          library: orphaned(prevLibrary)
+        }
+      })
+      await releaseAppFiles(replaced.images)
+      await releaseAppFiles(replaced.library, true)
       resetSequentialCounters()
       return { summary: 'Browser backup imported', needsPromptReload: true }
     } catch (error) {
@@ -1020,6 +1373,71 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
   if (channel === 'backup:dismissRecoveryNotice') return undefined
   if (channel === 'backup:restore') return { error: 'Browser runtime has no database backups' }
   if (channel === 'update:status') return undefined
+  // 단부루 계정은 NAI 토큰처럼 이 개발용 브라우저 프로필에 둔다 (작업 공간 백업에는 들어가지 않는다)
+  if (channel === 'danbooru:getAccount') {
+    const credentials = browserDanbooruCredentials(await readBrowserState())
+    return {
+      account: credentials ? { username: credentials.username, userId: credentials.userId } : null
+    }
+  }
+  if (channel === 'danbooru:setAccount') {
+    const { result } = await gateway<{
+      result: { credentials: BrowserDanbooruCredentials } | DanbooruFailure
+    }>('danbooru-verify', { userId: request.userId, apiKey: request.apiKey })
+    if ('error' in result) return result
+    await mutateBrowserState((state) => {
+      state.settings[DANBOORU_CREDENTIALS_KEY] = JSON.stringify(result.credentials)
+    })
+    return {
+      account: { username: result.credentials.username, userId: result.credentials.userId }
+    }
+  }
+  if (channel === 'danbooru:clearAccount') {
+    for (const controller of browserWikiControllers.values()) controller.abort()
+    browserWikiControllers.clear()
+    await mutateBrowserState((state) => {
+      delete state.settings[DANBOORU_CREDENTIALS_KEY]
+    })
+    await gateway('danbooru-clear-cache', {}).catch(() => undefined)
+    return undefined
+  }
+  if (channel === 'danbooru:cancelWiki') {
+    const tag = typeof request?.tag === 'string' ? request.tag : undefined
+    if (tag !== undefined) {
+      browserWikiControllers.get(tag)?.abort()
+      browserWikiControllers.delete(tag)
+    } else {
+      for (const controller of browserWikiControllers.values()) controller.abort()
+      browserWikiControllers.clear()
+    }
+    await gateway('danbooru-cancel-wiki', tag !== undefined ? { tag } : {}).catch(() => undefined)
+    return undefined
+  }
+  if (channel === 'danbooru:wiki') {
+    const state = await readBrowserState()
+    const tag = String(request.tag ?? '')
+    browserWikiControllers.get(tag)?.abort()
+    const controller = new AbortController()
+    browserWikiControllers.set(tag, controller)
+    try {
+      const { result } = await gateway<{ result: DanbooruWikiResult }>(
+        'danbooru-wiki',
+        {
+          tag,
+          refresh: request.refresh === true,
+          credentials: browserDanbooruCredentials(state),
+          lang: resolveWikiLanguage(
+            state.settings[DANBOORU_WIKI_LANGUAGE_KEY],
+            state.settings.ui_language
+          )
+        },
+        controller.signal
+      )
+      return result
+    } finally {
+      if (browserWikiControllers.get(tag) === controller) browserWikiControllers.delete(tag)
+    }
+  }
 
   throw new Error(`Browser runtime does not support ${channel}`)
 }
@@ -1052,43 +1470,60 @@ async function folderDispatch(
   })
 }
 
+function pushBrowserRef(
+  state: BrowserState,
+  vibe: boolean,
+  name: string,
+  thumbnail: string,
+  folderId: number | null
+): void {
+  const id = nextBrowserId(state)
+  if (vibe)
+    state.vibes.push({
+      id,
+      name,
+      thumbnail,
+      enabled: true,
+      strength: 0.6,
+      infoExtracted: 1,
+      encodedReady: false,
+      folderId
+    })
+  else
+    state.charRefs.push({
+      id,
+      name,
+      thumbnail,
+      enabled: true,
+      refType: 'character&style',
+      strength: 1,
+      fidelity: 1,
+      folderId
+    })
+}
+
 async function refsDispatch(channel: string, request: Record<string, unknown>): Promise<unknown> {
   const vibe = channel.startsWith('vibes:')
+  const action = channel.slice(channel.indexOf(':') + 1)
+  if (action === 'add') {
+    // Keep the file picker and file reads outside mutateBrowserState so IndexedDB never deadlocks
+    const files = await pickFiles('image/*', true)
+    if (files.length === 0) return { count: 0 }
+    const picked = await Promise.all(
+      files.map(async (file) => ({ name: file.name, thumbnail: await fileBase64(file) }))
+    )
+    const folderId = (request.folderId as number | null) ?? null
+    return mutateBrowserState((state) => {
+      for (const item of picked) pushBrowserRef(state, vibe, item.name, item.thumbnail, folderId)
+      return { count: picked.length }
+    })
+  }
   return mutateBrowserState(async (state) => {
     const items = vibe ? state.vibes : state.charRefs
     const folders = vibe ? state.vibeFolders : state.charRefFolders
-    const action = channel.slice(channel.indexOf(':') + 1)
     if (action === 'list') return { folders, items }
-    const pushRef = (name: string, thumbnail: string): void => {
-      const id = nextBrowserId(state)
-      if (vibe)
-        state.vibes.push({
-          id,
-          name,
-          thumbnail,
-          enabled: true,
-          strength: 0.6,
-          infoExtracted: 1,
-          encodedReady: false,
-          folderId: (request.folderId as number | null) ?? null
-        })
-      else
-        state.charRefs.push({
-          id,
-          name,
-          thumbnail,
-          enabled: true,
-          refType: 'character&style',
-          strength: 1,
-          fidelity: 1,
-          folderId: (request.folderId as number | null) ?? null
-        })
-    }
-    if (action === 'add') {
-      const files = await pickFiles('image/*', true)
-      for (const file of files) pushRef(file.name, await fileBase64(file))
-      return { count: files.length }
-    }
+    const pushRef = (name: string, thumbnail: string): void =>
+      pushBrowserRef(state, vibe, name, thumbnail, (request.folderId as number | null) ?? null)
     if (action === 'importFromMetadata' && vibe) {
       // Same rules as the app: turn every vibe off, reuse items holding the same encoding,
       // and add the rest as encoding-only vibes fixed to the encoded IE
@@ -1098,10 +1533,10 @@ async function refsDispatch(channel: string, request: Record<string, unknown>): 
       )
       if (usable.length === 0 || !model) return { ids: [], created: 0, reused: 0 }
       const source = (request.source ?? {}) as { filePath?: string; base64?: string }
+      const sourceImage = findBrowserImage(state, source.filePath)
       const thumbnail =
         source.base64?.replace(/^data:[^,]+,/, '') ??
-        findBrowserImage(state, source.filePath)?.base64 ??
-        ''
+        (sourceImage ? await imageBase64(sourceImage).catch(() => '') : '')
       const clamp = (value: unknown, fallback: number): number =>
         typeof value === 'number' && Number.isFinite(value)
           ? Math.min(1, Math.max(0, value))
@@ -1151,8 +1586,9 @@ async function refsDispatch(channel: string, request: Record<string, unknown>): 
       let count = 0
       for (const filePath of filePaths) {
         const image = findBrowserImage(state, filePath)
-        if (!image?.base64 || !isRefImageBase64(image.base64)) continue
-        pushRef('', image.base64)
+        const base64 = image ? await imageBase64(image).catch(() => '') : ''
+        if (!isRefImageBase64(base64)) continue
+        pushRef('', base64)
         count++
       }
       for (const image of images) {
@@ -1302,6 +1738,19 @@ const SCENE_DELETING_CHANNELS = new Set([
 ])
 
 async function scenesDispatch(channel: string, request: Record<string, unknown>): Promise<unknown> {
+  if (channel === 'scenes:deleteNonFavorites') {
+    const { deleted } = await deleteImages(
+      (image) => image.sceneId === request.sceneId && !image.favorite
+    )
+    return { deleted }
+  }
+  if (channel === 'scenes:bulkClearImages') {
+    const ids = new Set(request.ids as number[])
+    const { deleted } = await deleteImages(
+      (image) => image.sceneId != null && ids.has(image.sceneId)
+    )
+    return { deleted }
+  }
   if (!SCENE_DELETING_CHANNELS.has(channel)) return mutateScenes(channel, request)
   const sceneIds = async (): Promise<number[]> =>
     (await readBrowserState()).scenes.map((scene) => scene.id)
@@ -1430,14 +1879,16 @@ async function mutateScenes(channel: string, request: Record<string, unknown>): 
       )
       const offset = Number(request.offset) || 0
       const limit = Number(request.limit) || 60
-      return { items: all.slice(offset, offset + limit), total: all.length }
-    }
-    if (channel === 'scenes:deleteNonFavorites') {
-      const before = state.images.length
-      state.images = state.images.filter(
-        (image) => image.sceneId !== request.sceneId || image.favorite
-      )
-      return { deleted: before - state.images.length }
+      return {
+        items: all.slice(offset, offset + limit).map((image) => ({
+          id: image.id,
+          filePath: image.filePath,
+          thumbnailUrl: thumbnailUrlOf(image),
+          seed: image.seed,
+          favorite: image.favorite
+        })),
+        total: all.length
+      }
     }
     if (channel === 'scenes:bulkMove')
       state.scenes
@@ -1464,18 +1915,13 @@ async function mutateScenes(channel: string, request: Record<string, unknown>): 
         })
     }
     if (channel === 'scenes:bulkClearFavorites') {
-      state.images
-        .filter((image) => (request.ids as number[]).includes(image.sceneId ?? -1))
-        .forEach((image) => {
-          image.favorite = false
-        })
-    }
-    if (channel === 'scenes:bulkClearImages') {
-      const before = state.images.length
-      state.images = state.images.filter(
-        (image) => !(request.ids as number[]).includes(image.sceneId ?? -1)
+      const images = state.images.filter((image) =>
+        (request.ids as number[]).includes(image.sceneId ?? -1)
       )
-      return { deleted: before - state.images.length }
+      images.forEach((image) => {
+        image.favorite = false
+      })
+      refreshScenesOf(state, images)
     }
     if (
       channel.endsWith('exportJson') ||
@@ -1490,12 +1936,65 @@ async function mutateScenes(channel: string, request: Record<string, unknown>): 
   })
 }
 
+/** A new library record; the Android app keeps the bytes in a copy among its own files */
+async function newLibraryImage(
+  state: BrowserState,
+  name: string,
+  base64: string,
+  stackId: number | null
+): Promise<BrowserLibraryImage> {
+  const storage = await androidStorage()
+  const stored = storage
+    ? await storage.storeImage(base64, {
+        place: 'app',
+        folder: storage.LIBRARY_FOLDER,
+        stem: name.replace(/\.[^.]+$/, '') || 'image'
+      })
+    : null
+  return {
+    id: nextBrowserId(state),
+    name,
+    filePath: stored?.filePath ?? webPath(base64),
+    thumbnail: stored ? '' : base64,
+    width: null,
+    height: null,
+    stackId,
+    base64: stored ? '' : base64,
+    ...(stored ? { uri: stored.uri, thumbUri: stored.thumbUri, thumbUrl: stored.thumbUrl } : {})
+  }
+}
+
 async function libraryDispatch(
   channel: string,
   request: Record<string, unknown>
 ): Promise<unknown> {
+  if (channel === 'library:delete') {
+    const ids = new Set(request.ids as number[])
+    const removed = await mutateBrowserState((state) => {
+      const removed = state.libraryImages.filter((item) => ids.has(item.id))
+      state.libraryImages = state.libraryImages.filter((item) => !ids.has(item.id))
+      return removed
+    })
+    // Library images are copies kept by the app, like the desktop app's library folder
+    await releaseAppFiles(removed, true)
+    return undefined
+  }
+  const action = channel.slice(channel.indexOf(':') + 1)
+  if (action === 'import') {
+    // Keep the file picker and file reads outside mutateBrowserState so IndexedDB never deadlocks
+    const files = await pickFiles('image/*', true)
+    if (files.length === 0) return { count: 0 }
+    const picked = await Promise.all(
+      files.map(async (file) => ({ name: file.name, base64: await fileBase64(file) }))
+    )
+    const stackId = (request.stackId as number | null) ?? null
+    return mutateBrowserState(async (state) => {
+      for (const item of picked)
+        state.libraryImages.push(await newLibraryImage(state, item.name, item.base64, stackId))
+      return { count: picked.length }
+    })
+  }
   return mutateBrowserState(async (state) => {
-    const action = channel.slice(channel.indexOf(':') + 1)
     if (action === 'list') {
       const stackId = request.stackId as number | null | undefined
       const scoped = state.libraryImages.filter((item) =>
@@ -1515,7 +2014,7 @@ async function libraryDispatch(
           id: stack.id,
           name: stack.name,
           count: images.length,
-          coverUrl: thumbnailDataUrl(images.at(-1)?.thumbnail)
+          coverUrl: thumbnailUrlOf(images.at(-1))
         }
       })
       return {
@@ -1530,64 +2029,28 @@ async function libraryDispatch(
         unfilteredTotal: allStacks ? state.libraryImages.length : scoped.length
       }
     }
-    if (action === 'import') {
-      const files = await pickFiles('image/*', true)
-      for (const file of files) {
-        const base64 = await fileBase64(file)
-        const id = nextBrowserId(state)
-        state.libraryImages.push({
-          id,
-          name: file.name,
-          filePath: webPath(base64),
-          thumbnail: base64,
-          width: null,
-          height: null,
-          stackId: (request.stackId as number | null) ?? null,
-          base64
-        })
-      }
-      return { count: files.length }
-    }
     if (action === 'importImages') {
       const images = request.images as { name: string; base64: string }[]
-      images.forEach((image) => {
-        const id = nextBrowserId(state)
-        state.libraryImages.push({
-          id,
-          name: image.name,
-          filePath: webPath(image.base64),
-          thumbnail: image.base64,
-          width: null,
-          height: null,
-          stackId: (request.stackId as number | null) ?? null,
-          base64: image.base64
-        })
-      })
+      const stackId = (request.stackId as number | null) ?? null
+      for (const image of images)
+        state.libraryImages.push(await newLibraryImage(state, image.name, image.base64, stackId))
       return { count: images.length }
     }
     if (action === 'importPaths') {
       const source = state.images.filter((image) =>
         (request.filePaths as string[]).includes(image.filePath)
       )
-      source.forEach((image) => {
-        const id = nextBrowserId(state)
-        state.libraryImages.push({
-          id,
-          name: `image-${id}.png`,
-          filePath: image.filePath,
-          thumbnail: image.thumbnail,
-          width: null,
-          height: null,
-          stackId: (request.stackId as number | null) ?? null,
-          base64: image.base64
-        })
-      })
+      const stackId = (request.stackId as number | null) ?? null
+      for (const image of source) {
+        // A copy: the history record and its file can go without taking the library image along
+        const base64 = await imageBase64(image)
+        const kind = imageKind(base64) ?? 'png'
+        state.libraryImages.push(
+          await newLibraryImage(state, `image-${state.nextId}.${kind}`, base64, stackId)
+        )
+      }
       return { count: source.length }
     }
-    if (action === 'delete')
-      state.libraryImages = state.libraryImages.filter(
-        (item) => !(request.ids as number[]).includes(item.id)
-      )
     if (action === 'reorder')
       state.libraryImages = reorderByIds(state.libraryImages, request.ids as number[])
     if (action === 'stackCreate') {
@@ -1622,19 +2085,17 @@ async function libraryDispatch(
       const images = state.libraryImages.filter((item) =>
         (request.ids as number[]).includes(item.id)
       )
-      images.forEach((image, index) =>
-        download(
-          image.base64,
-          `${String(request.prefix ?? 'nais3')}_${String(index + 1).padStart(3, '0')}.png`
+      for (const [index, image] of images.entries())
+        await downloadImage(
+          await imageBase64(image),
+          `${String(request.prefix ?? 'nais3')}_${String(index + 1).padStart(3, '0')}`
         )
-      )
       return { count: images.length }
     }
     if (action === 'exportStack') {
       const images = state.libraryImages.filter((item) => item.stackId === request.id)
-      images.forEach((image, index) =>
-        download(image.base64, `nais3_${String(index + 1).padStart(3, '0')}.png`)
-      )
+      for (const [index, image] of images.entries())
+        await downloadImage(await imageBase64(image), `nais3_${String(index + 1).padStart(3, '0')}`)
       return { count: images.length }
     }
     return undefined
@@ -1657,6 +2118,12 @@ function install(): void {
     }
   }
   window.nais = api
+  if (import.meta.env.MODE === 'android') {
+    void import('./android/native').then(({ installAndroidShell }) => installAndroidShell())
+    void import('./android/background').then(({ installBackgroundGeneration }) =>
+      installBackgroundGeneration()
+    )
+  }
 }
 
 install()

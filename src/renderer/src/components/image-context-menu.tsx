@@ -36,6 +36,7 @@ export function ImageContextMenu({
   onDelete,
   hideLibraryAdd,
   extra,
+  disabled,
   children
 }: {
   filePath: string
@@ -45,6 +46,8 @@ export function ImageContextMenu({
   hideLibraryAdd?: boolean
   /** 호스트 전용 추가 항목 (라이브러리의 "스택에 추가" 등) — 삭제 위에 렌더 */
   extra?: React.ReactNode
+  /** 우클릭·길게 누르기로 메뉴를 열지 않는다 */
+  disabled?: boolean
   children: React.ReactNode
 }): React.JSX.Element {
   const t = useT()
@@ -52,7 +55,9 @@ export function ImageContextMenu({
   const showMeta = useMetadataStore((s) => s.show)
   return (
     <ContextMenu>
-      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
+      <ContextMenuTrigger asChild disabled={disabled}>
+        {children}
+      </ContextMenuTrigger>
       <ContextMenuContent>
         <RegenerateMenuItem filePath={filePath} />
         <ContextMenuItem onSelect={() => void setI2iSource(filePath)}>
@@ -70,17 +75,37 @@ export function ImageContextMenu({
         </ContextMenuItem>
         <ContextMenuItem
           onSelect={async () => {
-            const { copied } = await window.nais.invoke('images:copy', { filePath })
-            if (copied) toast(t('ui.copiedToClipboard'), 'success')
+            try {
+              const { copied } = await window.nais.invoke('images:copy', { filePath })
+              toast(
+                copied ? t('ui.copiedToClipboard') : t('ui.copyFailed'),
+                copied ? 'success' : 'error'
+              )
+            } catch {
+              toast(t('ui.copyFailed'), 'error')
+            }
           }}
         >
           <Copy size={13} className="text-hue-teal" /> {t('ui.copyImage')}
         </ContextMenuItem>
-        <ContextMenuItem onSelect={() => void window.nais.invoke('images:saveAs', { filePath })}>
+        <ContextMenuItem
+          onSelect={async () => {
+            try {
+              const { saved } = await window.nais.invoke('images:saveAs', { filePath })
+              if (saved) toast(t('ui.saved'), 'success')
+            } catch {
+              toast(t('ui.saveFailed'), 'error')
+            }
+          }}
+        >
           <Download size={13} className="text-hue-emerald" /> {t('ui.saveAs')}
         </ContextMenuItem>
         <ContextMenuItem
-          onSelect={() => void window.nais.invoke('images:showInFolder', { filePath })}
+          onSelect={() => {
+            void window.nais.invoke('images:showInFolder', { filePath }).catch(() => {
+              toast(t('ui.noGeneratedImageFolderYet'), 'info')
+            })
+          }}
         >
           <FolderOpen size={13} className="text-hue-amber" /> {t('ui.showInFileExplorer')}
         </ContextMenuItem>

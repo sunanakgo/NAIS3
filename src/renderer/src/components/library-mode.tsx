@@ -1,10 +1,7 @@
 import {
   DndContext,
   DragOverlay,
-  PointerSensor,
   useDroppable,
-  useSensor,
-  useSensors,
   type DragEndEvent,
   type DragStartEvent
 } from '@dnd-kit/core'
@@ -30,10 +27,13 @@ import { hasActiveSearchFilter } from '@shared/search-query'
 import type { LibraryImage, LibraryStack } from '@shared/types'
 import { imageUrl, thumbnailFallback } from '../lib/constants'
 import { useT } from '../lib/i18n'
+import { DRAGGABLE_TOUCH, useDragSensors } from '../lib/drag-sensors'
+import { isAndroid, useCompactLayout } from '../lib/platform'
 import { cn } from '../lib/utils'
 import { askConfirm, askText } from '../stores/dialog-store'
 import { useGenerationStore } from '../stores/generation-store'
 import { useLibraryStore } from '../stores/library-store'
+import { toast } from '../stores/toast-store'
 import { isLeavingDropZone, useDragEndCleanup } from '../lib/drop-zone'
 import { DropOverlay } from './drop-overlay'
 import { ImageContextMenu } from './image-context-menu'
@@ -78,7 +78,11 @@ export function LibraryMode(): React.JSX.Element {
   const loading = useLibraryStore((s) => s.loading)
   const loaded = useLibraryStore((s) => s.loaded)
   const currentStack = useLibraryStore((s) => s.currentStack)
-  const columns = useLibraryStore((s) => s.columns)
+  const storedColumns = useLibraryStore((s) => s.columns)
+  const compact = useCompactLayout()
+  // 휴대폰 폭엔 5열이 너무 잘고 툴바도 넘친다: 2~4열만 고르게 하고, 저장된 5열은 4열로 보인다
+  const columns = compact ? Math.min(storedColumns, 4) : storedColumns
+  const columnChoices = compact ? [2, 3, 4] : [2, 3, 4, 5]
   const cardOrientation = useLibraryStore((s) => s.cardOrientation)
   const setCardOrientation = useLibraryStore((s) => s.setCardOrientation)
   const editMode = useLibraryStore((s) => s.editMode)
@@ -119,11 +123,18 @@ export function LibraryMode(): React.JSX.Element {
 
   const [dragOver, setDragOver] = useState(false)
   useDragEndCleanup(() => setDragOver(false))
-  const [lightboxIdx, setLightboxIdx] = useState(-1)
+  const [lightboxPath, setLightboxPath] = useState<string | null>(null)
+  const lightboxIdx = lightboxPath ? images.findIndex((i) => i.filePath === lightboxPath) : -1
+  // 보던 이미지가 목록에서 빠지면(삭제·새로고침) 닫힌 상태로 정리 — 나중에 다시 로드돼도 저절로 열리지 않게
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (lightboxPath && lightboxIdx < 0 && !loading) setLightboxPath(null)
+  }, [lightboxPath, lightboxIdx, loading])
   const sentinelRef = useRef<HTMLDivElement>(null)
 
-  // 드래그 재정렬 (5px 이동해야 시작 — 클릭과 구분). DragOverlay 클론 방식은 씬 그리드와 동일
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
+  // 드래그 재정렬 (5px 이동해야 시작 — 클릭과 구분). DragOverlay 클론 방식은 씬 그리드와 동일.
+  // 휴대폰에선 편집 모드에서만 손가락으로 집는다: 평소엔 쓸면 스크롤, 길게 누르면 메뉴
+  const sensors = useDragSensors(5, editMode)
   const [dragImg, setDragImg] = useState<LibraryImage | null>(null)
   const onDragStart = (e: DragStartEvent): void => {
     setDragImg(images.find((i) => `img-${i.id}` === e.active.id) ?? null)
@@ -167,18 +178,22 @@ export function LibraryMode(): React.JSX.Element {
     return () => io.disconnect()
   }, [images.length, total, loading, load])
 
-  // ESC — 라이트박스가 열려 있으면 그쪽이 우선, 다음은 필터 해제, 그다음 스택 안이면 루트로
+  // ESC — 라이트박스 > 열린 검색 패널 > 필터 해제 > 스택 루트 복귀 순
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape' || e.defaultPrevented) return
       if (lightboxIdx >= 0) return
+      if (searchOpen) {
+        setSearchOpen(false)
+        return
+      }
       const state = useLibraryStore.getState()
       if (hasActiveSearchFilter(state.filter)) state.setFilter({})
       else if (state.currentStack) openStack(null)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [lightboxIdx, openStack])
+  }, [lightboxIdx, searchOpen, openStack])
 
   // 색인이 다 채워지면 필터 결과를 다시 받는다 (백필 중엔 빠진 이미지가 있었다)
   const wasIndexing = useRef(indexing)
@@ -214,19 +229,35 @@ export function LibraryMode(): React.JSX.Element {
       return
     }
     // 외부 파일 — base64로 읽어 메인에 전달 (preview-pane과 동일 방식)
-    const files = [...(e.dataTransfer.files ?? [])].filter((f) => f.type.startsWith('image/'))
+    const allFiles = [...(e.dataTransfer.files ?? [])]
+    const files = allFiles.filter((f) => f.type.startsWith('image/'))
+    if (files.length === 0) {
+      if (allFiles.length > 0) toast(t('ui.imageFilesOnly'), 'info')
+      return
+    }
     const read = (f: File): Promise<{ name: string; base64: string }> =>
-      new Promise((resolve) => {
+      new Promise((resolve, reject) => {
         const reader = new FileReader()
         reader.onload = (ev) =>
           resolve({ name: f.name, base64: (ev.target?.result as string) ?? '' })
+        reader.onerror = () => reject(reader.error ?? new Error('read error'))
+        reader.onabort = () => reject(new Error('read aborted'))
         reader.readAsDataURL(f)
       })
-    void Promise.all(files.map(read)).then((imgs) => importBase64(imgs))
+    const results = await Promise.allSettled(files.map(read))
+    const ok = results
+      .filter(
+        (r): r is PromiseFulfilledResult<{ name: string; base64: string }> =>
+          r.status === 'fulfilled'
+      )
+      .map((r) => r.value)
+    if (ok.length < files.length) toast(t('ui.fileReadFailed'), 'error')
+    if (ok.length > 0) void importBase64(ok)
   }
 
   const empty =
     loaded && !loading && !filtered && images.length === 0 && stacks.length === 0 && !currentStack
+  const emptyStack = loaded && !loading && !filtered && images.length === 0 && !!currentStack
   const noResults = loaded && !loading && filtered && images.length === 0
 
   return (
@@ -249,113 +280,129 @@ export function LibraryMode(): React.JSX.Element {
       }}
       onDrop={(e) => void onDrop(e)}
     >
-      {/* 툴바 */}
-      <div className="flex items-center gap-1.5 border-b border-line px-3 py-2">
-        {currentStack ? (
-          <>
-            <Button size="sm" variant="ghost" className="gap-1" onClick={() => openStack(null)}>
-              <ArrowLeft size={15} /> {t('ui.library')}
-            </Button>
-            <span className="text-[13.5px] font-semibold">{currentStack.name}</span>
-            <button
-              className="grid size-6 place-items-center rounded text-faint transition-colors hover:text-ink"
-              title={t('ui.renameStack')}
-              aria-label={t('ui.renameStack')}
-              onClick={async () => {
-                const name = await askText(t('ui.stackName'), currentStack.name)
-                if (name) void renameStack(currentStack.id, name)
-              }}
-            >
-              <Pencil size={12} />
-            </button>
-          </>
-        ) : (
-          <>
-            <Library size={15} className="text-accent-ink" />
-            <span className="text-[13.5px] font-semibold">{t('ui.library')}</span>
-          </>
-        )}
-        {/* 필터 중의 일치 수는 그리드 우하단에 뜬다 */}
-        {!filtered && <span className="font-mono text-[11px] text-faint">{total}</span>}
-        <div className="flex-1" />
-
-        <ImageSearchPill
-          open={searchOpen}
-          filter={filter}
-          panelId={searchPanelId}
-          buttonRef={searchPillRef}
-          onToggle={() => setSearchOpen((v) => !v)}
-          className="mr-1"
-        />
-
-        {/* 카드 비율: 세로/가로/정사각 (씬 모드와 동일 순환) */}
-        <IconBtn
-          icon={
-            cardOrientation === 'portrait' ? (
-              <RectangleVertical size={16} />
-            ) : cardOrientation === 'landscape' ? (
-              <RectangleHorizontal size={16} />
-            ) : (
-              <Square size={16} />
-            )
-          }
-          tip={
-            cardOrientation === 'portrait'
-              ? t('ui.portraitCardsClickLandscape')
-              : cardOrientation === 'landscape'
-                ? t('ui.landscapeCardsClickSquare')
-                : t('ui.squareCardsClickPortrait')
-          }
-          onClick={() =>
-            setCardOrientation(
-              cardOrientation === 'portrait'
-                ? 'landscape'
-                : cardOrientation === 'landscape'
-                  ? 'square'
-                  : 'portrait'
-            )
-          }
-        />
-        {/* 열 수 (2~5) */}
-        <div
-          role="group"
-          aria-label={t('ui.cardColumns')}
-          className="flex items-center gap-0.5 rounded-md bg-surface-2 p-0.5"
-        >
-          {[2, 3, 4, 5].map((n) => (
-            <button
-              key={n}
-              onClick={() => setColumns(n)}
-              aria-label={t('ui.columnCount', n)}
-              aria-pressed={columns === n}
-              className={cn(
-                'grid size-6 place-items-center rounded text-[11.5px] font-medium transition-colors',
-                columns === n ? 'bg-paper text-ink shadow-sm' : 'text-faint hover:text-ink'
-              )}
-            >
-              {n}
-            </button>
-          ))}
+      {/* 툴바 — 제목 묶음과 버튼 묶음. 한 줄에 다 안 들어가면(휴대폰) 버튼 묶음이 통째로 다음 줄
+          오른쪽으로 내려가고, 제목은 글자 단위로 꺾이지 않는다 */}
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2 border-b border-line px-3 py-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          {currentStack ? (
+            <>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="shrink-0 gap-1 whitespace-nowrap"
+                onClick={() => openStack(null)}
+              >
+                <ArrowLeft size={15} /> {t('ui.library')}
+              </Button>
+              <span
+                className="min-w-0 truncate text-[13.5px] font-semibold"
+                title={currentStack.name}
+              >
+                {currentStack.name}
+              </span>
+              <button
+                className="grid size-6 shrink-0 place-items-center rounded text-faint transition-colors hover:text-ink"
+                title={t('ui.renameStack')}
+                aria-label={t('ui.renameStack')}
+                onClick={async () => {
+                  const name = await askText(t('ui.stackName'), currentStack.name)
+                  if (name) void renameStack(currentStack.id, name)
+                }}
+              >
+                <Pencil size={12} />
+              </button>
+            </>
+          ) : (
+            <>
+              <Library size={15} className="shrink-0 text-accent-ink" />
+              <span className="whitespace-nowrap text-[13.5px] font-semibold">
+                {t('ui.library')}
+              </span>
+            </>
+          )}
+          {/* 필터 중의 일치 수는 그리드 우하단에 뜬다 */}
+          {!filtered && <span className="font-mono text-[11px] text-faint">{total}</span>}
         </div>
-        {/* 스택 안에서는 스택 전체를 "스택이름_001…"로 내보내기 (파일명 충돌 방지) */}
-        {currentStack && (
-          <IconBtn
-            icon={<FileDown size={16} />}
-            tip={t('ui.exportEntireStackValue001', currentStack.name)}
-            onClick={() => void exportStack(currentStack)}
+
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          <ImageSearchPill
+            open={searchOpen}
+            filter={filter}
+            panelId={searchPanelId}
+            buttonRef={searchPillRef}
+            onToggle={() => setSearchOpen((v) => !v)}
+            className="mr-1"
           />
-        )}
-        <IconBtn
-          icon={<CheckSquare size={16} />}
-          tip={t('ui.editModeMultiSelect')}
-          active={editMode}
-          onClick={() => setEditMode(!editMode)}
-        />
-        <IconBtn
-          icon={<Upload size={16} />}
-          tip={t('ui.addImages')}
-          onClick={() => void importDialog()}
-        />
+
+          {/* 카드 비율: 세로/가로/정사각 (씬 모드와 동일 순환) */}
+          <IconBtn
+            icon={
+              cardOrientation === 'portrait' ? (
+                <RectangleVertical size={16} />
+              ) : cardOrientation === 'landscape' ? (
+                <RectangleHorizontal size={16} />
+              ) : (
+                <Square size={16} />
+              )
+            }
+            tip={
+              cardOrientation === 'portrait'
+                ? t('ui.portraitCardsClickLandscape')
+                : cardOrientation === 'landscape'
+                  ? t('ui.landscapeCardsClickSquare')
+                  : t('ui.squareCardsClickPortrait')
+            }
+            onClick={() =>
+              setCardOrientation(
+                cardOrientation === 'portrait'
+                  ? 'landscape'
+                  : cardOrientation === 'landscape'
+                    ? 'square'
+                    : 'portrait'
+              )
+            }
+          />
+          {/* 열 수 (2~5) */}
+          <div
+            role="group"
+            aria-label={t('ui.cardColumns')}
+            className="flex items-center gap-0.5 rounded-md bg-surface-2 p-0.5"
+          >
+            {columnChoices.map((n) => (
+              <button
+                key={n}
+                onClick={() => setColumns(n)}
+                aria-label={t('ui.columnCount', n)}
+                aria-pressed={columns === n}
+                className={cn(
+                  'grid size-6 place-items-center rounded text-[11.5px] touch:size-8 font-medium transition-colors',
+                  columns === n ? 'bg-paper text-ink shadow-sm' : 'text-faint hover:text-ink'
+                )}
+              >
+                {n}
+              </button>
+            ))}
+          </div>
+          {/* 스택 안에서는 스택 전체를 "스택이름_001…"로 내보내기 (파일명 충돌 방지) */}
+          {currentStack && (
+            <IconBtn
+              icon={<FileDown size={16} />}
+              tip={t('ui.exportEntireStackValue001', currentStack.name)}
+              onClick={() => void exportStack(currentStack)}
+            />
+          )}
+          <IconBtn
+            icon={<CheckSquare size={16} />}
+            tip={t('ui.editModeMultiSelect')}
+            active={editMode}
+            onClick={() => setEditMode(!editMode)}
+          />
+          <IconBtn
+            icon={<Upload size={16} />}
+            tip={t('ui.addImages')}
+            onClick={() => void importDialog()}
+          />
+        </div>
       </div>
 
       {/* 그리드 — 검색 패널과 결과 수는 그 위에 떠 있다 */}
@@ -386,12 +433,42 @@ export function LibraryMode(): React.JSX.Element {
                 {t('ui.searchReset')}
               </Button>
             </div>
+          ) : emptyStack && currentStack ? (
+            <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-faint">
+              <ImagePlus size={40} strokeWidth={1.2} className="opacity-40" />
+              <p className="text-[13px] text-muted">{t('ui.emptyStackHint')}</p>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={async () => {
+                  if (
+                    await askConfirm(t('ui.unstack'), {
+                      message: t(
+                        'ui.unstackValueTheImagesAreNotDeletedAndReturnToUncategorized',
+                        currentStack.name
+                      ),
+                      confirmLabel: t('ui.unstack')
+                    })
+                  )
+                    void deleteStack(currentStack.id)
+                }}
+              >
+                <Ungroup size={13} /> {t('ui.unstack')}
+              </Button>
+            </div>
           ) : empty ? (
-            <div className="flex h-full flex-col items-center justify-center gap-3 text-faint">
+            <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-balance break-keep text-faint">
               <ImagePlus size={44} strokeWidth={1.2} className="opacity-40" />
-              <p className="text-[14px] font-medium">{t('ui.addOrDragImagesHere')}</p>
+              {/* 휴대폰엔 끌어다 놓기가 없다: 히스토리의 길게 누르기 메뉴로 넣는다 */}
+              <p className="text-[14px] font-medium">
+                {t(isAndroid ? 'ui.addImagesHere' : 'ui.addOrDragImagesHere')}
+              </p>
               <p className="text-[12px] opacity-60">
-                {t('ui.youCanAlsoDropHistoryThumbnailsHere')}
+                {t(
+                  isAndroid
+                    ? 'ui.longPressAHistoryImageToAddItToTheLibrary'
+                    : 'ui.youCanAlsoDropHistoryThumbnailsHere'
+                )}
               </p>
             </div>
           ) : (
@@ -436,7 +513,7 @@ export function LibraryMode(): React.JSX.Element {
                         }}
                       />
                     ))}
-                  {images.map((img, i) => {
+                  {images.map((img) => {
                     const targetIds = idsWith(img.id)
                     const targetImages =
                       editMode && selection.has(img.id)
@@ -458,9 +535,9 @@ export function LibraryMode(): React.JSX.Element {
                             ? e.shiftKey
                               ? rangeSelect(img.id)
                               : toggleSelected(img.id)
-                            : setLightboxIdx(i)
+                            : setLightboxPath(img.filePath)
                         }
-                        onDelete={() => void confirmDelete([img.id])}
+                        onDelete={() => void confirmDelete(targetIds)}
                         menuExtra={
                           <>
                             <ContextMenuSeparator />
@@ -537,7 +614,12 @@ export function LibraryMode(): React.JSX.Element {
           <Button size="sm" variant="ghost" onClick={selectAll}>
             {t('ui.selectAll')}
           </Button>
-          <Button size="sm" variant="ghost" onClick={clearSelection}>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={selection.size === 0}
+            onClick={clearSelection}
+          >
             {t('ui.deselectAll')}
           </Button>
           <div className="flex-1" />
@@ -600,8 +682,8 @@ export function LibraryMode(): React.JSX.Element {
         <Lightbox
           filePaths={images.map((i) => i.filePath)}
           index={lightboxIdx}
-          onIndex={setLightboxIdx}
-          onClose={() => setLightboxIdx(-1)}
+          onIndex={(next) => setLightboxPath(images[next]?.filePath ?? null)}
+          onClose={() => setLightboxPath(null)}
           allowLibraryAdd={false}
         />
       )}
@@ -636,24 +718,39 @@ function ImageCard({
 }): React.JSX.Element {
   const sortable = useSortable({ id: `img-${img.id}`, disabled: sortDisabled })
   return (
-    <ImageContextMenu filePath={img.filePath} onDelete={onDelete} hideLibraryAdd extra={menuExtra}>
+    <ImageContextMenu
+      filePath={img.filePath}
+      onDelete={onDelete}
+      hideLibraryAdd
+      extra={menuExtra}
+      // 휴대폰 편집 모드에선 길게 누르기가 카드를 집는다. 일괄 작업은 아래 막대에 있다
+      disabled={isAndroid && editMode}
+    >
       <div
         ref={sortable.setNodeRef}
         {...sortable.attributes}
         {...sortable.listeners}
         className={cn(
-          'group relative cursor-pointer touch-none overflow-hidden rounded-lg border bg-surface-2 transition',
+          'group relative cursor-pointer overflow-hidden rounded-lg border bg-surface-2 transition',
+          DRAGGABLE_TOUCH,
           editMode && checked ? 'border-accent ring-2 ring-accent/40' : 'border-line'
         )}
         style={{ aspectRatio: CARD_ASPECT[orientation], ...dndStyle(sortable) }}
         title={img.name}
         onClick={onClick}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            onClick(e as unknown as React.MouseEvent)
+          }
+        }}
       >
         <img
           src={img.thumbnailUrl || imageUrl(img.filePath)}
           className="h-full w-full object-cover"
           draggable={false}
           loading="lazy"
+          decoding="async"
           {...thumbnailFallback(img.filePath)}
           alt=""
         />
@@ -701,24 +798,37 @@ function StackCard({
       <ContextMenuTrigger asChild>
         <div
           ref={drop.setNodeRef}
+          role="button"
+          tabIndex={0}
+          aria-label={stack.name}
           className={cn(
-            'group relative cursor-pointer overflow-hidden rounded-lg border bg-surface-2 transition',
-            drop.isOver
-              ? 'border-accent ring-2 ring-accent/50'
-              : 'border-line hover:border-muted/60'
+            'group relative cursor-pointer rounded-lg outline-none transition focus-visible:ring-2 focus-visible:ring-accent/60',
+            drop.isOver && 'ring-2 ring-accent/50'
           )}
           style={{ aspectRatio: CARD_ASPECT[orientation] }}
           onClick={onOpen}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              onOpen()
+            }
+          }}
         >
-          {/* 스택 느낌 — 뒤에 살짝 어긋난 레이어 */}
-          <div className="absolute inset-0 translate-x-1 translate-y-1 rounded-lg border border-line bg-paper" />
-          <div className="absolute inset-0 overflow-hidden rounded-lg">
+          {/* 스택 느낌 — 뒤에 살짝 어긋난 레이어가 보이도록 커버에 우하단 여백을 둔다 */}
+          <div className="absolute inset-0 left-1.5 top-1.5 rounded-lg border border-line bg-surface-2" />
+          <div
+            className={cn(
+              'absolute inset-0 bottom-1.5 right-1.5 overflow-hidden rounded-lg border bg-surface-2 transition',
+              drop.isOver ? 'border-accent' : 'border-line group-hover:border-muted/60'
+            )}
+          >
             {stack.coverUrl ? (
               <img
                 src={stack.coverUrl}
                 className="h-full w-full object-cover"
                 draggable={false}
                 loading="lazy"
+                decoding="async"
                 {...thumbnailFallback(null)}
                 alt=""
               />

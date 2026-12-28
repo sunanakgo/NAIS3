@@ -87,7 +87,9 @@ export const PromptPresetBar = memo(function PromptPresetBar(): React.JSX.Elemen
 
   const active = presets.find((p) => p.id === activeId)
 
-  const apply = (id: number): void => {
+  const apply = async (id: number): Promise<void> => {
+    clearTimeout(syncTimer.current)
+    await syncActivePromptPreset()
     // 복제 직후에도 찾을 수 있게 store의 최신 목록에서 조회
     const p = usePromptPresetsStore.getState().presets.find((x) => x.id === id)
     if (!p) return
@@ -110,7 +112,7 @@ export const PromptPresetBar = memo(function PromptPresetBar(): React.JSX.Elemen
     clearTimeout(syncTimer.current)
     await syncActivePromptPreset()
     const newId = await duplicate(id)
-    if (newId != null) apply(newId)
+    if (newId != null) await apply(newId)
   }
 
   return (
@@ -142,7 +144,7 @@ export const PromptPresetBar = memo(function PromptPresetBar(): React.JSX.Elemen
                     <span className="truncate">{p.name}</span>
                   </div>
                   <button
-                    className="shrink-0 rounded p-1 text-faint opacity-0 hover:text-ink focus-visible:opacity-100 group-hover:opacity-100"
+                    className="shrink-0 rounded p-1 text-faint opacity-0 hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 touch:opacity-100"
                     onClick={async () => {
                       const name = await askText(t('ui.presetName'), p.name)
                       if (name) void update(p.id, { name })
@@ -152,7 +154,7 @@ export const PromptPresetBar = memo(function PromptPresetBar(): React.JSX.Elemen
                     <Pencil size={12} />
                   </button>
                   <button
-                    className="shrink-0 rounded p-1 text-faint opacity-0 hover:text-ink focus-visible:opacity-100 group-hover:opacity-100"
+                    className="shrink-0 rounded p-1 text-faint opacity-0 hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 touch:opacity-100"
                     onClick={() => void duplicatePreset(p.id)}
                     title={t('ui.duplicate')}
                     aria-label={t('ui.duplicate')}
@@ -160,7 +162,7 @@ export const PromptPresetBar = memo(function PromptPresetBar(): React.JSX.Elemen
                     <Copy size={12} />
                   </button>
                   <button
-                    className="shrink-0 rounded p-1 text-faint opacity-0 hover:text-danger-ink focus-visible:opacity-100 group-hover:opacity-100"
+                    className="shrink-0 rounded p-1 text-faint opacity-0 hover:text-danger-ink focus-visible:opacity-100 group-hover:opacity-100 touch:opacity-100"
                     onClick={async () => {
                       if (await askConfirm(t('ui.deletePresetValue', p.name), { danger: true }))
                         void remove(p.id)
@@ -180,6 +182,8 @@ export const PromptPresetBar = memo(function PromptPresetBar(): React.JSX.Elemen
           onClick={async () => {
             const name = await askText(t('ui.newPresetName'), t('ui.newPreset'))
             if (!name?.trim()) return
+            clearTimeout(syncTimer.current)
+            await syncActivePromptPreset()
             const id = await create(
               name.trim(),
               '',

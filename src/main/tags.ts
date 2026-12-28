@@ -88,12 +88,23 @@ function getWorker(): Worker {
 export function searchTags(query: string, limit?: number): Promise<TagEntry[]> {
   // 두 글자 미만은 워커를 깨우지 않는다
   if (normalizeTagQuery(query).length < 2) return Promise.resolve([])
+  return askWorker({ query, limit })
+}
+
+/** 이름이 정확히 같은 태그 (`:d`처럼 한두 글자 태그도 찾는다). 없으면 null */
+export async function findTag(name: string): Promise<TagEntry | null> {
+  if (!normalizeTagQuery(name)) return null
+  const items = await askWorker({ query: name, exact: true })
+  return items[0] ?? null
+}
+
+function askWorker(fields: Omit<TagSearchRequest, 'id'>): Promise<TagEntry[]> {
   clearIdleTimer()
 
   return new Promise((resolve, reject) => {
     const id = nextRequestId++
     pending.set(id, { resolve, reject })
-    const request: TagSearchRequest = { id, query, limit }
+    const request: TagSearchRequest = { id, ...fields }
     try {
       getWorker().postMessage(request)
     } catch (error) {

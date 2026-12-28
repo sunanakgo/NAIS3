@@ -48,17 +48,30 @@ function headers(token: string): Record<string, string> {
   }
 }
 
-export async function verifyToken(
-  token: string
-): Promise<{ valid: boolean; subscription?: SubscriptionInfo; error?: string }> {
-  const res = await fetch(ENDPOINTS.subscription, { headers: headers(token) })
-  if (res.status === 401) return { valid: false, error: t('ui.invalidApiToken') }
-  if (!res.ok) return { valid: false, error: t('ui.apiErrorValue', res.status) }
+/** 토큰 확인을 기다리는 최대 시간 — 온보딩·계정 설정이 확인하는 동안 조작을 막으므로 끝이 있어야 한다 */
+export const VERIFY_TOKEN_TIMEOUT_MS = 15_000
 
-  const data = (await res.json()) as NaiSubscriptionResponse
-  return {
-    valid: true,
-    subscription: parseSubscriptionResponse(data)
+export async function verifyToken(
+  token: string,
+  timeoutMs = VERIFY_TOKEN_TIMEOUT_MS
+): Promise<{ valid: boolean; subscription?: SubscriptionInfo; error?: string }> {
+  try {
+    // 신호는 본문을 읽는 동안에도 유효해서, 응답이 중간에 멈춰도 시간이 지나면 끝난다
+    const res = await fetch(ENDPOINTS.subscription, {
+      headers: headers(token),
+      signal: AbortSignal.timeout(timeoutMs)
+    })
+    if (res.status === 401) return { valid: false, error: t('ui.invalidApiToken') }
+    if (!res.ok) return { valid: false, error: t('ui.apiErrorValue', res.status) }
+
+    const data = (await res.json()) as NaiSubscriptionResponse
+    return {
+      valid: true,
+      subscription: parseSubscriptionResponse(data)
+    }
+  } catch {
+    // 시간 초과·통신 실패·잘못된 응답은 IPC 예외 대신 평범한 검증 실패로 돌려준다
+    return { valid: false, error: t('ui.tokenValidationFailed') }
   }
 }
 

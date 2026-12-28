@@ -1,5 +1,6 @@
 import { FolderOpen } from 'lucide-react'
 import { useT } from '../../lib/i18n'
+import { isAndroid } from '../../lib/platform'
 import { useBoolSetting, useSaveDir, useSetting } from '../../lib/setting-hooks'
 import { cn } from '../../lib/utils'
 import { Button } from '../ui/button'
@@ -40,22 +41,26 @@ export function StorageStep(): React.JSX.Element {
     <div className="w-full max-w-[600px]">
       <SectionLabel>{t('ui.mainSaveFolder')}</SectionLabel>
       <div className="flex items-center gap-2">
+        {/* Fixed height: the path loads after the step appears, and Android has no button to hold the row */}
         <div
-          className="w-0 min-w-0 flex-1 truncate rounded-xl border border-line bg-surface-2/60 px-4 py-3 font-mono text-[13.5px] text-muted"
+          className="h-12 w-0 min-w-0 flex-1 truncate rounded-xl border border-line bg-surface-2/60 px-4 py-3 font-mono text-[13.5px] leading-[22px] text-muted"
           title={dir}
         >
           {dir}
         </div>
-        <Button
-          size="lg"
-          className="h-12 gap-2 px-5 text-[15px]"
-          onClick={async () => {
-            const r = await window.nais.invoke('settings:pickSaveDir', { target: 'main' })
-            if (r.dir) refreshDir()
-          }}
-        >
-          <FolderOpen size={17} /> {t('ui.change')}
-        </Button>
+        {/* The Android app saves to a fixed gallery folder */}
+        {!isAndroid && (
+          <Button
+            size="lg"
+            className="h-12 gap-2 px-5 text-[15px]"
+            onClick={async () => {
+              const r = await window.nais.invoke('settings:pickSaveDir', { target: 'main' })
+              if (r.dir) refreshDir()
+            }}
+          >
+            <FolderOpen size={17} /> {t('ui.change')}
+          </Button>
+        )}
       </div>
       <p className="mt-2 text-[13px] text-muted">
         {t('ui.regularGenerationsAreSavedDirectlyIntoThisFolder')}

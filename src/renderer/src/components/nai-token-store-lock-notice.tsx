@@ -1,8 +1,10 @@
+import { useState } from 'react'
 import type { NaiTokenStoreLockReason } from '@shared/types'
 import { useT } from '../lib/i18n'
 import { cn } from '../lib/utils'
 import { askConfirm } from '../stores/dialog-store'
 import { useGenerationStore } from '../stores/generation-store'
+import { toast } from '../stores/toast-store'
 import { Button } from './ui/button'
 
 /**
@@ -24,8 +26,10 @@ export function NaiTokenStoreLockNotice({
   className?: string
 }): React.JSX.Element {
   const t = useT()
+  const [busy, setBusy] = useState(false)
 
   async function clearLockedTokens(): Promise<void> {
+    if (busy) return
     const ok = await askConfirm(t('ui.clearLockedNaiTokens'), {
       message: plaintextStorage
         ? `${t('ui.clearLockedNaiTokensConfirm')}\n\n${t('ui.naiTokenPlaintextStorageWarning')}`
@@ -34,23 +38,36 @@ export function NaiTokenStoreLockNotice({
       danger: true
     })
     if (!ok) return
-    await window.nais.invoke('nai:deleteToken', undefined)
-    useGenerationStore.setState({ anlasBalance: null, opusUsage: null, subscriptionTier: null })
-    onCleared()
+    setBusy(true)
+    try {
+      await window.nais.invoke('nai:deleteToken', undefined)
+      useGenerationStore.setState({ anlasBalance: null, opusUsage: null, subscriptionTier: null })
+      onCleared()
+    } catch (err) {
+      toast(t('ui.deleteFailed', err instanceof Error ? err.message : String(err)), 'error')
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
     <div
       role="alert"
       className={cn(
-        'flex min-w-0 items-start gap-2 rounded-lg border border-danger/50 bg-danger/10 p-2.5 text-[11.5px] text-danger-ink',
+        'flex min-w-0 flex-wrap items-start gap-2 rounded-lg border border-danger/50 bg-danger/10 p-2.5 text-[11.5px] text-danger-ink',
         className
       )}
     >
       <p className="min-w-0 flex-1">
         {reason === 'corrupt' ? t('ui.naiTokenStoreCorrupt') : t('ui.naiTokenStoreLocked')}
       </p>
-      <Button size="sm" variant="ghost" onClick={() => void clearLockedTokens()}>
+      <Button
+        size="sm"
+        variant="ghost"
+        className="shrink-0 border border-danger/40 text-danger-ink hover:bg-danger/15"
+        disabled={busy}
+        onClick={() => void clearLockedTokens()}
+      >
         {t('ui.clearLockedNaiTokens')}
       </Button>
     </div>

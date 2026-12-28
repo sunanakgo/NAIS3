@@ -18,6 +18,8 @@ interface ArtistTagsState {
   close: () => void
 }
 
+let artistTagsSeq = 0
+
 export const useArtistTagsStore = create<ArtistTagsState>((set) => ({
   open: false,
   loading: false,
@@ -26,6 +28,7 @@ export const useArtistTagsStore = create<ArtistTagsState>((set) => ({
   imageSrc: null,
 
   show: async (src) => {
+    const seq = ++artistTagsSeq
     const imageSrc = src.base64
       ? src.base64.startsWith('data:')
         ? src.base64
@@ -34,11 +37,19 @@ export const useArtistTagsStore = create<ArtistTagsState>((set) => ({
         ? imageUrl(src.filePath)
         : null
     set({ open: true, loading: true, tags: [], error: null, imageSrc })
-    const res = await window.nais.invoke('images:analyzeArtists', src)
-    // 분석은 수 초 걸린다 — 기다리는 동안 닫았으면 결과를 버린다
-    if (!useArtistTagsStore.getState().open) return
-    if ('error' in res) set({ loading: false, error: res.error })
-    else set({ loading: false, tags: res.tags })
+    try {
+      const res = await window.nais.invoke('images:analyzeArtists', src)
+      // 분석은 수 초 걸린다 — 기다리는 동안 닫거나 다른 이미지를 열었으면 결과를 버린다
+      if (seq !== artistTagsSeq || !useArtistTagsStore.getState().open) return
+      if ('error' in res) set({ loading: false, error: res.error })
+      else set({ loading: false, tags: res.tags })
+    } catch (e) {
+      if (seq !== artistTagsSeq || !useArtistTagsStore.getState().open) return
+      set({ loading: false, error: e instanceof Error ? e.message : String(e) })
+    }
   },
-  close: () => set({ open: false })
+  close: () => {
+    artistTagsSeq++
+    set({ open: false, loading: false })
+  }
 }))

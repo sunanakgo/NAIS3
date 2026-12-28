@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { parseSubscriptionResponse } from '../src/main/nai/client'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { parseSubscriptionResponse, verifyToken } from '../src/main/nai/client'
 
 describe('V5 Opus usage 응답', () => {
   it('subscription 응답의 충전 게이지와 Anlas를 함께 정규화한다', () => {
@@ -91,5 +91,33 @@ describe('V5 Opus usage 응답', () => {
         usage: { percent: 120, isNegative: false, timeUntilNextPercent: -1 }
       }).usage
     ).toBeUndefined()
+  })
+})
+
+describe('verifyToken', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('응답이 멈추면 시간 초과 뒤 평범한 검증 실패를 돌려준다', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(init.signal?.reason))
+          })
+      )
+    )
+    const result = await verifyToken('token', 20)
+    expect(result.valid).toBe(false)
+    expect(result.error).toEqual(expect.any(String))
+  })
+
+  it('통신 실패도 예외 대신 검증 실패로 돌려준다', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed')))
+    const result = await verifyToken('token')
+    expect(result.valid).toBe(false)
+    expect(result.error).not.toContain('fetch failed')
   })
 })

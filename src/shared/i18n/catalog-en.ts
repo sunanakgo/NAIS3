@@ -26,6 +26,7 @@ export const EN = {
   'ui.fragmentContent': 'Fragment content',
   'ui.expandFragmentEditor': 'Expand editor',
   'ui.fragmentQuickEditHint': 'Double-click <fragment name> in any prompt to edit it directly.',
+  'ui.fragmentQuickEditHintTouch': 'Double-tap <fragment name> in any prompt to edit it directly.',
   'ui.fragmentEditorAutoSave': 'Changes are saved automatically.',
   'ui.naisBackup': 'NAIS backup',
   'ui.exportLegacyJson': 'Export legacy JSON',
@@ -67,6 +68,8 @@ export const EN = {
     'The current database is still in use, so nothing was changed. Restart NAIS3 and try again.',
   'ui.recoveryQueueRunning':
     'Generation is in progress or paused. Restore after it finishes or is cancelled.',
+  'ui.recoveryImportRunning': 'A backup is being imported. Restore after it finishes.',
+  'ui.importQueueRunning': 'Generation is in progress. Import after it finishes or is stopped.',
   'ui.onboardingRecoveryFound': 'Found your earlier data',
   'ui.recoverableBackups': 'Restorable backups',
   'ui.recoverableBackupsHint':
@@ -81,9 +84,15 @@ export const EN = {
   'ui.backupExportError': 'Export error: {0}',
   'ui.backupMissingSourcesSkipped': ' ({0} images with missing source files skipped)',
   'ui.naisArchiveExported': '.nais export complete{0}',
+  'ui.backupSavedTo': 'Backup saved to {0}',
   'ui.legacyJsonExported': 'Legacy JSON export complete',
   'ui.exportNaisArchive': 'Export .nais',
   'ui.legacyJson': 'Legacy JSON',
+  'ui.backupImporting': 'Importing…',
+  'ui.backupImportReading': 'Reading backup file…',
+  'ui.backupImportExtracting': 'Restoring image files ({0}/{1})…',
+  'ui.backupImportSnapshotting': 'Saving a backup before importing…',
+  'ui.backupImportApplying': 'Applying data…',
 
   'ui.decreasePositionGridCount': 'Decrease number of {0}',
   'ui.increasePositionGridCount': 'Increase number of {0}',
@@ -94,6 +103,7 @@ export const EN = {
   'ui.v5CharacterPositionEditor': 'V5 character position editor',
   'ui.characterPositionInstructions':
     'Hover a numbered marker and drag it into place. Focus a marker and use the arrow keys to move by 0.1%, or 1% with Shift.',
+  'ui.characterPositionInstructionsTouch': 'Press and drag a numbered marker into place.',
   'ui.characterPositionCanvas': 'Character position canvas',
   'ui.characterPositionMarker': '{0} position: X {1}, Y {2}',
   'ui.expandPositionEditor': 'Expand position editor',
@@ -105,6 +115,11 @@ export const EN = {
   'ui.positionGuideGrid': 'Grid',
   'ui.positionGridColumns': 'Columns',
   'ui.positionGridRows': 'Rows',
+  'ui.copyFailed': 'Failed to copy to clipboard',
+  'ui.imageFilesOnly': 'Only image files are supported',
+  'ui.fileReadFailed': 'Failed to read file',
+  'ui.saveFailed': 'Failed to save file',
+  'ui.discardUnsavedChanges': 'Discard unsaved changes and close?',
   'ui.finishPositionEditing': 'Done',
   'ui.positionGridCount': 'Number of {0}',
   'ui.decreaseBatchCount': 'Decrease batch count',
@@ -118,8 +133,22 @@ export const EN = {
   'ui.increaseSceneQueue': 'Increase queue for "{0}"',
   'ui.upscaleV5Description': 'Sharpen and upscale 2x with V5 Curated',
   'ui.browserWorkspaceBackup': 'Browser workspace JSON (API tokens excluded)',
+  'ui.androidWorkspaceBackup': 'App workspace JSON (API tokens and images excluded)',
+  'ui.androidHistoryDeleteFileHint':
+    'When on, gallery images move to the trash after you confirm (Android 11+). When off, only the history entry is removed and files are kept',
+  'ui.androidGeneratingImages': 'Generating images',
+  'ui.androidGenerationProgress': 'Image {0} of {1}',
+  'ui.androidStopGeneration': 'Stop',
+  'ui.androidProgressChannel': 'Generation progress',
+  'ui.androidDoneChannel': 'Generation finished',
+  'ui.androidCompletionNotificationHint':
+    'Notify when the queue finishes while NAIS3 is in the background',
+  'ui.androidNotificationsBlocked':
+    'Notifications are off for NAIS3. Allow them in Android settings.',
   'ui.browserAccountStorage':
     'Tokens are stored in the development browser profile. Generation uses the selected account.',
+  'ui.androidAccountStorage':
+    'Tokens are stored only on this device. Generation uses the selected account.',
   'ui.account1': 'Account 1',
   'ui.account2': 'Account 2',
   'ui.account3': 'Account 3',
@@ -166,6 +195,8 @@ export const EN = {
   'ui.addScene': 'Add scene',
   'ui.addASceneToSaveItsPromptAndResolutionQueueItWithThenGenerateWithf7ce9b6':
     'Add a scene to save its prompt and resolution, queue it with +, then generate with the button on the left.',
+  'ui.addASceneThenGenerateFromThePromptTab':
+    'Add a scene to save its prompt and resolution, queue it with +, then generate with the button in the Prompt tab.',
   'ui.valueSelected': '{0} selected',
   'ui.selectAll': 'Select all',
   'ui.clear': 'Clear',
@@ -209,6 +240,13 @@ export const EN = {
   'ui.appZoomShortcutsHint': '{0} + = zoom in · {0} + - zoom out · {0} + 0 reset',
   'ui.uiSizeValuePx': 'UI Size — {0}px',
   'ui.promptFontSizeValuePx': 'Prompt Font Size — {0}px',
+  'ui.characterCount': 'Characters ({0})',
+  'ui.returnToLivePreview': 'Return to live preview',
+  'ui.maxCharactersReached': 'This model supports up to {0} active characters',
+  'ui.strength': 'Strength',
+  'ui.noise': 'Noise',
+  'ui.resolutionUsesSource': 'Uses source image resolution ({0}×{1})',
+  'ui.seedOutOfRange': 'Seed must be an integer between 0 and 4294967295',
   'ui.baseCharacterPromptInputBoxes': 'Base/character prompt input boxes',
   'ui.visibleTabs': 'Visible Tabs',
   'ui.tabsTurnedOffAreHiddenFromTheTopBar': 'Tabs turned off are hidden from the top bar',
@@ -324,6 +362,13 @@ export const EN = {
   'ui.anlasPaidReasonOpusUsage': 'V5 gauge empty or unknown',
   'ui.anlasPaidReasonResolution': 'resolution over 1024²',
   'ui.anlasPaidReasonSteps': 'over 28 steps',
+  'ui.noImagesToExport': 'No images to export',
+  'ui.exportedValueImages': 'Exported {0} {0|image|images}',
+  'ui.emptyStackHint': 'This stack is empty. Drag images here or unstack it.',
+  'ui.previousImage': 'Previous image',
+  'ui.nextImage': 'Next image',
+  'ui.imageViewer': 'Image viewer',
+  'ui.exportFailed': 'Export failed',
   'ui.anlasPaidReasonCharacterReference': 'character reference',
   'ui.anlasPaidReasonVibeEncoding': 'new vibe encoding',
   'ui.anlasPaidReasonMultiVibe': '5 or more vibes',
@@ -428,6 +473,11 @@ export const EN = {
   'ui.referenceTypeOutfit': 'Outfit',
   'ui.referenceTypeDelta': 'Delta',
   'ui.preferSameOutfit': 'Prefer same outfit',
+  'ui.invalidUrl': 'Please enter a valid URL',
+  'ui.pageLoadFailed': 'Failed to load page',
+  'ui.stopLoading': 'Stop loading',
+  'ui.retry': 'Retry',
+  'ui.browserWebSearchUnavailable': 'In-app web search is only available in the desktop app',
   'ui.outfitReferenceUnsupported':
     "This model doesn't support Outfit references, so this one is skipped when generating.",
   'ui.encodesOnGenerate2AnlasCachedAfterward': 'Encodes on generate (2 Anlas, cached afterward)',
@@ -458,6 +508,9 @@ export const EN = {
   'ui.addImages': 'Add images',
   'ui.addOrDragImagesHere': 'Add or drag images here',
   'ui.youCanAlsoDropHistoryThumbnailsHere': 'You can also drop history thumbnails here',
+  'ui.addImagesHere': 'Add images here',
+  'ui.longPressAHistoryImageToAddItToTheLibrary':
+    'You can also press and hold a history image to add it to the library',
   'ui.unstack': 'Unstack',
   'ui.unstackValueTheImagesAreNotDeletedAndReturnToUncategorized':
     'Unstack "{0}". The images are not deleted and return to uncategorized.',
@@ -500,6 +553,8 @@ export const EN = {
   'ui.noFavoritedImages': 'No favorited images.',
   'ui.noImagesGeneratedYetQueueAboveAndPressTheGenerateButtonOnTheLeft':
     'No images generated yet. Queue (+) above and press the Generate button on the left.',
+  'ui.noImagesYetGenerateFromThePromptTab':
+    'No images generated yet. Queue (+) above and press the Generate button in the Prompt tab.',
   'ui.generating': 'Generating…',
   'ui.loading': 'Loading…',
   'ui.manageCasts.5271e10': 'Manage Casts',
@@ -537,6 +592,8 @@ export const EN = {
   'ui.vibes': 'Vibes',
   'ui.reference': 'Reference',
   'ui.generationParameters': 'Generation Parameters',
+  'ui.copyToken': 'Copy token',
+  'ui.deleteFailed': 'Failed to delete: {0}',
   'ui.queueScenesWithBeforeGenerating': 'Queue scenes with (+) before generating',
   'ui.generateValueQueuedImagesAcrossAllPresetsInPresetOrder':
     'Generate {0} queued {0|image|images} across all presets (in preset order)',
@@ -592,6 +649,9 @@ export const EN = {
   'ui.openOrDragAnImageHere': 'Open or drag an image here',
   'ui.youCanAlsoRightClickAHistoryImageToSendItHere':
     'You can also right-click a history image to send it here',
+  'ui.openAnImageHere': 'Tap to open an image',
+  'ui.longPressAHistoryImageToSendItHere':
+    'You can also press and hold a history image to send it here',
   'ui.processing': 'Processing…',
   'ui.dropHereToReplaceThisImage': 'Drop here to replace this image',
   'ui.openANewImageInDirectorTools': 'Open a new image in Director Tools',
@@ -680,10 +740,13 @@ export const EN = {
   'ui.directorOpenEditor': 'Open editor',
   'ui.directorAnalyze': 'Analyze',
   'ui.directorSelectTool': 'Pick a tool (double-click to run it right away)',
+  'ui.directorSelectToolTouch': 'Pick a tool (double-tap to run it right away)',
   'ui.directorOpenImageFirst': 'Open an image first',
+  'ui.directorResultSavedToHistoryOnly':
+    'The image changed while processing, so the result was saved to History only',
   'ui.directorInstantRun': 'Run director tools instantly',
   'ui.directorInstantRunHint':
-    'A single click runs the tool (off: pick a tool, then press the button)',
+    'A single tap or click runs the tool (off: pick a tool, then press the button)',
   'ui.back': 'Back',
   'ui.forward': 'Forward',
   'ui.reload': 'Reload',
@@ -703,6 +766,8 @@ export const EN = {
   'ui.inpaintFitToView': 'Fit to view',
   'ui.inpaintMoveView': 'Move view',
   'ui.inpaintNavigationHint': 'Wheel: zoom · Space + drag / middle mouse button: pan',
+  'ui.inpaintNavigationHintTouch':
+    'Pinch / magnifier buttons: zoom · Two-finger drag / Move view: pan',
   'ui.inpaintBrushSize': 'Brush diameter',
   'ui.reset': 'Reset',
   'ui.saved': 'Saved',
@@ -751,6 +816,7 @@ export const EN = {
   'ui.characterValue': 'Character {0}',
   'ui.copyCharacterValuePrompt': 'Copy character {0} prompt',
   'ui.copyCharacterValueNegative': 'Copy character {0} negative',
+  'ui.resizeSidebar': 'Resize sidebar',
   'ui.applyToMain': 'Apply to Main',
   'ui.copyValue': 'Copy {0}',
   'ui.none': '(none)',
@@ -898,6 +964,10 @@ export const EN = {
   'ui.downloadFailedValue': 'Download failed {0}',
   'ui.automaticInstallFailedOpeningTheReleasePageValue':
     'Automatic install failed — opening the release page ({0})',
+  'ui.updateNetworkDisconnectedTryAgain':
+    'The network connection was lost while downloading the update. Please try again.',
+  'ui.updateInstallFailedDownloadFromTheReleasePageValue':
+    'Automatic install failed — please download and install it from the release page ({0})',
   'ui.exportData': 'Export Data',
   'ui.importDataNais3Nais2Backup': 'Import Data (NAIS3 / NAIS2 backup)',
   'ui.nais3BackupRestoredValueItems': 'NAIS3 backup restored ({0} {0|item|items})',
@@ -980,6 +1050,15 @@ export const EN = {
   'ui.onboardingImportDone': 'Data imported.',
   'ui.onboardingImportOptional':
     'New to NAIS? Just skip this. You can import any time in Settings → Storage.',
+  'ui.onboardingNotificationsTitle': 'Notifications',
+  'ui.onboardingNotificationsBody':
+    'NAIS3 keeps generating while you use other apps or the screen is off. Notifications show the progress and tell you when the queue finishes.',
+  'ui.onboardingNotificationsAllow': 'Allow notifications',
+  'ui.onboardingNotificationsOn': 'Notifications are on.',
+  'ui.onboardingNotificationsBlocked':
+    'Notifications are off for NAIS3. Turn them on in Android settings, then come back here.',
+  'ui.onboardingNotificationsOptional':
+    'Generation keeps going without them. You can change this any time in Settings → Generate.',
   'ui.onboardingTipsTitle': 'Good to know',
   'ui.onboardingTipCommentTitle': 'Prompt comments',
   'ui.onboardingTipComment':
@@ -992,7 +1071,10 @@ export const EN = {
   'ui.onboardingTipTabsTitle': 'Top tabs',
   'ui.onboardingTipTabs':
     'Switch to Scene, Director, Library and Web. Hide unused tabs in Settings → Appearance → Visible Tabs.',
+  'ui.onboardingTipTabsAndroid':
+    'Switch to Scene, Director and Library. Hide unused tabs in Settings → Appearance → Visible Tabs.',
   'ui.onboardingTipGenerate': 'Press {0} to generate right away.',
+  'ui.onboardingTipLongPress': 'Press and hold an image to send, copy or delete it.',
   'ui.onboardingAppearanceTitle': 'Choose your look',
   'ui.onboardingPromptTitle': 'Prompt Layout',
   'ui.onboardingPromptSingle': 'One box',
@@ -1023,5 +1105,45 @@ export const EN = {
   'ui.searchIndexingHint': 'Older images are still being indexed, so some results may be missing',
   'ui.searchDragSortDisabled': 'Drag sorting is off while filtering',
   'ui.searchSyntaxHint':
-    'Use -word to exclude, "quotes" for phrases, and artist: char: seed: model: kind: for fields'
+    'Use -word to exclude, "quotes" for phrases, and artist: char: seed: model: kind: for fields',
+  'ui.workspacePanes': 'Workspace',
+  'ui.shortcutAlreadyInUse': 'Shortcut already assigned to "{0}"',
+  'ui.danbooruSection': 'Danbooru',
+  'ui.danbooruAccount': 'Danbooru account',
+  'ui.danbooruAccountHint':
+    "Hover a tag in a prompt to see its Danbooru wiki summary. Your numeric user ID and API key are required to avoid Danbooru's bot checks; the key is encrypted with the OS keychain.",
+  'ui.danbooruApiKeyLink': 'Get an API key (Settings > Advanced > API keys)',
+  'ui.danbooruApiKeyScopeHint':
+    'If you limit permissions, the key needs users:profile, tags:index and tag_aliases:index',
+  'ui.danbooruUserIdInput': 'User ID',
+  'ui.danbooruUserIdInputHint':
+    'The number in your profile URL /users/<number>. Danbooru requires it on every request',
+  'ui.danbooruApiKey': 'API key',
+  'ui.danbooruConnect': 'Connect',
+  'ui.danbooruDisconnect': 'Disconnect',
+  'ui.danbooruUserId': 'User #{0}',
+  'ui.danbooruConnectErrorUnauthorized':
+    'The API key does not belong to this account, or it lacks the users:profile permission',
+  'ui.danbooruConnectErrorUserNotFound': 'No Danbooru user has this ID',
+  'ui.danbooruWikiTooltip': 'Tag wiki tooltip',
+  'ui.danbooruWikiTooltipHint': 'Danbooru requests are limited to one per second',
+  'ui.danbooruWikiLanguage': 'Translation language',
+  'ui.danbooruWikiLanguageHint':
+    'Language for wiki summaries, translated with unofficial Google Translate. With an English app language, the original text is shown',
+  'ui.danbooruWikiLanguageApp': 'Follow app language',
+  'ui.danbooruWikiLanguageOff': "Don't translate (original)",
+  'ui.danbooruWikiLoading': 'Loading wiki…',
+  'ui.danbooruWikiEmpty': 'No wiki page',
+  'ui.danbooruWikiAliasedFrom': 'Aliased from {0}',
+  'ui.danbooruWikiShowOriginal': 'Show original',
+  'ui.danbooruWikiRefresh': 'Reload',
+  'ui.danbooruWikiOpen': 'Open on Danbooru',
+  'ui.danbooruWikiTranslateFailed': 'Translation failed; showing the original',
+  'ui.danbooruWikiErrorNoAccount': 'Connect an account in Settings > Danbooru',
+  'ui.danbooruWikiErrorUnauthorized':
+    'Danbooru rejected the account. Check the API key and its permissions',
+  'ui.danbooruWikiErrorChallenge': "Blocked by Danbooru's bot check (Cloudflare). Try again later",
+  'ui.danbooruWikiErrorRateLimited': 'Too many requests. Try again later',
+  'ui.danbooruWikiErrorNetwork': 'Could not reach Danbooru',
+  'ui.danbooruWikiErrorHttp': 'Danbooru error (HTTP {0})'
 } as const satisfies MessageCatalog

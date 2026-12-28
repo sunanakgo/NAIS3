@@ -61,10 +61,25 @@ function applyTheme(theme: Theme, presetId: string): void {
   void window.nais.invoke('window:setBackground', { color: palette.neutral })
 }
 
+function formatUiFontList(uiFont: string): string {
+  return uiFont
+    .split(',')
+    .map((part) =>
+      part
+        .trim()
+        .replace(/^['"]+|['"]+$/g, '')
+        .trim()
+    )
+    .filter(Boolean)
+    .map((name) => `'${name.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`)
+    .join(', ')
+}
+
 function applyFont(uiFont: string, uiSize: number): void {
   const { ui, mono } = stacksForLang(document.documentElement.lang || 'ko')
   const style = document.documentElement.style
-  style.setProperty('--font-ui', uiFont.trim() ? `'${uiFont.trim()}', ${ui}` : ui)
+  const custom = formatUiFontList(uiFont)
+  style.setProperty('--font-ui', custom ? `${custom}, ${ui}` : ui)
   style.setProperty('--font-mono', mono)
   style.setProperty('--ui-size', `${uiSize}px`)
   style.setProperty('--ui-scale', `${uiSize / 14}`)
@@ -128,10 +143,14 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
       window.nais.invoke('settings:get', { key: 'prompt_size' })
     ])
     const resolved: Theme = theme === 'light' || theme === 'system' ? theme : 'dark'
-    const presetId = preset ?? 'nais3'
+    const presetId = getThemePreset(preset ?? 'nais3').id
     const uiFont = font ?? ''
-    const uiSize = size ? Number(size) : 15
-    const promptSize = psize ? Number(psize) : 15
+    const parsedUiSize = size ? Number(size) : Number.NaN
+    const uiSize = Number.isFinite(parsedUiSize) ? Math.max(11, Math.min(18, parsedUiSize)) : 15
+    const parsedPromptSize = psize ? Number(psize) : Number.NaN
+    const promptSize = Number.isFinite(parsedPromptSize)
+      ? Math.max(12, Math.min(22, parsedPromptSize))
+      : 15
     set({ theme: resolved, presetId, uiFont, uiSize, promptSize })
     applyTheme(resolved, presetId)
     applyFont(uiFont, uiSize)

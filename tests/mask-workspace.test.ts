@@ -370,3 +370,73 @@ it('keeps strokes drawn before the initial mask finishes decoding', async () => 
   expect(ops.some((op) => op.startsWith('arc 10,40,'))).toBe(true)
   await expectCanvasMatchesHistory(dataOps)
 })
+
+it('leaves shortcuts to an app modal above an inline workspace, but not to its own dialog', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  useLanguageStore.setState({ lang: 'en' })
+  window.nais = { invoke: vi.fn().mockResolvedValue({ value: null }) } as unknown as NaisApi
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+    () =>
+      ({
+        getImageData: () => ({ data: new Uint8ClampedArray(64 * 64 * 4) }),
+        createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+        putImageData: vi.fn(),
+        clearRect: vi.fn()
+      }) as unknown as CanvasRenderingContext2D
+  )
+  // 앱 모달(설정·라이트박스·인페인트 대화상자 등)이 위에 떠 있는 상태
+  const modal = document.createElement('div')
+  modal.setAttribute('data-app-modal', '')
+  modal.setAttribute('data-state', 'open')
+  document.body.append(modal)
+  const div = document.createElement('div')
+  document.body.append(div)
+  const root = createRoot(div)
+  cleanup = async () => {
+    await act(async () => root.unmount())
+    div.remove()
+    modal.remove()
+  }
+  const props = {
+    imageBase64: 'AAAA',
+    width: 64,
+    height: 64,
+    onConfirm: vi.fn(),
+    onCancel: vi.fn()
+  }
+  const rectangle = (): HTMLButtonElement =>
+    div.querySelector('button[title="Rectangle mask (R)"]') as HTMLButtonElement
+  const pressR = (): Promise<void> =>
+    act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'r', code: 'KeyR', bubbles: true, cancelable: true })
+      )
+    })
+
+  // 디렉터 화면 안에 놓인 작업대 — 모달 뒤에 가려져 있으니 단축키를 처리하지 않는다
+  await act(async () => root.render(h(MaskWorkspace, props)))
+  expect(rectangle().getAttribute('aria-pressed')).toBe('false')
+  await pressR()
+  expect(rectangle().getAttribute('aria-pressed')).toBe('false')
+
+  // 모달이 닫히면 다시 처리한다
+  modal.setAttribute('data-state', 'closed')
+  await pressR()
+  expect(rectangle().getAttribute('aria-pressed')).toBe('true')
+  await act(async () => root.unmount())
+
+  // 대화상자 안의 작업대(escapeHandlerRef를 받은 쪽)는 자기 대화상자가 열려 있어도 처리한다
+  modal.setAttribute('data-state', 'open')
+  const root2 = createRoot(div)
+  cleanup = async () => {
+    await act(async () => root2.unmount())
+    div.remove()
+    modal.remove()
+  }
+  await act(async () =>
+    root2.render(h(MaskWorkspace, { ...props, escapeHandlerRef: { current: null } }))
+  )
+  expect(rectangle().getAttribute('aria-pressed')).toBe('false')
+  await pressR()
+  expect(rectangle().getAttribute('aria-pressed')).toBe('true')
+})

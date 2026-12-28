@@ -18,9 +18,27 @@ describe('thumbnailSrcSet', () => {
 
   it('skips srcset when there is no thumbnail or it is not smaller than the original', () => {
     expect(thumbnailSrcSet('', '/scene/1.png', 832, 1216)).toBeUndefined()
+    expect(thumbnailSrcSet(THUMB, '', 832, 1216)).toBeUndefined()
     expect(thumbnailSrcSet(THUMB, '/scene/1.png', 640, 640)).toBeUndefined()
     expect(thumbnailSrcSet(THUMB, '/scene/1.png', 400, 600)).toBeUndefined()
     expect(thumbnailSrcSet(THUMB, '/scene/1.png', 0, 0)).toBeUndefined()
+  })
+
+  it('skips srcset when thumbnailUrl equals original or either URL is a data URL', () => {
+    expect(thumbnailSrcSet(ORIGINAL, '/scene/1.png', 832, 1216)).toBeUndefined()
+    expect(
+      thumbnailSrcSet(
+        'https://localhost/_capacitor_content_/media/1',
+        'https://localhost/_capacitor_content_/media/1',
+        832,
+        1216
+      )
+    ).toBeUndefined()
+    expect(thumbnailSrcSet('data:image/webp;base64,AAA', '/scene/1.png', 832, 1216)).toBeUndefined()
+    expect(thumbnailSrcSet(THUMB, 'data:image/png;base64,AAA', 832, 1216)).toBeUndefined()
+    expect(
+      thumbnailSrcSet('data:image/webp;base64,AAA', 'data:image/png;base64,BBB', 832, 1216)
+    ).toBeUndefined()
   })
 })
 
@@ -40,18 +58,28 @@ describe('thumbnailFallback with srcset', () => {
     expect(el.getAttribute('src')).toBe(ORIGINAL)
   })
 
-  it('retries the thumbnail when the original file is gone, then hides after both fail', () => {
+  it('retries the thumbnail when the original fails and hides immediately if the thumbnail also fails', () => {
     const el = img(ORIGINAL)
     const { onError } = thumbnailFallback('/scene/1.png')
     onError({ currentTarget: el })
     expect(el.hasAttribute('srcset')).toBe(false)
     expect(el.getAttribute('src')).toBe(THUMB)
+    expect(el.dataset.origFailed).toBe('1')
     expect(el.style.visibility).toBe('')
-    // the thumbnail fails too → original once → hidden
+    // the thumbnail fails too → hides immediately without requesting the dead original a second time
     Object.defineProperty(el, 'currentSrc', { value: THUMB, configurable: true })
     onError({ currentTarget: el })
-    expect(el.getAttribute('src')).toBe(ORIGINAL)
-    onError({ currentTarget: el })
+    expect(el.getAttribute('src')).toBe(THUMB)
     expect(el.style.visibility).toBe('hidden')
+  })
+
+  it('clears origFailed on load so a recovered element can fall back normally later', () => {
+    const el = img(ORIGINAL)
+    const { onError, onLoad } = thumbnailFallback('/scene/1.png')
+    onError({ currentTarget: el })
+    expect(el.dataset.origFailed).toBe('1')
+    onLoad({ currentTarget: el })
+    expect(el.dataset.origFailed).toBeUndefined()
+    expect(el.style.visibility).toBe('')
   })
 })

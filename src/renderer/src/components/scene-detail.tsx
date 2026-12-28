@@ -63,21 +63,27 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
     localStorage.setItem('scene_detail_columns', String(n))
   }
   // 카드 너비 → <img sizes>. 큰 카드(2열·고배율)는 srcset에서 원본을 골라 흐려지지 않게 한다.
-  // 창 크기를 끄는 동안 매 프레임 그리드가 다시 그려지지 않도록 32px 단위로 올려 잡는다
+  // 창 크기를 끄는 동안 매 프레임 그리드가 다시 그려지지 않도록 32px 단위로 올려 잡는다.
+  // 안드로이드 고배율 화면에서는 srcset이 원본 PNG를 디코드해 메모리 부담이 크므로 썸네일만 쓴다.
   const [gridWidth, setGridWidth] = useState(0)
   const gridRef = useCallback((el: HTMLDivElement | null) => {
-    if (!el || typeof ResizeObserver === 'undefined') return
+    if (isAndroid || !el) return
+    const quantize = (width: number): number => (width > 0 ? Math.ceil(width / 32) * 32 : 0)
+    setGridWidth(quantize(el.clientWidth))
+    if (typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(([entry]) =>
-      setGridWidth(Math.ceil(entry.contentRect.width / 32) * 32)
+      setGridWidth(quantize(entry.contentRect.width))
     )
     observer.observe(el)
     return () => observer.disconnect()
   }, [])
   const GRID_GAP = 8
   const cardSizes =
-    gridWidth > 0
-      ? `${Math.ceil((gridWidth - GRID_GAP * (cols - 1)) / cols)}px`
-      : `${Math.ceil(100 / cols)}vw`
+    !isAndroid && gridWidth > 0
+      ? `${Math.max(1, Math.ceil((gridWidth - GRID_GAP * (cols - 1)) / cols))}px`
+      : undefined
+  const cardSrcSet = (thumbnailUrl: string, filePath: string): string | undefined =>
+    cardSizes ? thumbnailSrcSet(thumbnailUrl, filePath, scene.width, scene.height) : undefined
   // 인덱스가 아닌 경로로 추적해 실시간 생성 재로드 시 보고 있던 이미지가 밀리지 않게 한다
   const [lightboxPath, setLightboxPath] = useState<string | null>(null)
   const lightboxIdx = lightboxPath ? images.findIndex((i) => i.filePath === lightboxPath) : -1
@@ -120,6 +126,7 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
   // 스트리밍이 끝났는데 아직 새 이미지가 안 들어왔으면 프레임 유지, 들어와 로드되면 해제
   const newTop =
     !streaming && holding && images[0] && images[0].id !== baselineTopId.current ? images[0] : null
+  const newTopSrcSet = newTop ? cardSrcSet(newTop.thumbnailUrl, newTop.filePath) : undefined
   const showTile = streaming || holding
 
   // F9: 씬 에디터 토큰 수를 base(메인)+씬 합산으로 표시 — 실제 전송은 base 뒤에 씬을 붙이므로
@@ -392,13 +399,8 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
                   <img
                     src={newTop.thumbnailUrl || imageUrl(newTop.filePath)}
                     // 그리드 카드와 같은 후보를 미리 디코드
-                    srcSet={thumbnailSrcSet(
-                      newTop.thumbnailUrl,
-                      newTop.filePath,
-                      scene.width,
-                      scene.height
-                    )}
-                    sizes={cardSizes}
+                    srcSet={newTopSrcSet}
+                    sizes={newTopSrcSet ? cardSizes : undefined}
                     className="hidden"
                     onLoad={() => setHolding(false)}
                     onError={() => setHolding(false)}
@@ -408,66 +410,64 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
               </div>
             )}
             {/* 프레임을 붙들고 있는 동안엔 완성본(최상단)을 중복 표시하지 않는다 */}
-            {(newTop ? images.slice(1) : images).map((img) => (
-              <ImageContextMenu
-                key={img.id}
-                filePath={img.filePath}
-                onDelete={() => void confirmDeleteImage(img.id)}
-              >
-                <div
-                  className="group relative overflow-hidden rounded-md bg-surface-2"
-                  style={{ aspectRatio: `${scene.width} / ${scene.height}` }}
+            {(newTop ? images.slice(1) : images).map((img) => {
+              const srcSet = cardSrcSet(img.thumbnailUrl, img.filePath)
+              return (
+                <ImageContextMenu
+                  key={img.id}
+                  filePath={img.filePath}
+                  onDelete={() => void confirmDeleteImage(img.id)}
                 >
-                  <img
-                    src={img.thumbnailUrl || imageUrl(img.filePath)}
-                    srcSet={thumbnailSrcSet(
-                      img.thumbnailUrl,
-                      img.filePath,
-                      scene.width,
-                      scene.height
-                    )}
-                    sizes={cardSizes}
-                    className="h-full w-full cursor-pointer object-cover"
-                    loading="lazy"
-                    decoding="async"
-                    {...thumbnailFallback(img.filePath)}
-                    // 라이브러리/프리뷰로 드래그해서 추가 (히스토리 썸네일과 동일, 안드로이드는 끈다)
-                    draggable={!isAndroid}
-                    onDragStart={(e) => {
-                      e.dataTransfer.setData('nais/file-path', img.filePath)
-                      e.dataTransfer.effectAllowed = 'copy'
-                    }}
-                    onClick={() => setLightboxPath(img.filePath)}
-                    alt=""
-                  />
-                  <button
-                    type="button"
-                    aria-label={t('ui.favorites')}
-                    aria-pressed={img.favorite}
-                    className={cn(
-                      'absolute left-1 top-1 grid size-6 place-items-center rounded-full outline-none backdrop-blur transition focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/60',
-                      img.favorite
-                        ? 'bg-favorite/90 text-black'
-                        : 'bg-black/40 text-white opacity-0 group-hover:opacity-100 touch:opacity-100'
-                    )}
-                    onClick={() => void toggleFavorite(img.id)}
-                    title={t('ui.favorites')}
+                  <div
+                    className="group relative overflow-hidden rounded-md bg-surface-2"
+                    style={{ aspectRatio: `${scene.width} / ${scene.height}` }}
                   >
-                    <Star size={13} fill={img.favorite ? 'currentColor' : 'none'} />
-                  </button>
-                  {/* 터치에선 숨긴다: 길게 눌러 여는 메뉴로만 지운다 */}
-                  <button
-                    type="button"
-                    aria-label={t('ui.delete')}
-                    className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/40 text-white opacity-0 outline-none backdrop-blur transition hover:bg-danger hover:text-on-danger focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/60 group-hover:opacity-100 touch:hidden"
-                    onClick={() => void confirmDeleteImage(img.id)}
-                    title={t('ui.delete')}
-                  >
-                    <Trash2 size={13} />
-                  </button>
-                </div>
-              </ImageContextMenu>
-            ))}
+                    <img
+                      src={img.thumbnailUrl || imageUrl(img.filePath)}
+                      srcSet={srcSet}
+                      sizes={srcSet ? cardSizes : undefined}
+                      className="h-full w-full cursor-pointer object-cover"
+                      loading="lazy"
+                      decoding="async"
+                      {...thumbnailFallback(img.filePath)}
+                      // 라이브러리/프리뷰로 드래그해서 추가 (히스토리 썸네일과 동일, 안드로이드는 끈다)
+                      draggable={!isAndroid}
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData('nais/file-path', img.filePath)
+                        e.dataTransfer.effectAllowed = 'copy'
+                      }}
+                      onClick={() => setLightboxPath(img.filePath)}
+                      alt=""
+                    />
+                    <button
+                      type="button"
+                      aria-label={t('ui.favorites')}
+                      aria-pressed={img.favorite}
+                      className={cn(
+                        'absolute left-1 top-1 grid size-6 place-items-center rounded-full outline-none backdrop-blur transition focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/60',
+                        img.favorite
+                          ? 'bg-favorite/90 text-black'
+                          : 'bg-black/40 text-white opacity-0 group-hover:opacity-100 touch:opacity-100'
+                      )}
+                      onClick={() => void toggleFavorite(img.id)}
+                      title={t('ui.favorites')}
+                    >
+                      <Star size={13} fill={img.favorite ? 'currentColor' : 'none'} />
+                    </button>
+                    {/* 터치에선 숨긴다: 길게 눌러 여는 메뉴로만 지운다 */}
+                    <button
+                      type="button"
+                      aria-label={t('ui.delete')}
+                      className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/40 text-white opacity-0 outline-none backdrop-blur transition hover:bg-danger hover:text-on-danger focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/60 group-hover:opacity-100 touch:hidden"
+                      onClick={() => void confirmDeleteImage(img.id)}
+                      title={t('ui.delete')}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                </ImageContextMenu>
+              )
+            })}
           </div>
         )}
         <div ref={sentinelRef} className="h-4" />

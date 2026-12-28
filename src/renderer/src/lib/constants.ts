@@ -50,7 +50,7 @@ export function imageUrl(filePath: string): string {
 /**
  * 저장 썸네일과 원본을 함께 내주는 srcset. 카드가 (화면 배율까지 곱해) 썸네일보다 크게 그려지면
  * 브라우저가 원본을 골라 흐려지지 않고, 작은 카드는 가벼운 썸네일을 그대로 쓴다.
- * 썸네일이 없거나 원본보다 작지 않으면 srcset 없이 src만 쓴다.
+ * 썸네일이 없거나 원본과 같거나 data URL이거나 원본보다 작지 않으면 srcset 없이 src만 쓴다.
  */
 export function thumbnailSrcSet(
   thumbnailUrl: string,
@@ -58,18 +58,21 @@ export function thumbnailSrcSet(
   width: number,
   height: number
 ): string | undefined {
-  if (!thumbnailUrl || width <= 0 || height <= 0) return undefined
+  if (!thumbnailUrl || !filePath || width <= 0 || height <= 0) return undefined
+  const original = imageUrl(filePath)
+  if (thumbnailUrl === original) return undefined
+  if (thumbnailUrl.startsWith('data:') || original.startsWith('data:')) return undefined
   const scale = Math.min(1, STORED_THUMBNAIL_MAX_EDGE / Math.max(width, height))
   const thumbWidth = Math.round(width * scale)
   if (thumbWidth >= width) return undefined
-  return `${thumbnailUrl} ${thumbWidth}w, ${imageUrl(filePath)} ${width}w`
+  return `${thumbnailUrl} ${thumbWidth}w, ${original} ${width}w`
 }
 
 /**
  * 목록 썸네일 <img> 실패 대비 — 목록 수신 후 행이 지워져 썸네일 URL이 404면 원본으로 1회 교체,
  * 원본도 없거나 실패하면 숨긴다. 새 src가 로드되면 다시 보이게 한다.
  * srcset(thumbnailSrcSet)이 있으면 실패한 후보의 반대쪽으로 한 번 더 시도한다:
- * 썸네일이 실패하면 원본, 원본 파일이 사라졌으면 썸네일.
+ * 썸네일이 실패하면 원본, 원본 파일이 사라졌으면 썸네일(재실패 시 이미 죽은 원본을 다시 요청하지 않는다).
  */
 export function thumbnailFallback(fallbackPath: string | null | undefined): {
   onError: (e: { currentTarget: HTMLImageElement }) => void
@@ -81,16 +84,22 @@ export function thumbnailFallback(fallbackPath: string | null | undefined): {
       if (img.hasAttribute('srcset')) {
         // srcset이 남아 있으면 src를 바꿔도 브라우저가 srcset 후보를 계속 고르므로 먼저 떼어 낸다
         img.removeAttribute('srcset')
-        if (fallback && img.currentSrc === fallback) {
-          // 원본이 실패 → src(썸네일)를 다시 설정해 썸네일로 재시도
-          img.setAttribute('src', img.getAttribute('src') ?? '')
+        const srcAttr = img.getAttribute('src') ?? ''
+        if (fallback && img.currentSrc === fallback && srcAttr && srcAttr !== fallback) {
+          // 원본이 실패 → 썸네일이 이어서 실패해도 원본을 다시 요청하지 않도록 표시한 뒤 썸네일로 재시도
+          img.dataset.origFailed = '1'
+          img.setAttribute('src', srcAttr)
           return
         }
       }
-      if (fallback && img.getAttribute('src') !== fallback) img.src = fallback
-      else img.style.visibility = 'hidden'
+      if (fallback && !img.dataset.origFailed && img.getAttribute('src') !== fallback) {
+        img.src = fallback
+      } else {
+        img.style.visibility = 'hidden'
+      }
     },
     onLoad: ({ currentTarget: img }) => {
+      delete img.dataset.origFailed
       img.style.visibility = ''
     }
   }

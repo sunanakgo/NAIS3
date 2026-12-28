@@ -41,6 +41,7 @@ export interface GatewayResources {
   countT5Tokens: (texts: string[]) => Promise<number[]>
   countQwenTokens: (texts: string[]) => Promise<number[]>
   searchTags: (query: string, limit: number) => Promise<TagEntry[]>
+  exactTag?: (query: string) => Promise<TagEntry | null>
 }
 
 export interface GatewayHost {
@@ -326,6 +327,10 @@ export function createGatewayRouter(host: GatewayHost): GatewayRouter {
     }
 
     if (path === 'tags') {
+      if (body.exact === true && resources.exactTag) {
+        const hit = await resources.exactTag(String(body.query ?? ''))
+        return { items: hit ? [hit] : [] }
+      }
       return { items: await resources.searchTags(String(body.query ?? ''), Number(body.limit)) }
     }
 

@@ -1,3 +1,5 @@
+import type { DanbooruAccountInfo, DanbooruFailure, DanbooruWikiResult } from './danbooru-wiki'
+
 // 메인 프로세스와 렌더러가 공유하는 타입.
 // 규칙: 렌더러는 이 타입들로만 메인과 대화한다 (IPC 계약).
 
@@ -708,9 +710,21 @@ export interface IpcInvokeMap {
   'frags:folderColor': { req: { id: number; color: string | null }; res: void }
   'frags:folderDelete': { req: { id: number }; res: void }
   'tags:search': {
-    req: { query: string; limit?: number }
+    req: { query: string; limit?: number; exact?: boolean }
     res: { items: { tag: string; count: number; type: string; rank: number }[] }
   }
+  /** 단부루 계정 (태그 위키 툴팁) — API 키는 렌더러로 돌려주지 않는다 */
+  'danbooru:getAccount': { req: void; res: { account: DanbooruAccountInfo | null } }
+  /** 숫자 ID(사용자가 넣은 문자열 그대로)로 이름을 받아 /profile.json으로 확인한 뒤에만 저장 */
+  'danbooru:setAccount': {
+    req: { userId: string; apiKey: string }
+    res: { account: DanbooruAccountInfo } | DanbooruFailure
+  }
+  'danbooru:clearAccount': { req: void; res: void }
+  /** 태그 하나의 위키 요약 (+ 앱 언어 번역) */
+  'danbooru:wiki': { req: { tag: string; refresh?: boolean }; res: DanbooruWikiResult }
+  /** 대기 중인(또는 지정한 태그의) 위키 조회를 취소 */
+  'danbooru:cancelWiki': { req: { tag?: string } | void; res: void }
   /** 모델별 토큰 카운트 (V5=Qwen 3.5, 이전 모델=T5) */
   'tokens:count': { req: { texts: string[]; model: string }; res: { counts: number[] } }
   /** 히스토리 이미지를 i2i/인페인트 소스로 읽기 */
@@ -1050,4 +1064,12 @@ export interface IpcEventMap {
     /** error/install: the release page was opened in the background */
     releasePageOpened?: boolean
   }
+  /** 백업 불러오기 진행 상태 (아카이브 추출·안전 스냅샷·DB 반영) */
+  'backup:importProgress': BackupImportProgress
+}
+
+export interface BackupImportProgress {
+  phase: 'reading' | 'extracting' | 'snapshotting' | 'applying'
+  completed?: number
+  total?: number
 }

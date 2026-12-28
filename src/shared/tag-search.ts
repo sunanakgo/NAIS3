@@ -127,6 +127,8 @@ const SCAN_CACHE_SIZE = 32
 
 export interface TagSearcher {
   search(query: string, limit?: number): TagEntry[]
+  /** 이름이 정확히 같은 태그 하나 (대소문자·밑줄 무시). 없으면 null */
+  exact(name: string): TagEntry | null
 }
 
 export function createTagSearcher(index: TagIndex): TagSearcher {
@@ -197,6 +199,14 @@ export function createTagSearcher(index: TagIndex): TagSearcher {
       const prefix = prefixIds(index, q, max)
       const rest = prefix.length < max ? substringIds(q, max - prefix.length) : []
       return [...prefix, ...rest].map(entry)
+    },
+    exact(name) {
+      const q = normalizeTagQuery(name)
+      if (!q) return null
+      const at = lowerBound(index, q)
+      if (at >= index.byName.length) return null
+      const id = index.byName[at]
+      return index.names[id] === q ? entry(id) : null
     }
   }
 }

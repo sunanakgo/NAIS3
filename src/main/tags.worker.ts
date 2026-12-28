@@ -21,7 +21,12 @@ port.on('message', (request: TagSearchRequest) => {
     searcher ??= createTagSearcher(
       buildTagIndex(JSON.parse(readFileSync(tagsPath, 'utf-8')) as RawTag[])
     )
-    response = { id: request.id, items: searcher.search(request.query, request.limit) }
+    if (request.exact) {
+      const hit = searcher.exact(request.query)
+      response = { id: request.id, items: hit ? [hit] : [] }
+    } else {
+      response = { id: request.id, items: searcher.search(request.query, request.limit) }
+    }
   } catch (error) {
     response = { id: request.id, error: error instanceof Error ? error.message : String(error) }
   }

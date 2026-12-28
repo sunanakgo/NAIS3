@@ -1,5 +1,6 @@
 import {
   BatteryCharging,
+  BookOpen,
   Coins,
   Copy,
   Download,
@@ -19,6 +20,7 @@ import {
   Upload
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { create } from 'zustand'
 import {
   displayOpusUsagePercent,
   formatOpusUsageRefill,
@@ -28,11 +30,11 @@ import {
 } from '@shared/anlas'
 import { normalizeDailyAnlasCap } from '@shared/anlas-guard'
 import { isLang, LANGUAGES, SUPPORTED_LANGUAGES, type MessageId } from '@shared/i18n'
-import type { NaiAccountInfo, NaiTokenStoreLockReason } from '@shared/types'
+import type { BackupImportProgress, NaiAccountInfo, NaiTokenStoreLockReason } from '@shared/types'
 import { ZOOM_FACTORS } from '@shared/zoom'
 import discordSvg from '../assets/discord.svg'
 import nais3Logo from '../assets/nais3-logo.svg'
-import { importBackup } from '../lib/backup-import'
+import { formatImportProgress, importBackup } from '../lib/backup-import'
 import { useBoolSetting, useSaveDir, useSetting } from '../lib/setting-hooks'
 import { playChime } from '../lib/completion-alert'
 import { useLanguageStore, useT } from '../lib/i18n'
@@ -54,6 +56,7 @@ import {
   useShortcutsStore,
   type ShortcutAction
 } from '../stores/shortcuts-store'
+import { DanbooruSection } from './danbooru-settings'
 import { NaiTokenStoreLockNotice } from './nai-token-store-lock-notice'
 import { RecoverableBackups } from './recoverable-backups'
 import { ThemeToggle } from './theme-toggle'
@@ -65,7 +68,8 @@ import { Slider } from './ui/slider'
 import { Switch } from './ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs'
 
-type SectionId = 'appearance' | 'generation' | 'storage' | 'shortcuts' | 'account' | 'about'
+type SectionId =
+  'appearance' | 'generation' | 'storage' | 'shortcuts' | 'account' | 'danbooru' | 'about'
 
 const NAV: { id: SectionId; label: MessageId; icon: typeof Info }[] = [
   { id: 'appearance', label: 'ui.appearance', icon: Palette },
@@ -73,6 +77,7 @@ const NAV: { id: SectionId; label: MessageId; icon: typeof Info }[] = [
   { id: 'storage', label: 'ui.storage', icon: FolderOpen },
   { id: 'shortcuts', label: 'ui.shortcuts', icon: Keyboard },
   { id: 'account', label: 'ui.naiAccount', icon: KeyRound },
+  { id: 'danbooru', label: 'ui.danbooruSection', icon: BookOpen },
   { id: 'about', label: 'ui.about', icon: Info }
 ]
 
@@ -686,13 +691,31 @@ function SaveDirRow({
   )
 }
 
+interface BackupOperationState {
+  busy: 'archive' | 'legacy' | 'import' | null
+  importProgress: BackupImportProgress | null
+  importVersion: number
+  setBusy: (busy: 'archive' | 'legacy' | 'import' | null) => void
+  setImportProgress: (progress: BackupImportProgress | null) => void
+  bumpImportVersion: () => void
+}
+
+const useBackupOperationStore = create<BackupOperationState>((set) => ({
+  busy: null,
+  importProgress: null,
+  importVersion: 0,
+  setBusy: (busy) => set({ busy }),
+  setImportProgress: (importProgress) => set({ importProgress }),
+  bumpImportVersion: () => set((s) => ({ importVersion: s.importVersion + 1 }))
+}))
+
 function StorageSection(): React.JSX.Element {
   const t = useT()
   const [autoSave, setAutoSave] = useBoolSetting('auto_save', true)
   const [format, setFormat] = useSetting('image_format', 'png')
   const [dateFolders, setDateFolders] = useBoolSetting('date_folders', true)
   const [historyDeleteFile, setHistoryDeleteFile] = useBoolSetting('history_delete_file', false)
-  const [backupRefreshKey, setBackupRefreshKey] = useState(0)
+  const backupRefreshKey = useBackupOperationStore((s) => s.importVersion)
 
   return (
     <div className="flex flex-col gap-3">
@@ -759,7 +782,7 @@ function StorageSection(): React.JSX.Element {
               ? t('ui.browserWorkspaceBackup')
               : t('ui.naisWorkspaceBackup')}
         </p>
-        <BackupButtons onImported={() => setBackupRefreshKey((k) => k + 1)} />
+        <BackupButtons />
       </div>
       {/* 브라우저 작업 공간(IndexedDB)에는 앱이 남기는 DB 백업이 없다 */}
       {window.nais.runtime !== 'browser' && <RecoverableBackups key={backupRefreshKey} />}
@@ -767,13 +790,17 @@ function StorageSection(): React.JSX.Element {
   )
 }
 
-function BackupButtons({ onImported }: { onImported: () => void }): React.JSX.Element {
+function BackupButtons(): React.JSX.Element {
   const t = useT()
   const browser = window.nais.runtime === 'browser'
-  const [busy, setBusy] = useState<'archive' | 'legacy' | 'import' | null>(null)
+  const busy = useBackupOperationStore((s) => s.busy)
+  const importProgress = useBackupOperationStore((s) => s.importProgress)
+  const setBusy = useBackupOperationStore((s) => s.setBusy)
+  const setImportProgress = useBackupOperationStore((s) => s.setImportProgress)
+  const bumpImportVersion = useBackupOperationStore((s) => s.bumpImportVersion)
 
   async function exportArchive(): Promise<void> {
-    if (busy) return
+    if (useBackupOperationStore.getState().busy) return
     setBusy('archive')
     try {
       const result = await window.nais.invoke('backup:export', undefined)
@@ -802,7 +829,7 @@ function BackupButtons({ onImported }: { onImported: () => void }): React.JSX.El
   }
 
   async function exportLegacy(): Promise<void> {
-    if (busy) return
+    if (useBackupOperationStore.getState().busy) return
     setBusy('legacy')
     try {
       const result = await window.nais.invoke('backup:exportLegacy', undefined)
@@ -819,7 +846,7 @@ function BackupButtons({ onImported }: { onImported: () => void }): React.JSX.El
   }
 
   async function runImport(): Promise<void> {
-    if (busy) return
+    if (useBackupOperationStore.getState().busy) return
     setBusy('import')
     try {
       const ok = await askConfirm(t('ui.importData'), {
@@ -828,57 +855,64 @@ function BackupButtons({ onImported }: { onImported: () => void }): React.JSX.El
         danger: true
       })
       if (!ok) return
-      if (await importBackup()) onImported()
+      if (await importBackup(setImportProgress)) bumpImportVersion()
     } catch (err) {
       toast(t('ui.importErrorValue', err instanceof Error ? err.message : String(err)), 'error')
     } finally {
+      setImportProgress(null)
       setBusy(null)
     }
   }
 
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-2">
-      <Button
-        variant="default"
-        className="gap-1.5"
-        disabled={busy !== null}
-        onClick={() => void exportArchive()}
-      >
-        {busy === 'archive' ? (
-          <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
-        ) : (
-          <Upload size={14} />
-        )}{' '}
-        {browser ? t('ui.export') : t('ui.exportNaisArchive')}
-      </Button>
-      {!browser && (
+    <div>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
         <Button
-          variant="ghost"
+          variant="default"
           className="gap-1.5"
           disabled={busy !== null}
-          onClick={() => void exportLegacy()}
+          onClick={() => void exportArchive()}
         >
-          {busy === 'legacy' ? (
+          {busy === 'archive' ? (
             <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
           ) : (
             <Upload size={14} />
           )}{' '}
-          {t('ui.legacyJson')}
+          {browser ? t('ui.export') : t('ui.exportNaisArchive')}
         </Button>
-      )}
-      <Button
-        variant="default"
-        className="gap-1.5"
-        disabled={busy !== null}
-        onClick={() => void runImport()}
-      >
-        {busy === 'import' ? (
-          <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
-        ) : (
-          <Download size={14} />
-        )}{' '}
-        {t('ui.import')}
-      </Button>
+        {!browser && (
+          <Button
+            variant="ghost"
+            className="gap-1.5"
+            disabled={busy !== null}
+            onClick={() => void exportLegacy()}
+          >
+            {busy === 'legacy' ? (
+              <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
+            ) : (
+              <Upload size={14} />
+            )}{' '}
+            {t('ui.legacyJson')}
+          </Button>
+        )}
+        <Button
+          variant="default"
+          className="gap-1.5"
+          disabled={busy !== null}
+          onClick={() => void runImport()}
+        >
+          {busy === 'import' ? (
+            <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
+          ) : (
+            <Download size={14} />
+          )}{' '}
+          {t('ui.import')}
+        </Button>
+      </div>
+      {/* Kept mounted so screen readers announce each progress update */}
+      <p className={cn('text-[11.5px] text-muted', importProgress && 'mt-1.5')} aria-live="polite">
+        {busy === 'import' && importProgress ? formatImportProgress(t, importProgress) : null}
+      </p>
     </div>
   )
 }
@@ -1584,6 +1618,9 @@ export function SettingsDialog({
                 </TabsContent>
                 <TabsContent value="account" className="m-0 min-h-full min-w-0">
                   <AccountSection />
+                </TabsContent>
+                <TabsContent value="danbooru" className="m-0 min-w-0">
+                  <DanbooruSection />
                 </TabsContent>
                 <TabsContent value="about" className="m-0 min-w-0">
                   <AboutSection />

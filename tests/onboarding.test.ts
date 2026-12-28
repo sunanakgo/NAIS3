@@ -15,7 +15,11 @@ import { useThemeStore } from '../src/renderer/src/stores/theme-store'
 import { bindShortcuts } from '../src/renderer/src/stores/shortcuts-store'
 import { importBackup } from '../src/renderer/src/lib/backup-import'
 
-vi.mock('../src/renderer/src/lib/backup-import', () => ({ importBackup: vi.fn() }))
+// The import step formats its progress label with the real helper; only the import itself is faked
+vi.mock('../src/renderer/src/lib/backup-import', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/renderer/src/lib/backup-import')>()),
+  importBackup: vi.fn()
+}))
 
 let root: Root
 let container: HTMLDivElement

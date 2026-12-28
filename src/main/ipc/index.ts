@@ -1,5 +1,6 @@
 import { registerBackupHandlers } from './backup'
 import { registerCharacterHandlers } from './characters'
+import { registerDanbooruHandlers } from './danbooru'
 import { registerFragmentHandlers } from './fragments'
 import { registerImageHandlers } from './images'
 import { registerLibraryHandlers } from './library'
@@ -17,6 +18,7 @@ export { broadcast } from './broadcast'
 
 export function registerIpcHandlers(ctx: IpcContext): void {
   registerSystemHandlers(ctx)
+  registerDanbooruHandlers()
   registerNaiHandlers()
   registerSceneHandlers()
   registerImageHandlers()

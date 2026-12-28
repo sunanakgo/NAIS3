@@ -1,7 +1,7 @@
 import { createHash } from 'crypto'
-import { createWriteStream } from 'fs'
+import type { WriteStream } from 'fs'
 import { open, rm } from 'fs/promises'
-import { Transform } from 'stream'
+import { type Readable, Transform } from 'stream'
 import { pipeline } from 'stream/promises'
 import yauzl from 'yauzl'
 import type { ZipEntryDigest } from './zip-writer'
@@ -106,7 +106,8 @@ function createReader(zipfile: yauzl.ZipFile, entries: Map<string, yauzl.Entry>)
     },
     async extractToFile(path, destination, maxBytes) {
       const entry = requireEntry(path, maxBytes)
-      const source = await zipfile.openReadStreamPromise(entry)
+      // Exclusively create destination first so an EEXIST failure never deletes a pre-existing file
+      const fileHandle = await open(destination, 'wx')
       const hash = createHash('sha256')
       let bytes = 0
       const meter = new Transform({
@@ -120,9 +121,17 @@ function createReader(zipfile: yauzl.ZipFile, entries: Map<string, yauzl.Entry>)
           callback(null, chunk)
         }
       })
+      let source: Readable | undefined
+      let target: WriteStream | undefined
       try {
-        await pipeline(source, meter, createWriteStream(destination, { flags: 'wx' }))
+        source = await zipfile.openReadStreamPromise(entry)
+        target = fileHandle.createWriteStream()
+        await pipeline(source, meter, target)
       } catch (error) {
+        source?.destroy()
+        meter.destroy()
+        target?.destroy()
+        await fileHandle.close().catch(() => {})
         await rm(destination, { force: true }).catch(() => {})
         throw error
       }

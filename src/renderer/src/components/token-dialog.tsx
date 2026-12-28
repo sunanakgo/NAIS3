@@ -19,6 +19,7 @@ import {
   Upload
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { create } from 'zustand'
 import {
   displayOpusUsagePercent,
   formatOpusUsageRefill,
@@ -634,13 +635,31 @@ function SaveDirRow({
   )
 }
 
+interface BackupOperationState {
+  busy: 'archive' | 'legacy' | 'import' | null
+  importProgress: BackupImportProgress | null
+  importVersion: number
+  setBusy: (busy: 'archive' | 'legacy' | 'import' | null) => void
+  setImportProgress: (progress: BackupImportProgress | null) => void
+  bumpImportVersion: () => void
+}
+
+const useBackupOperationStore = create<BackupOperationState>((set) => ({
+  busy: null,
+  importProgress: null,
+  importVersion: 0,
+  setBusy: (busy) => set({ busy }),
+  setImportProgress: (importProgress) => set({ importProgress }),
+  bumpImportVersion: () => set((s) => ({ importVersion: s.importVersion + 1 }))
+}))
+
 function StorageSection(): React.JSX.Element {
   const t = useT()
   const [autoSave, setAutoSave] = useBoolSetting('auto_save', true)
   const [format, setFormat] = useSetting('image_format', 'png')
   const [dateFolders, setDateFolders] = useBoolSetting('date_folders', true)
   const [historyDeleteFile, setHistoryDeleteFile] = useBoolSetting('history_delete_file', false)
-  const [backupRefreshKey, setBackupRefreshKey] = useState(0)
+  const backupRefreshKey = useBackupOperationStore((s) => s.importVersion)
 
   return (
     <div className="flex flex-col gap-3">
@@ -701,7 +720,7 @@ function StorageSection(): React.JSX.Element {
             ? t('ui.browserWorkspaceBackup')
             : t('ui.naisWorkspaceBackup')}
         </p>
-        <BackupButtons onImported={() => setBackupRefreshKey((k) => k + 1)} />
+        <BackupButtons />
       </div>
       {/* 브라우저 작업 공간(IndexedDB)에는 앱이 남기는 DB 백업이 없다 */}
       {window.nais.runtime !== 'browser' && <RecoverableBackups key={backupRefreshKey} />}
@@ -709,14 +728,17 @@ function StorageSection(): React.JSX.Element {
   )
 }
 
-function BackupButtons({ onImported }: { onImported: () => void }): React.JSX.Element {
+function BackupButtons(): React.JSX.Element {
   const t = useT()
   const browser = window.nais.runtime === 'browser'
-  const [busy, setBusy] = useState<'archive' | 'legacy' | 'import' | null>(null)
-  const [importProgress, setImportProgress] = useState<BackupImportProgress | null>(null)
+  const busy = useBackupOperationStore((s) => s.busy)
+  const importProgress = useBackupOperationStore((s) => s.importProgress)
+  const setBusy = useBackupOperationStore((s) => s.setBusy)
+  const setImportProgress = useBackupOperationStore((s) => s.setImportProgress)
+  const bumpImportVersion = useBackupOperationStore((s) => s.bumpImportVersion)
 
   async function exportArchive(): Promise<void> {
-    if (busy) return
+    if (useBackupOperationStore.getState().busy) return
     setBusy('archive')
     try {
       const result = await window.nais.invoke('backup:export', undefined)
@@ -740,7 +762,7 @@ function BackupButtons({ onImported }: { onImported: () => void }): React.JSX.El
   }
 
   async function exportLegacy(): Promise<void> {
-    if (busy) return
+    if (useBackupOperationStore.getState().busy) return
     setBusy('legacy')
     try {
       const result = await window.nais.invoke('backup:exportLegacy', undefined)
@@ -757,7 +779,7 @@ function BackupButtons({ onImported }: { onImported: () => void }): React.JSX.El
   }
 
   async function runImport(): Promise<void> {
-    if (busy) return
+    if (useBackupOperationStore.getState().busy) return
     setBusy('import')
     try {
       const ok = await askConfirm(t('ui.importData'), {
@@ -766,7 +788,7 @@ function BackupButtons({ onImported }: { onImported: () => void }): React.JSX.El
         danger: true
       })
       if (!ok) return
-      if (await importBackup(setImportProgress)) onImported()
+      if (await importBackup(setImportProgress)) bumpImportVersion()
     } catch (err) {
       toast(t('ui.importErrorValue', err instanceof Error ? err.message : String(err)), 'error')
     } finally {

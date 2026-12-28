@@ -237,7 +237,7 @@ describe('.nais backup archive', () => {
     expect(existsSync(importRoot)).toBe(false)
   })
 
-  it('rejects a tampered file asset during streaming extraction', async () => {
+  it('rejects a tampered file asset during streaming extraction and cleans up importRoot', async () => {
     const zip = await JSZip.loadAsync(await createNaisArchive(fixture(), '1.0.34'))
     zip.file('assets/files/vibe_images/3.webp', Buffer.from('tampered'))
     const tamperedPath = join(directory, 'tampered.nais')
@@ -245,5 +245,58 @@ describe('.nais backup archive', () => {
     const importRoot = join(directory, 'staged-tampered')
 
     await expect(extractNaisArchive(tamperedPath, importRoot)).rejects.toThrow('checksum mismatch')
+    expect(existsSync(importRoot)).toBe(false)
+  })
+
+  it('aborts early when an entry exceeds its checksummed byte length', async () => {
+    const zip = await JSZip.loadAsync(await createNaisArchive(fixture(), '1.0.34'))
+    zip.file('assets/files/vibe_images/3.webp', Buffer.from('much-larger-than-declared-webp-data'))
+    const tamperedPath = join(directory, 'oversized.nais')
+    writeFileSync(tamperedPath, await zip.generateAsync({ type: 'nodebuffer' }))
+    const importRoot = join(directory, 'staged-oversized')
+
+    await expect(extractNaisArchive(tamperedPath, importRoot)).rejects.toThrow(
+      'Archive entry is too large'
+    )
+    expect(existsSync(importRoot)).toBe(false)
+  })
+
+  it('rejects non-integer byte counts in checksums.json', async () => {
+    const zip = await JSZip.loadAsync(await createNaisArchive(fixture(), '1.0.34'))
+    const checksums = JSON.parse(await zip.file('checksums.json')!.async('string'))
+    checksums['assets/files/vibe_images/3.webp'].bytes = 9.5
+    zip.file('checksums.json', JSON.stringify(checksums))
+
+    await expect(readNaisArchive(await zip.generateAsync({ type: 'nodebuffer' }))).rejects.toThrow(
+      'Checksum metadata is missing or invalid'
+    )
+  })
+
+  it('cleans up already-extracted files when a later file fails checksum verification', async () => {
+    const secondVibe = join(directory, 'vibe2.webp')
+    writeFileSync(secondVibe, 'second-webp')
+    const source = fixture()
+    source.tables.vibe_images!.push({
+      ...source.tables.vibe_images![0],
+      id: 4,
+      name: 'Vibe 2',
+      file_path: '/original/vibe2.webp'
+    })
+    source.files.push({
+      table: 'vibe_images',
+      rowId: 4,
+      column: 'file_path',
+      extension: '.webp',
+      sourcePath: secondVibe
+    })
+
+    const zip = await JSZip.loadAsync(await createNaisArchive(source, '1.0.34'))
+    zip.file('assets/files/vibe_images/4.webp', Buffer.from('bad'))
+    const archivePath = join(directory, 'second-bad.nais')
+    writeFileSync(archivePath, await zip.generateAsync({ type: 'nodebuffer' }))
+    const importRoot = join(directory, 'staged-partial')
+
+    await expect(extractNaisArchive(archivePath, importRoot)).rejects.toThrow('checksum mismatch')
+    expect(existsSync(importRoot)).toBe(false)
   })
 })

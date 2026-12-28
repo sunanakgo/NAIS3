@@ -63,6 +63,7 @@ export function registerBackupHandlers(ctx: IpcContext): void {
   let backupImportInFlight = false
 
   handle('backup:import', async () => {
+    if (ctx.queue.status().running) return { error: t('ui.importQueueRunning') }
     if (backupImportInFlight) return { canceled: true as const }
     backupImportInFlight = true
     try {
@@ -73,9 +74,11 @@ export function registerBackupHandlers(ctx: IpcContext): void {
         properties: ['openFile']
       })
       if (result.canceled || !result.filePaths[0]) return { canceled: true as const }
+      if (ctx.queue.status().running) return { error: t('ui.importQueueRunning') }
       const filePath = result.filePaths[0]
       // 가져오기는 대상 테이블을 비우고 다시 채운다 — 직전 상태를 남기지 못하면 아무것도 바꾸지 않는다
       const takeSnapshot = async (): Promise<void> => {
+        if (ctx.queue.status().running) throw new Error(t('ui.importQueueRunning'))
         try {
           await snapshotBeforeImportAsync()
         } catch (error) {
@@ -90,13 +93,17 @@ export function registerBackupHandlers(ctx: IpcContext): void {
         }
       }
       try {
-        broadcast('backup:importProgress', { phase: 'reading' })
         if (await hasZipFileSignature(filePath)) {
           const { imported } = await importNaisFile(filePath, options)
           return { summary: t('ui.naisArchiveRestored', imported), needsPromptReload: true }
         }
 
-        const data = JSON.parse(await readFile(filePath, 'utf-8')) as Record<string, unknown>
+        broadcast('backup:importProgress', { phase: 'reading' })
+        const parsed: unknown = JSON.parse(await readFile(filePath, 'utf-8'))
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          return { error: t('ui.unknownBackupFormat') }
+        }
+        const data = parsed as Record<string, unknown>
         // 포맷 감지: NAIS3는 _app='NAIS3', NAIS2는 nais2-* 키
         if (data._app === 'NAIS3') {
           const { imported, skippedFiles } = await importLegacyJsonAsync(data, options)

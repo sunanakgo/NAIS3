@@ -1,5 +1,5 @@
 import { createHash } from 'crypto'
-import { mkdir } from 'fs/promises'
+import { mkdir, rm } from 'fs/promises'
 import { extname, join } from 'path'
 import type { BackupImportProgress } from '../../shared/types'
 import {
@@ -22,7 +22,9 @@ import {
 } from './types'
 
 const MAX_ARCHIVE_ENTRIES = 100_000
+const MAX_METADATA_BYTES = 64 * 1024 * 1024
 const MAX_ENTRY_BYTES = 256 * 1024 * 1024
+const MAX_MEMORY_BYTES = 512 * 1024 * 1024
 const MAX_TOTAL_BYTES = 8 * 1024 * 1024 * 1024
 const PROGRESS_INTERVAL_MS = 80
 
@@ -220,13 +222,25 @@ async function parseNaisArchiveMetadata(zip: ZipStreamReader): Promise<{
   pendingFiles: PendingFileAsset[]
   readVerified: VerifiedRead
 }> {
-  async function readRaw(path: string): Promise<Buffer> {
+  let totalBytes = 0
+  let memoryBytes = 0
+
+  async function readMetadata(path: string): Promise<Buffer> {
     assertSafeArchivePath(path)
-    return (await zip.readBuffer(path, MAX_ENTRY_BYTES)).data
+    const limit = Math.min(
+      MAX_METADATA_BYTES,
+      MAX_MEMORY_BYTES - memoryBytes,
+      MAX_TOTAL_BYTES - totalBytes
+    )
+    if (limit < 0) throw new Error('Archive metadata exceeds the allowed size')
+    const entry = await zip.readBuffer(path, limit)
+    totalBytes += entry.bytes
+    memoryBytes += entry.bytes
+    return entry.data
   }
 
   const manifest = parseJsonObject<NaisArchiveManifestV1>(
-    await readRaw('manifest.json'),
+    await readMetadata('manifest.json'),
     'manifest.json'
   )
   if (manifest.format !== 'NAIS' || manifest.app !== 'NAIS3') {
@@ -242,8 +256,10 @@ async function parseNaisArchiveMetadata(zip: ZipStreamReader): Promise<{
     throw new Error('manifest.json contains duplicate tables')
   }
 
-  const checksums = parseJsonObject<Checksums>(await readRaw('checksums.json'), 'checksums.json')
-  let totalBytes = 0
+  const checksums = parseJsonObject<Checksums>(
+    await readMetadata('checksums.json'),
+    'checksums.json'
+  )
 
   function requireChecksum(path: string): ChecksumEntry {
     assertSafeArchivePath(path)
@@ -251,7 +267,7 @@ async function parseNaisArchiveMetadata(zip: ZipStreamReader): Promise<{
     if (
       !expected ||
       typeof expected.sha256 !== 'string' ||
-      typeof expected.bytes !== 'number' ||
+      !Number.isSafeInteger(expected.bytes) ||
       expected.bytes < 0
     ) {
       throw new Error(`Checksum metadata is missing or invalid: ${path}`)
@@ -270,7 +286,8 @@ async function parseNaisArchiveMetadata(zip: ZipStreamReader): Promise<{
     if (totalBytes + expected.bytes > MAX_TOTAL_BYTES) {
       throw new Error('Archive expands beyond the allowed size')
     }
-    const result = await read(Math.min(MAX_ENTRY_BYTES, MAX_TOTAL_BYTES - totalBytes))
+    const maxBytes = Math.min(expected.bytes, MAX_ENTRY_BYTES, MAX_TOTAL_BYTES - totalBytes)
+    const result = await read(maxBytes)
     totalBytes += result.bytes
     if (totalBytes > MAX_TOTAL_BYTES) throw new Error('Archive expands beyond the allowed size')
     if (result.bytes !== expected.bytes || result.sha256 !== expected.sha256) {
@@ -280,7 +297,18 @@ async function parseNaisArchiveMetadata(zip: ZipStreamReader): Promise<{
   }
 
   async function readCheckedBuffer(path: string): Promise<Buffer> {
-    return (await readVerified(path, (maxBytes) => zip.readBuffer(path, maxBytes))).data
+    const expected = requireChecksum(path)
+    if (memoryBytes + expected.bytes > MAX_MEMORY_BYTES) {
+      throw new Error('Archive in-memory data exceeds the allowed size')
+    }
+    const result = await readVerified(path, (maxBytes) =>
+      zip.readBuffer(path, Math.min(maxBytes, MAX_MEMORY_BYTES - memoryBytes))
+    )
+    memoryBytes += result.bytes
+    if (memoryBytes > MAX_MEMORY_BYTES) {
+      throw new Error('Archive in-memory data exceeds the allowed size')
+    }
+    return result.data
   }
 
   const settings = parseJsonObject<{ mainParams?: unknown }>(
@@ -426,26 +454,31 @@ export async function extractNaisArchive(
       if (total > 0) {
         await mkdir(importRoot, { recursive: true })
         wroteFiles = true
-        let lastReported = 0
-        options.onProgress?.({ phase: 'extracting', completed: 0, total })
+        try {
+          let lastReported = 0
+          options.onProgress?.({ phase: 'extracting', completed: 0, total })
 
-        for (let index = 0; index < total; index++) {
-          const pending = parsed.pendingFiles[index]
-          const destination = join(
-            importRoot,
-            `${pending.table}_${pending.rowId}${pending.extension}`
-          )
-          await parsed.readVerified(pending.assetPath, (maxBytes) =>
-            zip.extractToFile(pending.assetPath, destination, maxBytes)
-          )
-          pending.row.file_path = destination
+          for (let index = 0; index < total; index++) {
+            const pending = parsed.pendingFiles[index]
+            const destination = join(
+              importRoot,
+              `${pending.table}_${pending.rowId}${pending.extension}`
+            )
+            await parsed.readVerified(pending.assetPath, (maxBytes) =>
+              zip.extractToFile(pending.assetPath, destination, maxBytes)
+            )
+            pending.row.file_path = destination
 
-          const completed = index + 1
-          const now = Date.now()
-          if (completed === total || now - lastReported >= PROGRESS_INTERVAL_MS) {
-            lastReported = now
-            options.onProgress?.({ phase: 'extracting', completed, total })
+            const completed = index + 1
+            const now = Date.now()
+            if (completed === total || now - lastReported >= PROGRESS_INTERVAL_MS) {
+              lastReported = now
+              options.onProgress?.({ phase: 'extracting', completed, total })
+            }
           }
+        } catch (error) {
+          await rm(importRoot, { recursive: true, force: true }).catch(() => {})
+          throw error
         }
       }
 

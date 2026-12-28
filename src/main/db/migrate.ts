@@ -182,15 +182,23 @@ export function writeSnapshot(db: Database.Database, destination: string): void 
   }
 }
 
+function isSnapshotTempFile(name: string): boolean {
+  return (
+    name.endsWith('.tmp') ||
+    name.endsWith('.tmp-journal') ||
+    name.endsWith('.tmp-wal') ||
+    name.endsWith('.tmp-shm')
+  )
+}
+
 /**
- * 스냅샷 도중 강제 종료되면 DB 크기만 한 .tmp(와 그 -journal)가 남는다 — 실행마다 쌓여
+ * 스냅샷 도중 강제 종료되면 DB 크기만 한 .tmp(와 그 -journal/-wal/-shm)가 남는다 — 실행마다 쌓여
  * 디스크를 채우지 않게 정리
  */
 export function removeSnapshotTemps(backupDir: string): void {
   if (!existsSync(backupDir)) return
   for (const f of readdirSync(backupDir)) {
-    if (f.endsWith('.tmp') || f.endsWith('.tmp-journal'))
-      rmSync(join(backupDir, f), { force: true })
+    if (isSnapshotTempFile(f)) rmSync(join(backupDir, f), { force: true })
   }
 }
 
@@ -207,7 +215,7 @@ export function pruneBackups(backupDir: string, keep: number): void {
     .filter((f) => f.endsWith('.db'))
     .sort()
   for (const f of files.slice(0, Math.max(0, files.length - keep))) {
-    rmSync(join(backupDir, f))
+    rmSync(join(backupDir, f), { force: true })
   }
 }
 
@@ -228,24 +236,27 @@ export function databaseChangeMarker(db: Database.Database): string {
  *
  * Writes made through `db` while the copy runs are carried into the snapshot by SQLite. Returns
  * the {@link databaseChangeMarker} taken the moment the copy finished, so a caller can tell
- * whether anything was written while the rename and cleanup below yielded to the event loop.
+ * whether anything was written while the rename yielded to the event loop.
  */
 export async function writeSnapshotAsync(
   db: Database.Database,
   destination: string
 ): Promise<string> {
   const temporary = `${destination}.${randomUUID()}.tmp`
+  let renamed = false
   try {
     await db.backup(temporary)
     // Resolved in the same tick as the last backup step, so nothing has run since it finished
     const marker = databaseChangeMarker(db)
     await rename(temporary, destination)
+    renamed = true
     return marker
   } finally {
-    await rm(temporary, { force: true })
-    await rm(`${temporary}-journal`, { force: true })
-    await rm(`${temporary}-wal`, { force: true })
-    await rm(`${temporary}-shm`, { force: true })
+    const targets = renamed
+      ? [`${temporary}-journal`, `${temporary}-wal`, `${temporary}-shm`]
+      : [temporary, `${temporary}-journal`, `${temporary}-wal`, `${temporary}-shm`]
+    const cleanup = Promise.allSettled(targets.map((file) => rm(file, { force: true })))
+    if (!renamed) await cleanup
   }
 }
 
@@ -257,20 +268,21 @@ export async function removeSnapshotTempsAsync(backupDir: string): Promise<void>
     return
   }
   for (const f of entries) {
-    if (
-      f.endsWith('.tmp') ||
-      f.endsWith('.tmp-journal') ||
-      f.endsWith('.tmp-wal') ||
-      f.endsWith('.tmp-shm')
-    ) {
-      await rm(join(backupDir, f), { force: true })
+    if (isSnapshotTempFile(f)) {
+      await rm(join(backupDir, f), { force: true }).catch(() => {})
     }
   }
 }
 
 export async function pruneBackupsAsync(backupDir: string, keep: number): Promise<void> {
-  const files = (await readdir(backupDir)).filter((f) => f.endsWith('.db')).sort()
+  let entries: string[]
+  try {
+    entries = await readdir(backupDir)
+  } catch {
+    return
+  }
+  const files = entries.filter((f) => f.endsWith('.db')).sort()
   for (const f of files.slice(0, Math.max(0, files.length - keep))) {
-    await rm(join(backupDir, f))
+    await rm(join(backupDir, f), { force: true }).catch(() => {})
   }
 }

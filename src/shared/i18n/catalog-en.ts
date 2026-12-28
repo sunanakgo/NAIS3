@@ -67,6 +67,7 @@ export const EN = {
     'The current database is still in use, so nothing was changed. Restart NAIS3 and try again.',
   'ui.recoveryQueueRunning': 'Generation is in progress. Restore after it finishes or is stopped.',
   'ui.recoveryImportRunning': 'A backup is being imported. Restore after it finishes.',
+  'ui.importQueueRunning': 'Generation is in progress. Import after it finishes or is stopped.',
   'ui.onboardingRecoveryFound': 'Found your earlier data',
   'ui.recoverableBackups': 'Restorable backups',
   'ui.recoverableBackupsHint':

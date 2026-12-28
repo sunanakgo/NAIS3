@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'f
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { hasZipFileSignature, withZipFile } from '../src/main/zip-reader'
+import { hasZipFileSignature, withZipBuffer, withZipFile } from '../src/main/zip-reader'
 import { writeZipFile } from '../src/main/zip-writer'
 
 let directory: string
@@ -18,6 +18,33 @@ afterEach(() => {
 
 function sha256(data: Buffer): string {
   return createHash('sha256').update(data).digest('hex')
+}
+
+function replaceAscii(buffer: Buffer, from: string, to: string): Buffer {
+  if (from.length !== to.length) throw new Error('replacement length must match')
+  const copy = Buffer.from(buffer)
+  const needle = Buffer.from(from, 'ascii')
+  const replacement = Buffer.from(to, 'ascii')
+  let offset = 0
+  while ((offset = copy.indexOf(needle, offset)) !== -1) {
+    replacement.copy(copy, offset)
+    offset += replacement.length
+  }
+  return copy
+}
+
+function spoofUncompressedSize(buffer: Buffer, fakeSize: number): Buffer {
+  const copy = Buffer.from(buffer)
+  // Patch central directory header (PK\x01\x02) uncompressed size at +24
+  const cdOffset = copy.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]))
+  if (cdOffset === -1) throw new Error('central directory header not found')
+  copy.writeUInt32LE(fakeSize, cdOffset + 24)
+  // Patch local file header (PK\x03\x04) uncompressed size at +22 if populated
+  const lfhOffset = copy.indexOf(Buffer.from([0x50, 0x4b, 0x03, 0x04]))
+  if (lfhOffset !== -1 && copy.readUInt32LE(lfhOffset + 22) !== 0) {
+    copy.writeUInt32LE(fakeSize, lfhOffset + 22)
+  }
+  return copy
 }
 
 describe('streaming ZIP reader', () => {
@@ -82,5 +109,87 @@ describe('streaming ZIP reader', () => {
     ).rejects.toThrow('Archive entry is too large')
 
     expect(readdirSync(directory)).toEqual(['limits.nais'])
+  })
+
+  it('rejects Zip Slip traversal and absolute entry paths', async () => {
+    const archivePath = join(directory, 'base.nais')
+    await writeZipFile(archivePath, async (zip) => {
+      zip.addBuffer('aa/x.txt', Buffer.from('hello'), { compress: false })
+    })
+    const base = readFileSync(archivePath)
+
+    const traversal = replaceAscii(base, 'aa/x.txt', '../x.txt')
+    await expect(
+      withZipBuffer(traversal, { maxEntries: 10 }, async () => undefined)
+    ).rejects.toThrow()
+
+    const absolute = replaceAscii(base, 'aa/x.txt', '/a/x.txt')
+    await expect(
+      withZipBuffer(absolute, { maxEntries: 10 }, async () => undefined)
+    ).rejects.toThrow()
+  })
+
+  it('rejects archives containing duplicate entry names', async () => {
+    const archivePath = join(directory, 'dups.nais')
+    await writeZipFile(archivePath, async (zip) => {
+      zip.addBuffer('dup1.txt', Buffer.from('one'), { compress: false })
+      zip.addBuffer('dup2.txt', Buffer.from('two'), { compress: false })
+    })
+    const duplicated = replaceAscii(readFileSync(archivePath), 'dup2.txt', 'dup1.txt')
+
+    await expect(
+      withZipBuffer(duplicated, { maxEntries: 10 }, async () => undefined)
+    ).rejects.toThrow('duplicate entry: dup1.txt')
+  })
+
+  it('aborts on a decompression bomb with a spoofed uncompressedSize header', async () => {
+    const archivePath = join(directory, 'bomb.nais')
+    await writeZipFile(archivePath, async (zip) => {
+      // Highly compressible 128 KiB payload that compresses down to a few hundred bytes
+      zip.addBuffer('bomb.bin', Buffer.alloc(128 * 1024, 0x41), { compress: true })
+    })
+    const spoofed = spoofUncompressedSize(readFileSync(archivePath), 16)
+
+    await expect(
+      withZipBuffer(spoofed, { maxEntries: 10 }, (zip) => zip.readBuffer('bomb.bin', 1024))
+    ).rejects.toThrow(/too many bytes|Archive entry is too large/)
+
+    const extractedPath = join(directory, 'bomb.out')
+    await expect(
+      withZipBuffer(spoofed, { maxEntries: 10 }, (zip) =>
+        zip.extractToFile('bomb.bin', extractedPath, 1024)
+      )
+    ).rejects.toThrow(/too many bytes|Archive entry is too large/)
+
+    expect(readdirSync(directory)).toEqual(['bomb.nais'])
+  })
+
+  it('does not delete a pre-existing destination file on EEXIST', async () => {
+    const archivePath = join(directory, 'existing.nais')
+    await writeZipFile(archivePath, async (zip) => {
+      zip.addBuffer('file.txt', Buffer.from('new content'), { compress: false })
+    })
+    const bombPath = join(directory, 'existing-bomb.nais')
+    await writeZipFile(bombPath, async (zip) => {
+      zip.addBuffer('bomb.bin', Buffer.alloc(64 * 1024, 0x42), { compress: true })
+    })
+    const spoofed = spoofUncompressedSize(readFileSync(bombPath), 16)
+
+    const existingPath = join(directory, 'keep.txt')
+    writeFileSync(existingPath, 'original sentinel')
+
+    await expect(
+      withZipFile(archivePath, { maxEntries: 10 }, (zip) =>
+        zip.extractToFile('file.txt', existingPath, 1024)
+      )
+    ).rejects.toThrow(/EEXIST/)
+    expect(readFileSync(existingPath, 'utf-8')).toBe('original sentinel')
+
+    await expect(
+      withZipBuffer(spoofed, { maxEntries: 10 }, (zip) =>
+        zip.extractToFile('bomb.bin', existingPath, 1024)
+      )
+    ).rejects.toThrow(/EEXIST/)
+    expect(readFileSync(existingPath, 'utf-8')).toBe('original sentinel')
   })
 })

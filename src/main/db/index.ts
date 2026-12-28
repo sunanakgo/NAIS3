@@ -139,17 +139,30 @@ export function snapshotBeforeImport(): string {
  * The import replaces its tables right after this resolves, with only microtasks in between, so
  * the snapshot must hold every row that replace wipes. The rename and prune after the copy yield
  * to the event loop, and another handler may write in that gap; such a row would be in neither
- * the snapshot nor the backup. When that happens, fall back to a blocking snapshot instead.
+ * the snapshot nor the backup. Verify the change marker immediately after the rename before
+ * pruning old snapshots, and fall back to a blocking snapshot if anything changed.
  */
 export async function snapshotBeforeImportAsync(): Promise<string> {
-  const { dest, marker } = await writeTimestampedSnapshotAsync(
-    join(getBackupDir(), 'pre-import'),
-    'pre-import',
-    IMPORT_SNAPSHOTS_KEPT
-  )
-  if (databaseChangeMarker(getDb()) === marker) return dest
-  rmSync(dest, { force: true })
-  return snapshotBeforeImport()
+  const dir = join(getBackupDir(), 'pre-import')
+  const { dest, marker } = await writeTimestampedSnapshotAsync(dir, 'pre-import')
+  if (databaseChangeMarker(getDb()) !== marker) {
+    try {
+      rmSync(dest, { force: true })
+    } catch {
+      /* transient lock — stale file is cleaned on the next snapshot */
+    }
+    return snapshotBeforeImport()
+  }
+  await pruneBackupsAsync(dir, IMPORT_SNAPSHOTS_KEPT)
+  if (databaseChangeMarker(getDb()) !== marker) {
+    try {
+      rmSync(dest, { force: true })
+    } catch {
+      /* transient lock — stale file is cleaned on the next snapshot */
+    }
+    return snapshotBeforeImport()
+  }
+  return dest
 }
 
 /** 백업으로 되돌리기 직전 스냅샷 보관 수 — 복원을 되돌릴 수 있게 남긴다 */
@@ -177,15 +190,13 @@ function writeTimestampedSnapshot(dir: string, prefix: string, keep: number): st
 
 async function writeTimestampedSnapshotAsync(
   dir: string,
-  prefix: string,
-  keep: number
+  prefix: string
 ): Promise<{ dest: string; marker: string }> {
   await mkdir(dir, { recursive: true })
   await removeSnapshotTempsAsync(dir)
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')
   const dest = join(dir, `${prefix}-${stamp}.db`)
   const marker = await writeSnapshotAsync(getDb(), dest)
-  await pruneBackupsAsync(dir, keep)
   return { dest, marker }
 }
 

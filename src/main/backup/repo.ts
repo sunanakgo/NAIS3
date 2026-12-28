@@ -428,12 +428,11 @@ export async function importNaisFile(
       onProgress: options.onProgress
     })
     wroteFiles = staged.wroteFiles
-    const tables = validateRows(staged)
 
     options.onProgress?.({ phase: 'snapshotting' })
     await options.beforeReplace?.()
     options.onProgress?.({ phase: 'applying' })
-    return replaceDatabaseTables(staged.includedTables, tables, staged.mainParams)
+    return replaceDatabaseTables(staged.includedTables, staged.tables, staged.mainParams)
   } catch (error) {
     if (wroteFiles || existsSync(importRoot)) {
       await rm(importRoot, { recursive: true, force: true }).catch(() => {})

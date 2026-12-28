@@ -1860,9 +1860,13 @@ async function mutateScenes(channel: string, request: Record<string, unknown>): 
       const offset = Number(request.offset) || 0
       const limit = Number(request.limit) || 60
       return {
-        items: all
-          .slice(offset, offset + limit)
-          .map((image) => (image.thumbUrl ? { ...image, thumbnailUrl: image.thumbUrl } : image)),
+        items: all.slice(offset, offset + limit).map((image) => ({
+          id: image.id,
+          filePath: image.filePath,
+          thumbnailUrl: thumbnailUrlOf(image),
+          seed: image.seed,
+          favorite: image.favorite
+        })),
         total: all.length
       }
     }

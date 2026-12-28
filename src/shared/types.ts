@@ -448,8 +448,8 @@ export interface Scene {
 export interface SceneImage {
   id: number
   filePath: string
-  /** Optional thumbnail URL for grid tiles (used on Android to avoid full-res decoding) */
-  thumbnailUrl?: string
+  /** Stored webp / Android thumbnail URL ('' if none) */
+  thumbnailUrl: string
   seed: number | null
   favorite: boolean
 }

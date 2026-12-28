@@ -170,6 +170,7 @@ export function HistoryPanel(): React.JSX.Element {
                         src={item.thumbnailUrl}
                         className="size-full object-cover"
                         loading="lazy"
+                        decoding="async"
                         {...thumbnailFallback(item.filePath)}
                         // 프리뷰로 드래그해서 메타데이터 열기. 안드로이드는 끈다: 터치 끌기가 길게 눌러 여는 메뉴를 가로챈다
                         draggable={!isAndroid}

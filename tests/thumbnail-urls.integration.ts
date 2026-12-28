@@ -96,7 +96,7 @@ describe('thumbnail URLs', () => {
     expect(fetchThumb('nais-image://local/?thumb=library&id=1')).toBeNull()
   })
 
-  it('points scene cards at the cover thumbnail and drops thumbnails from scene pages', () => {
+  it('points scene cards and scene detail pages at stored thumbnail URLs', () => {
     getDb().exec(`
       INSERT INTO gen_scenes (id, preset_id, name, sort_order) VALUES (1, 1, 'a', 0), (2, 1, 'b', 1);
       INSERT INTO images (id, file_path, thumbnail, payload_json, scene_id, favorite, created_at) VALUES
@@ -112,9 +112,19 @@ describe('thumbnail URLs', () => {
     expect(fetchThumb(a.thumbnailUrl)).toBe('01')
     // No stored thumbnail: the card falls back to the original via thumbnailPath.
     expect(b).toMatchObject({ thumbnailUrl: '', thumbnailPath: '/s2/3.png' })
-    expect(sceneImages(1, 10, 0).items[0]).toEqual({
+    const scene1Page = sceneImages(1, 10, 0).items
+    expect(scene1Page[0]).toEqual({
       id: 2,
       filePath: '/s1/2.png',
+      thumbnailUrl: thumbnailUrl('image', 2, T2, 1),
+      seed: null,
+      favorite: false
+    })
+    expect(fetchThumb(scene1Page[0].thumbnailUrl)).toBe('02')
+    expect(sceneImages(2, 10, 0).items[0]).toEqual({
+      id: 3,
+      filePath: '/s2/3.png',
+      thumbnailUrl: '',
       seed: null,
       favorite: false
     })

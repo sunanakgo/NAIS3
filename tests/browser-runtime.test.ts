@@ -212,6 +212,62 @@ describe('browser runtime regressions', () => {
     expect(scenes.items[0]).not.toHaveProperty('thumbnail')
     expect((await api.invoke('scenes:get', { id: 3 })).scene).toMatchObject({ thumbnailUrl: thumb })
 
+    const androidThumb = 'https://localhost/_capacitor_file_/thumbs/2.webp'
+    state.images.push(
+      {
+        id: 2,
+        filePath: 'https://localhost/_capacitor_content_/media/2',
+        thumbUrl: androidThumb,
+        thumbnail: '',
+        kind: 'generated',
+        seed: 2,
+        createdAt: '2026-01-01T00:00:01.000Z',
+        base64: '',
+        payloadJson: null,
+        sceneId: 3,
+        favorite: true
+      },
+      {
+        id: 3,
+        filePath: 'data:image/png;base64,YQ==',
+        thumbnail: '',
+        kind: 'generated',
+        seed: null,
+        createdAt: '2026-01-01T00:00:02.000Z',
+        base64: 'YQ==',
+        payloadJson: null,
+        sceneId: 3,
+        favorite: false
+      }
+    )
+    const sceneImages = await api.invoke('scenes:images', { sceneId: 3, limit: 10, offset: 0 })
+    expect(sceneImages).toEqual({
+      total: 3,
+      items: [
+        {
+          id: 1,
+          filePath: 'data:image/png;base64,YQ==',
+          thumbnailUrl: thumb,
+          seed: 1,
+          favorite: false
+        },
+        {
+          id: 2,
+          filePath: 'https://localhost/_capacitor_content_/media/2',
+          thumbnailUrl: androidThumb,
+          seed: 2,
+          favorite: true
+        },
+        {
+          id: 3,
+          filePath: 'data:image/png;base64,YQ==',
+          thumbnailUrl: '',
+          seed: null,
+          favorite: false
+        }
+      ]
+    })
+
     const library = await api.invoke('library:list', { limit: 10, offset: 0 })
     expect(library.items).toEqual([expect.objectContaining({ id: 7, thumbnailUrl: '' })])
     expect(library.stacks).toEqual([{ id: 5, name: 'stack', count: 1, coverUrl: thumb }])

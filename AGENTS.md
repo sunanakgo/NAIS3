@@ -26,7 +26,8 @@ license.
 ## Source map
 
 - `src/main/`: Electron lifecycle, generation orchestration, filesystem access,
-  and native integrations. Start with `index.ts` and `ipc.ts`.
+  and native integrations. Start with `index.ts` and `ipc/`, which registers
+  IPC handlers in one module per domain.
 - `src/main/db/`: SQLite storage and migrations.
 - `src/preload/`: The bridge between the renderer and Electron.
 - `src/shared/`: Shared types, model definitions, and translation catalogs.

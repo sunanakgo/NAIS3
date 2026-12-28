@@ -6,7 +6,7 @@ import { access, mkdtemp, rm } from 'fs/promises'
 import { tmpdir } from 'os'
 import { basename, join, resolve } from 'path'
 import { promisify } from 'util'
-import { broadcast } from './ipc'
+import { broadcast } from './ipc/broadcast'
 import { t } from './i18n'
 
 // electron-updater는 CJS — ESM에서 named import가 깨질 수 있어 default에서 구조분해

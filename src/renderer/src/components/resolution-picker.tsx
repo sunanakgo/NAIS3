@@ -128,7 +128,7 @@ export function ResolutionPicker({
                 aria-label={`${t('ui.delete')} ${r.label}`}
                 title={t('ui.delete')}
                 onClick={() => remove(i)}
-                className="grid size-6 shrink-0 place-items-center rounded text-faint opacity-0 outline-none transition-opacity hover:text-danger-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/40 group-hover:opacity-100"
+                className="grid size-6 shrink-0 place-items-center rounded text-faint opacity-0 outline-none transition-opacity hover:text-danger-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/40 group-hover:opacity-100 touch:opacity-100"
               >
                 <Trash2 size={12} />
               </button>

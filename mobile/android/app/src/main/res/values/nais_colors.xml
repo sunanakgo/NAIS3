@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The dark theme paper color (src/renderer/src/assets/main.css), shown while the page loads -->
+    <color name="nais_launch_background">#0F0F10</color>
+</resources>

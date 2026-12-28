@@ -41,7 +41,8 @@ export const UC_PRESET_OPTIONS: { value: UcPresetIndex; label: string }[] = [
 ]
 
 export function imageUrl(filePath: string): string {
-  if (filePath.startsWith('data:') || filePath.startsWith('blob:')) return filePath
+  // The browser runtime stores URLs: data: URLs, or files the Android app serves over https
+  if (/^(data|blob|https?):/.test(filePath)) return filePath
   return `nais-image://local/?path=${encodeURIComponent(filePath)}`
 }
 

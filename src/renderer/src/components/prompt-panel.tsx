@@ -1,4 +1,5 @@
 import {
+  BatteryCharging,
   ChevronDown,
   ChevronUp,
   ImageUp,
@@ -9,15 +10,18 @@ import {
   Puzzle,
   SlidersHorizontal,
   Square,
+  Ticket,
   UsersRound
 } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  displayOpusUsagePercent,
   effectiveGenerationStrength,
   estimateAnlas,
   formatAnlasEstimate,
   isOpusUsageDepleted,
+  opusUsagePurchasedPercent,
   type AnlasEstimateInput
 } from '@shared/anlas'
 import { formatAnlasPaidReasons, generationCharge } from '@shared/anlas-guard'
@@ -26,12 +30,16 @@ import { snapNaiResolution } from '@shared/nai-resolution'
 import {
   inpaintingModelFor,
   isMediumEffortModel,
+  isV5Model,
   MEDIUM_EFFORT_FIXED,
   modelCapabilities,
   promptTokenLimit
 } from '@shared/nai-models'
 import { sentReferenceCount } from '@shared/precise-reference'
 import { useT } from '../lib/i18n'
+import { isAndroid, useCompactLayout } from '../lib/platform'
+import { cn } from '../lib/utils'
+import { toast } from '../stores/toast-store'
 import { useCharactersStore } from '../stores/characters-store'
 import { useFragmentsStore } from '../stores/fragments-store'
 import { useGenerationStore } from '../stores/generation-store'
@@ -472,7 +480,7 @@ export function PromptPanel(): React.JSX.Element {
           <Button
             size="icon"
             variant="ghost"
-            className="h-full w-7 rounded-r-none"
+            className="h-full w-7 rounded-r-none touch:w-10"
             disabled={batchCount <= 1}
             aria-label={t('ui.decreaseBatchCount')}
             onClick={() => {
@@ -510,7 +518,7 @@ export function PromptPanel(): React.JSX.Element {
           <Button
             size="icon"
             variant="ghost"
-            className="h-full w-7 rounded-l-none"
+            className="h-full w-7 rounded-l-none touch:w-10"
             disabled={batchCount >= 99}
             aria-label={t('ui.increaseBatchCount')}
             onClick={() => {
@@ -529,14 +537,19 @@ export function PromptPanel(): React.JSX.Element {
           <Button
             variant="accent"
             size="lg"
-            className="flex-1 gap-2"
-            disabled={sceneReserved === 0}
+            className={cn('flex-1 gap-2', isAndroid && sceneReserved === 0 && 'opacity-50')}
+            // 휴대폰엔 title 툴팁이 뜨지 않는다: 누를 수 있게 두고 막힌 이유를 토스트로 알린다
+            disabled={sceneReserved === 0 && !isAndroid}
+            aria-disabled={sceneReserved === 0 || undefined}
             title={
               sceneReserved === 0
                 ? t('ui.queueScenesWithBeforeGenerating')
                 : t('ui.generateValueQueuedImagesAcrossAllPresetsInPresetOrder', sceneReserved)
             }
-            onClick={() => void generateReserved()}
+            onClick={() => {
+              if (sceneReserved === 0) toast(t('ui.queueScenesWithBeforeGenerating'), 'info')
+              else void generateReserved()
+            }}
           >
             {t('ui.generateScenes')}
             {sceneReserved > 0 && (
@@ -556,9 +569,55 @@ export function PromptPanel(): React.JSX.Element {
           </Button>
         )}
       </div>
+      {/* 휴대폰엔 생성 버튼의 title 툴팁이 뜨지 않는다: 예상 소모량을 버튼 아래에 적어 둔다 */}
+      {isAndroid && (
+        <GenerateCaption
+          estimate={generating || isScene ? undefined : formatAnlasEstimate(anlas, batchCount, t)}
+        />
+      )}
 
       <ParamsDialog open={paramsOpen} onOpenChange={setParamsOpen} />
     </aside>
+  )
+}
+
+/**
+ * 휴대폰 생성 버튼 아래 줄 — 예상 소모량에, 좁은 화면 상단 바에서 뺀 V5 게이지를 함께 적는다.
+ * 씬 생성이나 생성 중에는 예상 소모량 없이 게이지만 남긴다
+ */
+function GenerateCaption({ estimate }: { estimate?: string }): React.JSX.Element | null {
+  const t = useT()
+  const compact = useCompactLayout()
+  const usage = useGenerationStore((s) => s.opusUsage)
+  const tier = useGenerationStore((s) => s.subscriptionTier)
+  const model = useGenerationStore((s) => s.request.model)
+  // 상단 바 게이지(OpusUsageChip)와 같은 조건 — 넓은 화면에선 상단 바에 그대로 있다
+  const shownUsage = compact && tier === 'opus' && isV5Model(model) ? usage : null
+  if (!estimate && !shownUsage) return null
+  const purchased = shownUsage ? opusUsagePurchasedPercent(shownUsage) : 0
+  return (
+    <p className="-mt-1 flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 px-1 text-center text-[11.5px] text-faint">
+      {estimate && <span>{estimate}</span>}
+      {shownUsage && (
+        // 게이지 두 칸은 한 덩어리로 줄바꿈한다
+        <span className="inline-flex items-center gap-2.5 whitespace-nowrap">
+          <span className="inline-flex items-center gap-1">
+            <BatteryCharging
+              size={12}
+              aria-hidden
+              className={shownUsage.isNegative ? 'text-danger-ink' : 'text-accent-ink'}
+            />
+            {`${t('ui.v5Usage')} ${displayOpusUsagePercent(shownUsage)}%`}
+          </span>
+          {purchased > 0 && (
+            <span className="inline-flex items-center gap-1">
+              <Ticket size={12} aria-hidden className="text-hue-violet" />
+              {t('ui.v5ExtraUsageValue', purchased)}
+            </span>
+          )}
+        </span>
+      )}
+    </p>
   )
 }
 
@@ -654,7 +713,7 @@ function CollapseHeader({
     <div className="flex shrink-0 items-center justify-between text-[12px] font-medium text-muted">
       <button
         onClick={onToggle}
-        className="flex items-center gap-1 transition-colors hover:text-ink"
+        className="tap-area relative flex items-center gap-1 transition-colors hover:text-ink"
         title={collapsed ? t('ui.expandValue', t(label)) : t('ui.collapseValue', t(label))}
       >
         <span>{t(label)}</span>
@@ -893,7 +952,7 @@ function SyntaxHelp(): React.JSX.Element {
     <Popover>
       <PopoverTrigger asChild>
         <button
-          className="grid size-5 place-items-center rounded text-faint transition-colors hover:text-ink"
+          className="tap-area relative grid size-5 place-items-center rounded text-faint transition-colors hover:text-ink"
           title={t('ui.promptSyntaxHelp')}
         >
           <Info size={13} />
@@ -932,13 +991,18 @@ function ToolButton({
   disabled?: boolean
 }): React.JSX.Element {
   const t = useT()
+  // 휴대폰엔 title 툴팁이 뜨지 않는다: 누를 수 있게 두고 막힌 이유를 토스트로 알린다
+  const explainOnTap = disabled && isAndroid
   return (
     <div className="relative">
       <Button
         variant={active ? 'default' : 'ghost'}
-        className="h-8 w-full min-w-0 gap-1 px-1.5 text-[12px]"
-        onClick={onClick}
-        disabled={disabled}
+        className={cn('h-8 w-full min-w-0 gap-1 px-1.5 text-[12px]', explainOnTap && 'opacity-50')}
+        onClick={
+          explainOnTap ? () => toast(t('ui.notYetSupportedByTheSelectedModel'), 'info') : onClick
+        }
+        disabled={disabled && !isAndroid}
+        aria-disabled={disabled || undefined}
         title={disabled ? t('ui.notYetSupportedByTheSelectedModel') : undefined}
       >
         {icon}

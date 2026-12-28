@@ -14,11 +14,13 @@ export type ToastHold = 'hover' | 'focus'
 export interface ToastOptions {
   /** 자동으로 사라지지 않고 사용자가 닫거나 dismiss할 때까지 남는다 */
   sticky?: boolean
+  /** how long it stays; by default 3 s, errors 5 s */
+  durationMs?: number
 }
 
 interface ToastState {
   toasts: Toast[]
-  push: (message: string, type?: ToastType, options?: ToastOptions) => number
+  push: (message: string, type?: ToastType, options?: ToastOptions | number) => number
   dismiss: (id: number) => void
   pause: (id: number, reason: ToastHold) => void
   resume: (id: number, reason: ToastHold) => void
@@ -58,8 +60,9 @@ export const useToastStore = create<ToastState>((set, get) => {
       for (const old of overflow) clearToastTimer(old.id)
       const kept = overflow.length > 0 ? prev.slice(overflow.length) : prev
       set({ toasts: [...kept, { id, message, type }] })
+      const opts = typeof options === 'number' ? { durationMs: options } : options
       // 자동 사라짐 (에러는 조금 더 오래). sticky는 타이머가 없어 hover/focus 멈춤도 해당 없음
-      if (!options?.sticky) schedule(id, type === 'error' ? 5000 : 3000)
+      if (!opts?.sticky) schedule(id, opts?.durationMs ?? (type === 'error' ? 5000 : 3000))
       return id
     },
     dismiss: (id) => {
@@ -87,6 +90,6 @@ export const useToastStore = create<ToastState>((set, get) => {
 })
 
 /** 어디서든 호출 가능한 단축 헬퍼 */
-export function toast(message: string, type?: ToastType, options?: ToastOptions): number {
+export function toast(message: string, type?: ToastType, options?: ToastOptions | number): number {
   return useToastStore.getState().push(message, type, options)
 }

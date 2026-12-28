@@ -322,7 +322,8 @@ async function readCapped(response: Response): Promise<Buffer> {
   return Buffer.concat(chunks, total)
 }
 
-function isHuggingFaceHost(url: URL): boolean {
+/** Hosts Space results may be downloaded from: Spaces and the Hugging Face Hub, over HTTPS */
+export function isHuggingFaceHost(url: URL): boolean {
   if (url.protocol !== 'https:') return false
   const host = url.hostname.toLowerCase()
   return host.endsWith('.hf.space') || host === 'huggingface.co' || host.endsWith('.huggingface.co')

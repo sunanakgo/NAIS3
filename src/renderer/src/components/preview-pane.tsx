@@ -34,7 +34,7 @@ function Greeting(): React.JSX.Element {
           maskPosition: 'center'
         }}
       />
-      <h2 className="text-[30px] font-medium tracking-tight text-ink">
+      <h2 className="break-keep text-balance text-[30px] font-medium tracking-tight text-ink">
         {t(greetingFor(hour, pick))}
       </h2>
       <span className="text-[14px] text-faint">{t('ui.generatedImagesWillAppearHere')}</span>

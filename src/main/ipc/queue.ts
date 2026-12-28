@@ -59,6 +59,14 @@ export function registerQueueHandlers(ctx: IpcContext): void {
     })
     n.show()
   })
+  // The desktop asks nothing: the OS shows or hides the app's notifications by its own settings
+  handle('notify:permission', () => ({
+    state: Notification.isSupported() ? 'granted' : 'denied'
+  }))
+  handle('notify:requestPermission', () => ({
+    state: Notification.isSupported() ? 'granted' : 'denied'
+  }))
+  handle('notify:openSettings', () => undefined)
 
   bindSceneReservationRecovery(ctx.queue, () => broadcast('scenes:reservationsChanged', {}))
   ctx.queue.on('changed', (status) => broadcast('queue:changed', status))

@@ -1,7 +1,10 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { NaisApi } from '../src/preload/index'
 import { emptyState, type BrowserState } from '../src/renderer/src/browser/browser-db'
-import { importBrowserWorkspace } from '../src/renderer/src/browser/browser-workspace'
+import {
+  exportBrowserWorkspace,
+  importBrowserWorkspace
+} from '../src/renderer/src/browser/browser-workspace'
 import type { GenerationRequest } from '../src/shared/types'
 
 const DEFAULT_REQUEST: GenerationRequest = {
@@ -416,4 +419,129 @@ describe('browser runtime regressions', () => {
       expect(state.vibes[0]).toMatchObject({ infoExtracted: 0.7, strength: 0.9 })
     })
   })
+
+  it('excludes device-local images and resets scene/stack covers when exporting with excludeImages', () => {
+    state.fragments = [{ id: 1, name: 'style', content: 'anime', folderId: null }]
+    state.images = [
+      {
+        id: 2,
+        filePath: 'https://localhost/_capacitor_content_/media/2',
+        uri: 'content://media/external/images/media/2',
+        thumbUri: 'file:///data/user/0/com.sunanakgo.nais3/files/thumbs/2.webp',
+        thumbUrl: 'https://localhost/_capacitor_file_/thumbs/2.webp',
+        thumbnail: '',
+        base64: '',
+        kind: 'generated',
+        seed: 1,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        payloadJson: null,
+        sceneId: 3,
+        favorite: true
+      }
+    ]
+    state.scenes = [
+      {
+        id: 3,
+        presetId: 1,
+        name: 'Scene 1',
+        prompt: '1girl',
+        negativePrompt: '',
+        width: 832,
+        height: 1216,
+        reserveCount: 0,
+        reserves: {},
+        thumbnail: '',
+        thumbnailPath: 'https://localhost/_capacitor_content_/media/2',
+        thumbUrl: 'https://localhost/_capacitor_file_/thumbs/2.webp',
+        imageCount: 1,
+        hasFavorite: true
+      }
+    ]
+    state.libraryImages = [
+      {
+        id: 4,
+        name: 'ref.png',
+        filePath: 'https://localhost/_capacitor_file_/library/ref.png',
+        uri: 'file:///data/user/0/com.sunanakgo.nais3/files/library/ref.png',
+        thumbUri: 'file:///data/user/0/com.sunanakgo.nais3/files/thumbs/4.webp',
+        thumbUrl: 'https://localhost/_capacitor_file_/thumbs/4.webp',
+        thumbnail: '',
+        base64: '',
+        width: null,
+        height: null,
+        stackId: 5
+      }
+    ]
+    state.libraryStacks = [{ id: 5, name: 'Favorites', count: 1, coverThumbnail: 'YQ==' }]
+
+    const exported = exportBrowserWorkspace(state, { excludeImages: true })
+    expect(exported.workspace.fragments).toEqual(state.fragments)
+    expect(exported.workspace.images).toEqual([])
+    expect(exported.workspace.libraryImages).toEqual([])
+    expect(exported.workspace.scenes[0]).toEqual({
+      id: 3,
+      presetId: 1,
+      name: 'Scene 1',
+      prompt: '1girl',
+      negativePrompt: '',
+      width: 832,
+      height: 1216,
+      reserveCount: 0,
+      reserves: {},
+      thumbnail: '',
+      thumbnailPath: '',
+      imageCount: 0,
+      hasFavorite: false
+    })
+    expect('thumbUrl' in exported.workspace.scenes[0]).toBe(false)
+    expect(exported.workspace.libraryStacks).toEqual([
+      { id: 5, name: 'Favorites', count: 0, coverThumbnail: '' }
+    ])
+    // Original in-memory state must remain untouched
+    expect(state.images).toHaveLength(1)
+    expect(state.scenes[0].imageCount).toBe(1)
+    expect(state.scenes[0].thumbUrl).toBe('https://localhost/_capacitor_file_/thumbs/2.webp')
+  })
+
+  it.each(['vibes:add', 'crefs:add', 'library:import'] as const)(
+    'opens the file picker outside mutateBrowserState for %s so IndexedDB never deadlocks',
+    async (channel) => {
+      let releasePicker!: () => void
+      const pickerInput: {
+        type: string
+        accept: string
+        multiple: boolean
+        files: File[]
+        onchange?: () => void
+        oncancel?: () => void
+        click: () => void
+      } = {
+        type: '',
+        accept: '',
+        multiple: false,
+        files: [],
+        click: () => {
+          releasePicker = () => pickerInput.oncancel?.()
+        }
+      }
+      const prevDoc = globalThis.document
+      vi.stubGlobal('document', {
+        createElement: (tag: string) => (tag === 'input' ? pickerInput : download)
+      })
+      mutateState.mockClear()
+      try {
+        const pending = api.invoke(channel, { folderId: null, stackId: null } as never)
+        await vi.waitFor(() => expect(releasePicker).toBeTypeOf('function'))
+        // While the OS file picker is open, mutateBrowserState must NOT have been entered
+        expect(mutateState).not.toHaveBeenCalled()
+        // Another mutation can still run concurrently without blocking
+        await api.invoke('settings:set', { key: 'concurrent_check', value: 'ok' })
+        expect(state.settings.concurrent_check).toBe('ok')
+        releasePicker()
+        expect(await pending).toEqual({ count: 0 })
+      } finally {
+        vi.stubGlobal('document', prevDoc)
+      }
+    }
+  )
 })

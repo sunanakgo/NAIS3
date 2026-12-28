@@ -36,6 +36,7 @@ export function ImageContextMenu({
   onDelete,
   hideLibraryAdd,
   extra,
+  disabled,
   children
 }: {
   filePath: string
@@ -45,6 +46,8 @@ export function ImageContextMenu({
   hideLibraryAdd?: boolean
   /** 호스트 전용 추가 항목 (라이브러리의 "스택에 추가" 등) — 삭제 위에 렌더 */
   extra?: React.ReactNode
+  /** 우클릭·길게 누르기로 메뉴를 열지 않는다 */
+  disabled?: boolean
   children: React.ReactNode
 }): React.JSX.Element {
   const t = useT()
@@ -52,7 +55,9 @@ export function ImageContextMenu({
   const showMeta = useMetadataStore((s) => s.show)
   return (
     <ContextMenu>
-      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
+      <ContextMenuTrigger asChild disabled={disabled}>
+        {children}
+      </ContextMenuTrigger>
       <ContextMenuContent>
         <RegenerateMenuItem filePath={filePath} />
         <ContextMenuItem onSelect={() => void setI2iSource(filePath)}>

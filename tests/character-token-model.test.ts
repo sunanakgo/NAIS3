@@ -3,6 +3,7 @@ import { act, createElement as h } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { CharacterOverlay } from '../src/renderer/src/components/character-overlay'
+import { useLanguageStore } from '../src/renderer/src/lib/i18n'
 import { useCharactersStore } from '../src/renderer/src/stores/characters-store'
 import { DEFAULT_REQUEST, useGenerationStore } from '../src/renderer/src/stores/generation-store'
 import type { NaisApi } from '../src/preload'
@@ -19,6 +20,7 @@ beforeEach(() => {
       : { value: null }
   )
   window.nais = { invoke } as unknown as NaisApi
+  useLanguageStore.setState({ lang: 'ko' })
   useGenerationStore.setState({ request: { ...DEFAULT_REQUEST, model: 'nai-diffusion-4-5-full' } })
   useCharactersStore.setState({
     items: [
@@ -46,6 +48,20 @@ afterEach(async () => {
   vi.restoreAllMocks()
   vi.useRealTimers()
   vi.unstubAllGlobals()
+})
+it('labels the shared token total and reserves its place while counting', async () => {
+  await act(async () => root.render(h(CharacterOverlay)))
+  expect(container.textContent).toContain('토큰 —/512')
+  await act(async () => vi.advanceTimersByTimeAsync(300))
+  expect(container.textContent).toContain('토큰 10/512')
+  await act(async () => {
+    useGenerationStore.setState({
+      request: { ...DEFAULT_REQUEST, model: 'nai-diffusion-5-curated', prompt: 'sky' }
+    })
+  })
+  expect(container.textContent).toContain('토큰 —/703')
+  await act(async () => vi.advanceTimersByTimeAsync(300))
+  expect(container.textContent).toContain('토큰 40/703')
 })
 it('updates expanded character token counters and limits on model changes', async () => {
   await act(async () => root.render(h(CharacterOverlay)))

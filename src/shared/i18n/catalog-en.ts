@@ -440,6 +440,7 @@ export const EN = {
   'ui.activeCharactersValueValue': 'Active characters {0}/{1}',
   'ui.disableAllActiveCharacters': 'Disable all active characters',
   'ui.disableAll': 'Disable All',
+  'ui.characterPromptTokens': 'Tokens',
   'ui.basePromptCharacterPromptsCombinedSharedTokenLimit':
     'Base prompt + character prompts combined (shared {0} tokens)',
   'ui.basePromptCharacterPromptsCombinedShared512Tokens':

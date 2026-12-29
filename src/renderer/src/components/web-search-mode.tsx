@@ -17,7 +17,9 @@ import { cn } from '../lib/utils'
 import { askText } from '../stores/dialog-store'
 import { toast } from '../stores/toast-store'
 import { HOME_URL, localizeQuickLink, toUrl } from '../lib/websearch-url'
+import { useLayoutStore } from '../stores/layout-store'
 import { useWebSearchStore } from '../stores/websearch-store'
+import { StudioWebToolbar } from './studio/web-toolbar'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
 
@@ -81,6 +83,7 @@ function safeCall(fn: () => void): void {
 export function WebSearchMode({ active }: { active: boolean }): React.JSX.Element {
   const t = useT()
   const lang = useLanguageStore((s) => s.lang)
+  const studio = useLayoutStore((s) => s.uiLayout === 'studio')
   const isBrowser = window.nais.runtime === 'browser'
   const url = useWebSearchStore((s) => s.url)
   const zoom = useWebSearchStore((s) => s.zoom)
@@ -96,7 +99,9 @@ export function WebSearchMode({ active }: { active: boolean }): React.JSX.Elemen
   const activeRef = useRef(active)
   // dom-ready 전에는 loadURL이 예외를 던지므로 그때 요청한 이동을 기억해 두었다가 연다
   const pendingTargetRef = useRef<string | null>(null)
-  const [inputUrl, setInputUrl] = useState(url)
+  // Follow the restored URL until the user starts editing or requests navigation.
+  const [draft, setDraft] = useState<string | null>(null)
+  const inputUrl = draft ?? url
   const [canBack, setCanBack] = useState(false)
   const [canForward, setCanForward] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -114,11 +119,6 @@ export function WebSearchMode({ active }: { active: boolean }): React.JSX.Elemen
   useEffect(() => {
     if (!loaded) void useWebSearchStore.getState().hydrate()
   }, [loaded])
-
-  // 하이드레이션으로 복원된 마지막 URL을 주소창에 동기화
-  useEffect(() => {
-    if (loaded) setInputUrl(url)
-  }, [loaded, url])
 
   // Mod+L 주소창 포커스 + 전체 선택
   useEffect(() => {
@@ -151,7 +151,7 @@ export function WebSearchMode({ active }: { active: boolean }): React.JSX.Elemen
     const onNavigate = (): void => {
       safeCall(() => {
         const current = wv.getURL()
-        setInputUrl(current)
+        setDraft(null)
         setCanBack(wv.canGoBack())
         setCanForward(wv.canGoForward())
         setLoadError(null)
@@ -224,15 +224,16 @@ export function WebSearchMode({ active }: { active: boolean }): React.JSX.Elemen
   }
   /** 이미 완성된 URL을 그대로 연다 (주소창 해석 없이) */
   function loadTarget(target: string): void {
-    setInputUrl(target)
     setLoadError(null)
     const wv = webviewRef.current
     // 아직 webview가 없으면 마운트할 때 src로 쓰이게 저장해 둔다.
     // 붙은 뒤에는 did-navigate에서만 저장해, 실패한 주소가 다음 실행의 시작 페이지가 되지 않게 한다
     if (!wv) {
+      setDraft(null)
       setUrl(target)
       return
     }
+    setDraft(target)
     try {
       void wv.loadURL(target).catch(() => {
         /* did-fail-load에서 안내 */
@@ -247,147 +248,181 @@ export function WebSearchMode({ active }: { active: boolean }): React.JSX.Elemen
     safeCall(() => webviewRef.current?.setZoomFactor(clamped))
   }
 
+  async function addLink(current?: string): Promise<void> {
+    const input = current ?? (await askText(t('ui.addQuickLink'), '', t('ui.httpsOrADomain')))
+    if (!input?.trim()) return
+    const linkUrl = toUrl(input)
+    let hostname: string
+    try {
+      hostname = new URL(linkUrl).hostname
+    } catch {
+      toast(t('ui.invalidUrl'), 'error')
+      return
+    }
+    const name = await askText(t('ui.quickLinkName'), hostname)
+    if (name) addQuickLink({ name, url: linkUrl })
+  }
+
+  const navigation = (
+    <>
+      <NavBtn
+        tip={t('ui.back')}
+        disabled={isBrowser || !canBack}
+        onClick={() => safeCall(() => webviewRef.current?.goBack())}
+      >
+        <ArrowLeft size={15} />
+      </NavBtn>
+      <NavBtn
+        tip={t('ui.forward')}
+        disabled={isBrowser || !canForward}
+        onClick={() => safeCall(() => webviewRef.current?.goForward())}
+      >
+        <ArrowRight size={15} />
+      </NavBtn>
+      <NavBtn
+        tip={loading ? t('ui.stopLoading') : t('ui.reload')}
+        disabled={isBrowser}
+        onClick={() =>
+          safeCall(() => (loading ? webviewRef.current?.stop() : webviewRef.current?.reload()))
+        }
+      >
+        {loading ? (
+          <Loader2 size={15} className="animate-spin motion-reduce:animate-none" />
+        ) : (
+          <RotateCw size={15} />
+        )}
+      </NavBtn>
+    </>
+  )
+  const address = (
+    <Input
+      ref={inputRef}
+      aria-label={t('ui.urlOrTagSearchNonDomainsSearchDanbooruTags')}
+      className={
+        studio
+          ? 'peer min-w-0 h-full border-0 bg-transparent px-0 text-[13px] font-normal'
+          : 'h-8 flex-1 font-mono text-[12px]'
+      }
+      value={inputUrl}
+      disabled={isBrowser}
+      placeholder={t('ui.urlOrTagSearchNonDomainsSearchDanbooruTags')}
+      onChange={(e) => setDraft(e.target.value)}
+      onFocus={(e) => e.currentTarget.select()}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing) navigate(inputUrl)
+        else if (e.key === 'Escape') {
+          setDraft(null)
+          e.currentTarget.blur()
+        }
+      }}
+    />
+  )
+  const zoomControls = (
+    <div className="flex shrink-0 items-center gap-0.5 rounded-md bg-surface-2 p-0.5">
+      <NavBtn
+        tip={t('ui.zoomOut')}
+        disabled={isBrowser || zoom <= 0.25}
+        onClick={() => changeZoom(zoom - 0.1)}
+      >
+        <Minus size={13} />
+      </NavBtn>
+      <button
+        type="button"
+        disabled={isBrowser}
+        aria-label={`${t('ui.resetTo100')} (${Math.round(zoom * 100)}%)`}
+        className="min-w-11 rounded text-center font-mono text-[11px] tabular-nums text-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-35"
+        title={t('ui.resetTo100')}
+        onClick={() => changeZoom(1)}
+      >
+        {Math.round(zoom * 100)}%
+      </button>
+      <NavBtn
+        tip={t('ui.zoomIn')}
+        disabled={isBrowser || zoom >= 3}
+        onClick={() => changeZoom(zoom + 0.1)}
+      >
+        <Plus size={13} />
+      </NavBtn>
+    </div>
+  )
+
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-surface">
-      {/* 주소창 + 네비게이션 */}
-      <div className="flex items-center gap-1 border-b border-line px-2 py-1.5">
-        <NavBtn
-          tip={t('ui.back')}
-          disabled={isBrowser || !canBack}
-          onClick={() => safeCall(() => webviewRef.current?.goBack())}
-        >
-          <ArrowLeft size={15} />
-        </NavBtn>
-        <NavBtn
-          tip={t('ui.forward')}
-          disabled={isBrowser || !canForward}
-          onClick={() => safeCall(() => webviewRef.current?.goForward())}
-        >
-          <ArrowRight size={15} />
-        </NavBtn>
-        <NavBtn
-          tip={loading ? t('ui.stopLoading') : t('ui.reload')}
-          disabled={isBrowser}
-          onClick={() =>
-            safeCall(() => (loading ? webviewRef.current?.stop() : webviewRef.current?.reload()))
-          }
-        >
-          {loading ? (
-            <Loader2 size={15} className="animate-spin motion-reduce:animate-none" />
-          ) : (
-            <RotateCw size={15} />
-          )}
-        </NavBtn>
-        <NavBtn tip={t('ui.homeDanbooru')} disabled={isBrowser} onClick={() => navigate(HOME_URL)}>
-          <Home size={15} />
-        </NavBtn>
-        <Input
-          ref={inputRef}
-          aria-label={t('ui.urlOrTagSearchNonDomainsSearchDanbooruTags')}
-          className="h-8 flex-1 font-mono text-[12px]"
-          value={inputUrl}
-          disabled={isBrowser}
-          placeholder={t('ui.urlOrTagSearchNonDomainsSearchDanbooruTags')}
-          onChange={(e) => setInputUrl(e.target.value)}
-          onFocus={(e) => e.currentTarget.select()}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.nativeEvent.isComposing) navigate(inputUrl)
-            else if (e.key === 'Escape') {
-              setInputUrl(url)
-              e.currentTarget.blur()
-            }
-          }}
-        />
-        {/* 줌 */}
-        <div className="flex shrink-0 items-center gap-0.5 rounded-md bg-surface-2 p-0.5">
-          <NavBtn
-            tip={t('ui.zoomOut')}
-            disabled={isBrowser || zoom <= 0.25}
-            onClick={() => changeZoom(zoom - 0.1)}
-          >
-            <Minus size={13} />
-          </NavBtn>
-          <button
-            type="button"
-            disabled={isBrowser}
-            aria-label={`${t('ui.resetTo100')} (${Math.round(zoom * 100)}%)`}
-            className="min-w-11 rounded text-center font-mono text-[11px] tabular-nums text-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-35"
-            title={t('ui.resetTo100')}
-            onClick={() => changeZoom(1)}
-          >
-            {Math.round(zoom * 100)}%
-          </button>
-          <NavBtn
-            tip={t('ui.zoomIn')}
-            disabled={isBrowser || zoom >= 3}
-            onClick={() => changeZoom(zoom + 0.1)}
-          >
-            <Plus size={13} />
-          </NavBtn>
-        </div>
-      </div>
-
-      {/* 퀵링크 바 — 링크가 많아져도 + Add / Edit 버튼이 잘리지 않도록 좌측만 가로 스크롤 */}
-      <div className="flex items-center gap-1 border-b border-line px-2 py-1.5">
-        <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto px-0.5 py-1.5 no-scrollbar">
-          {quickLinks.map((stored, i) => {
-            // 기본 번역 링크는 저장 당시가 아니라 지금 언어로 표시
-            const link = localizeQuickLink(stored, lang)
-            return (
-              <span key={`${link.url}-${i}`} className="group relative shrink-0">
-                <button
-                  type="button"
-                  className="whitespace-nowrap rounded-full border border-line bg-surface-2/60 px-2.5 py-1 text-[12px] text-muted outline-none transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40"
-                  onClick={() => navigate(link.url)}
-                >
-                  {link.name}
-                </button>
-                {editLinks && (
-                  <button
-                    type="button"
-                    aria-label={`${t('ui.delete')} ${link.name}`}
-                    className="absolute -right-1 -top-1 grid size-4 place-items-center rounded-full bg-danger text-on-danger outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
-                    title={`${t('ui.delete')} ${link.name}`}
-                    onClick={() => removeQuickLink(i)}
-                  >
-                    <X size={10} />
-                  </button>
-                )}
-              </span>
-            )
-          })}
-        </div>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="h-7 shrink-0 gap-1 px-2 text-[12px]"
-          onClick={async () => {
-            const input = await askText(t('ui.addQuickLink'), '', t('ui.httpsOrADomain'))
-            if (!input?.trim()) return
-            const linkUrl = toUrl(input)
-            let hostname: string
-            try {
-              hostname = new URL(linkUrl).hostname
-            } catch {
-              toast(t('ui.invalidUrl'), 'error')
-              return
-            }
-            const name = await askText(t('ui.quickLinkName'), hostname)
-            if (name) addQuickLink({ name, url: linkUrl })
-          }}
-        >
-          <Plus size={13} /> {t('ui.add')}
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className={cn('h-7 shrink-0 px-2 text-[12px]', editLinks && 'text-accent-ink')}
-          onClick={() => setEditLinks(!editLinks)}
-        >
-          {editLinks ? t('ui.done') : t('ui.edit')}
-        </Button>
-      </div>
-
+      {studio ? (
+        active && (
+          <StudioWebToolbar
+            navigation={navigation}
+            address={address}
+            zoomControls={zoomControls}
+            displayUrl={inputUrl === url ? url : ''}
+            loading={loading}
+            onNavigate={navigate}
+            onAdd={addLink}
+          />
+        )
+      ) : (
+        <>
+          <div className="flex items-center gap-1 border-b border-line px-2 py-1.5">
+            {navigation}
+            <NavBtn
+              tip={t('ui.homeDanbooru')}
+              disabled={isBrowser}
+              onClick={() => navigate(HOME_URL)}
+            >
+              <Home size={15} />
+            </NavBtn>
+            {address}
+            {zoomControls}
+          </div>
+          {/* 퀵링크 바 — 링크가 많아져도 + Add / Edit 버튼이 잘리지 않도록 좌측만 가로 스크롤 */}
+          <div className="flex items-center gap-1 border-b border-line px-2 py-1.5">
+            <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto px-0.5 py-1.5 no-scrollbar">
+              {quickLinks.map((stored, i) => {
+                // 기본 번역 링크는 저장 당시가 아니라 지금 언어로 표시
+                const link = localizeQuickLink(stored, lang)
+                return (
+                  <span key={`${link.url}-${i}`} className="group relative shrink-0">
+                    <button
+                      type="button"
+                      className="whitespace-nowrap rounded-full border border-line bg-surface-2/60 px-2.5 py-1 text-[12px] text-muted outline-none transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40"
+                      onClick={() => navigate(link.url)}
+                    >
+                      {link.name}
+                    </button>
+                    {editLinks && (
+                      <button
+                        type="button"
+                        aria-label={`${t('ui.delete')} ${link.name}`}
+                        className="absolute -right-1 -top-1 grid size-4 place-items-center rounded-full bg-danger text-on-danger outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+                        title={`${t('ui.delete')} ${link.name}`}
+                        onClick={() => removeQuickLink(i)}
+                      >
+                        <X size={10} />
+                      </button>
+                    )}
+                  </span>
+                )
+              })}
+            </div>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-7 shrink-0 gap-1 px-2 text-[12px]"
+              onClick={() => void addLink()}
+            >
+              <Plus size={13} /> {t('ui.add')}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className={cn('h-7 shrink-0 px-2 text-[12px]', editLinks && 'text-accent-ink')}
+              onClick={() => setEditLinks(!editLinks)}
+            >
+              {editLinks ? t('ui.done') : t('ui.edit')}
+            </Button>
+          </div>
+        </>
+      )}
       {/* 브라우저 — 다크 테마 백색 번쩍임을 막기 위해 bg-paper 사용 */}
       <div className="relative min-h-0 flex-1 bg-paper">
         {isBrowser ? (

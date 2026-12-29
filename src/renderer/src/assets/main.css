@@ -322,3 +322,12 @@ input {
 .no-drag {
   -webkit-app-region: no-drag;
 }
+
+@keyframes web-loading {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}

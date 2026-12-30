@@ -76,7 +76,7 @@ export function SceneMode(): React.JSX.Element {
 }
 
 /** NAIS2식 프리셋 드롭다운 — 현재 프리셋 표시 + 전환/추가/이름변경/삭제 */
-function PresetDropdown(): React.JSX.Element {
+function PresetDropdown({ className }: { className: string }): React.JSX.Element {
   const presets = useScenesStore((s) => s.presets)
   const activePresetId = useScenesStore((s) => s.activePresetId)
   const setActivePreset = useScenesStore((s) => s.setActivePreset)
@@ -99,7 +99,12 @@ function PresetDropdown(): React.JSX.Element {
     <>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          <button className="flex h-8 w-52 min-w-32 items-center gap-1.5 rounded-md border border-line bg-paper px-2.5 text-[13px] font-medium hover:bg-surface-2">
+          <button
+            className={cn(
+              'flex h-8 min-w-32 items-center gap-1.5 rounded-md border border-line bg-paper px-2.5 text-[13px] font-medium hover:bg-surface-2',
+              className
+            )}
+          >
             <span className="min-w-0 flex-1 truncate text-left">
               {active?.name ?? t('ui.preset')}
             </span>
@@ -465,9 +470,14 @@ function SceneGrid(): React.JSX.Element {
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col rounded-xl border border-line bg-surface">
       {/* 툴바 — 한 행: 프리셋 드롭다운 + 아이콘(툴팁). 좁으면 드롭다운이 먼저 줄고, 더 좁으면 두 행 */}
-      <div className="@container border-b border-line">
-        <div className="flex items-center gap-1 px-2 py-1.5 @max-[690px]:flex-wrap">
-          <PresetDropdown />
+      <div className={cn('@container', studio && 'shrink-0')}>
+        <div
+          className={cn(
+            'flex items-center gap-1 border-b border-line px-2',
+            studio ? 'studio-panel-header flex-wrap' : 'py-1.5 @max-[690px]:flex-wrap'
+          )}
+        >
+          <PresetDropdown className={studio ? 'max-w-52 flex-1' : 'w-52'} />
           <CastSelector />
           {studio ? (
             <SceneTools

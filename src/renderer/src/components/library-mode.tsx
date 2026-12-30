@@ -285,7 +285,12 @@ export function LibraryMode(): React.JSX.Element {
     >
       {/* 툴바 — 제목 묶음과 버튼 묶음. 한 줄에 다 안 들어가면(휴대폰) 버튼 묶음이 통째로 다음 줄
           오른쪽으로 내려가고, 제목은 글자 단위로 꺾이지 않는다 */}
-      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2 border-b border-line px-3 py-2">
+      <div
+        className={cn(
+          'flex flex-wrap items-center gap-x-1.5 gap-y-2 border-b border-line px-3',
+          studio ? 'studio-panel-header' : 'py-2'
+        )}
+      >
         <div className="flex min-w-0 items-center gap-1.5">
           {currentStack ? (
             <>

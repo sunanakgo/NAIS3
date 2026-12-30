@@ -210,15 +210,28 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
   }, [scene.id, images.length, imagesTotal, imagesLoading, loadImages])
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-line bg-surface">
+    <div
+      className={cn(
+        'flex min-h-0 flex-1 flex-col rounded-xl border border-line bg-surface',
+        studio && 'min-w-0'
+      )}
+    >
       {/* 헤더 */}
-      <div className="flex items-center gap-2 border-b border-line px-3 py-2">
+      <div
+        className={cn(
+          'flex items-center gap-2 border-b border-line px-3',
+          studio ? 'studio-panel-header flex-wrap' : 'py-2'
+        )}
+      >
         <Button size="sm" variant="ghost" className="gap-1" onClick={() => select(null)}>
           <ArrowLeft size={15} /> {t('ui.sceneList')}
         </Button>
         <input
           aria-label={t('ui.sceneName')}
-          className="min-w-0 flex-1 truncate rounded-md bg-transparent px-2 py-1 text-[15px] font-medium outline-none focus:bg-surface-2"
+          className={cn(
+            'min-w-0 truncate rounded-md bg-transparent px-2 py-1 text-[15px] font-medium outline-none focus:bg-surface-2',
+            studio ? 'flex-[1_1_6rem]' : 'flex-1'
+          )}
           value={scene.name}
           onChange={(e) => void update(scene.id, { name: e.target.value })}
         />

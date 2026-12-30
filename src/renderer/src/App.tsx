@@ -8,6 +8,7 @@ import {
   type Transition
 } from 'motion/react'
 import {
+  Activity,
   useEffect,
   useMemo,
   useRef,
@@ -70,7 +71,8 @@ import { useThemeStore } from './stores/theme-store'
 // 좌우 패널 접기/펴기 — 페이지 넘김(SidePageHost)과 같은 연출 (lib/page-turn).
 // 메인 영역이 가장자리 그림자를 달고 넓어지며 패널을 덮고, 패널은 바깥쪽으로 조금 밀리며 작아지고 흐려진다.
 // 바깥 칸은 차지하는 폭만 줄이고, 안의 패널은 바깥쪽 벽에 붙은 채 원래 폭 그대로 메인 아래로 들어간다.
-// 칸 사이 간격(SidePageHost의 gap-3)도 음수 여백으로 같이 접어야 마지막에 12px 툭 끊기지 않는다
+// SidePageHost의 gap-3과 같은 단위로 접는다. 12px 고정이면 루트 글꼴이 18px일 때 1.5px 남는다.
+const FOLDED_MARGIN = '-0.75rem'
 const PANEL_GAP = 12
 // 물러나는 패널은 칸의 바깥쪽 벽 너머 창 가장자리 여백(px-3)까지 밀려나는데, 메인은 그 여백을 덮지 않아
 // 접히는 동안 흐린 패널 조각이 창 끝에 비친다. 바깥쪽 벽에서만 잘라 내고 나머지 방향은 그대로 둔다
@@ -288,9 +290,9 @@ function LeftPanel(): React.JSX.Element {
           key="left"
           className="relative h-full shrink-0"
           style={CLIP_OUTER_LEFT}
-          initial={{ width: 0, marginRight: -PANEL_GAP }}
-          animate={{ width: renderedWidth, marginRight: 0 }}
-          exit={{ width: 0, marginRight: -PANEL_GAP }}
+          initial={{ width: 0, marginRight: FOLDED_MARGIN }}
+          animate={{ width: renderedWidth, marginRight: '0rem' }}
+          exit={{ width: 0, marginRight: FOLDED_MARGIN }}
           // 드래그 중엔 즉시 반영 (애니메이션이 따라오면 답답함)
           transition={resizing ? PAGE_SWAP : transition}
         >
@@ -329,41 +331,46 @@ function RightPanel(): React.JSX.Element {
   const [resizing, setResizing] = useState(false)
   const historyPanel = useMemo(() => (studio ? <StudioHistory /> : <HistoryPanel />), [studio])
   const transition = usePanelTransition()
+  // 최초로 열기 전에는 목록을 만들지 않는다. 접힌 뒤에는 DOM을 보존하고 구독과 관찰만 멈춘다.
+  const [phase, setPhase] = useState<'initial' | 'visible' | 'hidden'>(
+    rightOpen ? 'visible' : 'initial'
+  )
+  if (rightOpen && phase !== 'visible') setPhase('visible')
+
   return (
-    <AnimatePresence initial={false}>
-      {rightOpen && (
-        <motion.div
-          key="right"
-          className="relative h-full shrink-0"
-          style={CLIP_OUTER_RIGHT}
-          initial={{ width: 0, marginLeft: -PANEL_GAP }}
-          animate={{ width, marginLeft: 0 }}
-          exit={{ width: 0, marginLeft: -PANEL_GAP }}
-          transition={resizing ? PAGE_SWAP : transition}
-        >
-          <PanelBody
-            shift={RECEDE_SHIFT}
-            transition={transition}
-            style={{ width }}
-            className="absolute inset-y-0 right-0"
-          >
-            {historyPanel}
-            {studio && (
-              <PanelResizeHandle
-                side="right"
-                label={t('ui.studioResizeHistory')}
-                width={width}
-                min={HISTORY_MIN}
-                max={availableMax}
-                onResize={setHistoryWidth}
-                onReset={() => setHistoryWidth(HISTORY_DEFAULT)}
-                onResizingChange={setResizing}
-              />
-            )}
-          </PanelBody>
-        </motion.div>
-      )}
-    </AnimatePresence>
+    <motion.div
+      className="relative h-full shrink-0"
+      style={CLIP_OUTER_RIGHT}
+      initial={false}
+      animate={rightOpen ? { width, marginLeft: '0rem' } : { width: 0, marginLeft: FOLDED_MARGIN }}
+      transition={resizing ? PAGE_SWAP : transition}
+      inert={!rightOpen}
+      onAnimationComplete={() => {
+        if (phase === 'visible' && !useLayoutStore.getState().rightOpen) setPhase('hidden')
+      }}
+    >
+      <motion.div
+        className="absolute inset-y-0 right-0 bg-paper"
+        style={{ ...RECEDE_STYLE, width }}
+        initial={false}
+        animate={rightOpen ? FRONT : behind(RECEDE_SHIFT)}
+        transition={transition}
+      >
+        {phase !== 'initial' && <Activity mode={phase}>{historyPanel}</Activity>}
+        {studio && rightOpen && (
+          <PanelResizeHandle
+            side="right"
+            label={t('ui.studioResizeHistory')}
+            width={width}
+            min={HISTORY_MIN}
+            max={availableMax}
+            onResize={setHistoryWidth}
+            onReset={() => setHistoryWidth(HISTORY_DEFAULT)}
+            onResizingChange={setResizing}
+          />
+        )}
+      </motion.div>
+    </motion.div>
   )
 }
 
@@ -432,11 +439,12 @@ function CoverShadow({ side }: { side: 'left' | 'right' }): React.JSX.Element {
     <div
       ref={ref}
       aria-hidden
-      className="pointer-events-none absolute inset-0 rounded-xl opacity-0"
+      className="pointer-events-none absolute inset-y-0 w-[64px] rounded-xl opacity-0"
       style={{
+        [side]: 0,
         boxShadow: edgeShadow(side),
-        // 위아래·반대쪽으로 번지는 그림자는 잘라 낸다
-        clipPath: side === 'left' ? 'inset(0 0 0 -64px)' : 'inset(0 -64px 0 0)'
+        // 폭이 변하는 메인 전체를 매 프레임 다시 그리지 않고 가장자리 64px만 드러낸다.
+        clipPath: side === 'left' ? 'inset(0 100% 0 -64px)' : 'inset(0 -64px 0 100%)'
       }}
     />
   )

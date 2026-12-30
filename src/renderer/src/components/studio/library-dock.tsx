@@ -1,20 +1,31 @@
-import { useEffect, useRef } from 'react'
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'motion/react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { modelCapabilities } from '@shared/nai-models'
 import { useT } from '../../lib/i18n'
+import { PAGE_SWAP, PAGE_TURN } from '../../lib/page-turn'
+import { subscribePanelWidths } from '../../lib/panel-widths'
+import { cn } from '../../lib/utils'
 import { useGenerationStore } from '../../stores/generation-store'
 import { useCharRefsStore, useVibesStore } from '../../stores/refs-store'
 import { CharacterOverlay } from '../character-overlay'
 import { FragmentOverlay } from '../fragment-overlay'
 import { RefOverlay } from '../ref-overlay'
-import { cn } from '../../lib/utils'
-import { toggleDock, useDockKind } from './library-dock-state'
+import {
+  LIBRARY_WIDTH,
+  libraryDockWidth,
+  toggleDock,
+  useDockKind,
+  type DockKind
+} from './library-dock-state'
+
+const CLOSED = { width: 0, marginRight: '0rem' }
+const OPEN = { width: LIBRARY_WIDTH, marginRight: '0.75rem' }
 
 /**
- * 캐릭터·조각·레퍼런스 보관함 — 프롬프트를 덮지 않고 그 옆에 도킹된다.
- * 프롬프트를 보면서 고를 수 있고, 창이 좁으면(컨테이너 쿼리) 미리보기 위에 겹쳐 뜬다.
+ * 캐릭터·조각·레퍼런스·바이브 보관함 — 프롬프트를 덮지 않고 그 옆에 도킹된다.
+ * 프롬프트를 보면서 고를 수 있고, 창이 좁으면 미리보기 위에 겹쳐 뜬다.
  */
-export function LibraryDock({ overlay }: { overlay: boolean }): React.JSX.Element | null {
-  const t = useT()
+export function LibraryDock({ overlay }: { overlay: boolean }): React.JSX.Element {
   const kind = useDockKind()
   const model = useGenerationStore((s) => s.request.model)
   const { vibes, characterReferences } = modelCapabilities(model)
@@ -25,39 +36,75 @@ export function LibraryDock({ overlay }: { overlay: boolean }): React.JSX.Elemen
     if (!characterReferences) useCharRefsStore.getState().setOverlayOpen(false)
   }, [vibes, characterReferences])
 
-  // 닫히면서 포커스가 사라지면 서랍을 연 버튼으로 돌려준다
-  const openerRef = useRef<Element | null>(null)
-  const open = kind !== null
-  useEffect(() => {
-    if (!open) return
-    openerRef.current = document.activeElement
-    return () => {
-      if (document.activeElement && document.activeElement !== document.body) return
-      if (openerRef.current instanceof HTMLElement) openerRef.current.focus()
-    }
-  }, [open])
-
-  if (!kind) return null
   return (
-    <aside
-      aria-label={t('ui.studioLibraryDrawer')}
-      className={cn(
-        'absolute inset-y-0 left-0 z-20 mr-3 w-[380px] max-w-full shrink-0 rounded-xl border border-line bg-surface p-3 shadow-lg',
-        !overlay && '@min-[840px]:static @min-[840px]:shadow-none'
-      )}
-      onKeyDown={(e) => {
-        if (e.key !== 'Escape' || e.defaultPrevented) return
-        e.stopPropagation()
-        toggleDock(kind, kind)
-      }}
+    <AnimatePresence initial={false}>
+      {kind && <Drawer key="library" kind={kind} overlay={overlay} />}
+    </AnimatePresence>
+  )
+}
+
+function Drawer({ kind, overlay }: { kind: DockKind; overlay: boolean }): React.JSX.Element {
+  const t = useT()
+  const present = useIsPresent()
+  const reduced = useReducedMotion()
+  const ref = useRef<HTMLElement>(null)
+  const width = useSyncExternalStore(subscribePanelWidths, libraryDockWidth)
+  const docked = !overlay && width > 0
+  const transition = reduced ? PAGE_SWAP : PAGE_TURN
+
+  // 닫히는 동안에도 서랍이 남아 있다. 포커스가 안에 있으면 바로 열기 버튼으로 돌려준다.
+  useEffect(() => {
+    if (!present) return
+    const drawer = ref.current
+    const opener = document.activeElement
+    if (!(opener instanceof HTMLElement) || drawer?.contains(opener)) return
+    return () => {
+      if (document.activeElement === document.body || drawer?.contains(document.activeElement)) {
+        opener.focus({ preventScroll: true })
+      }
+    }
+  }, [present, kind])
+
+  // 겹침 경계를 넘을 때는 히스토리와 동시에 자리를 내줘야 뷰어 폭이 도중에 반대로 튀지 않는다.
+  // 안쪽 목록 폭은 고정하고, 보관함끼리 전환할 땐 같은 칸을 쓴다.
+  return (
+    <motion.div
+      inert={!present}
+      className="z-20 min-w-0 shrink-0"
+      initial={false}
+      animate={{ maxWidth: docked ? width : 0 }}
+      transition={transition}
     >
-      {kind === 'char' ? (
-        <CharacterOverlay />
-      ) : kind === 'frag' ? (
-        <FragmentOverlay />
-      ) : (
-        <RefOverlay key={kind} kind={kind} />
-      )}
-    </aside>
+      <motion.div
+        initial={CLOSED}
+        animate={OPEN}
+        exit={CLOSED}
+        transition={transition}
+        className={cn(
+          'relative h-full max-w-[100cqw] overflow-clip rounded-xl shadow-lg',
+          docked && 'shadow-none'
+        )}
+      >
+        <aside
+          ref={ref}
+          aria-label={t('ui.studioLibraryDrawer')}
+          className="absolute inset-y-0 right-0 max-w-[100cqw] rounded-xl border border-line bg-surface p-3"
+          style={{ width: OPEN.width }}
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape' || e.defaultPrevented) return
+            e.stopPropagation()
+            toggleDock(kind, kind)
+          }}
+        >
+          {kind === 'char' ? (
+            <CharacterOverlay />
+          ) : kind === 'frag' ? (
+            <FragmentOverlay />
+          ) : (
+            <RefOverlay key={kind} kind={kind} />
+          )}
+        </aside>
+      </motion.div>
+    </motion.div>
   )
 }

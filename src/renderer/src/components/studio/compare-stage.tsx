@@ -21,7 +21,7 @@ function CompareFigure({
   primary: boolean
 }): React.JSX.Element {
   return (
-    <figure className="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5">
+    <figure className="flex min-h-0 min-w-0 flex-col gap-1.5">
       <figcaption className="text-center text-[12px] text-muted">{label}</figcaption>
       <ZoomableImage
         src={imageUrl(filePath)}
@@ -89,13 +89,14 @@ export function CompareStage({
 
   return (
     <div className="flex h-full w-full flex-col gap-2 pt-1">
-      <div className="flex min-h-0 flex-1 gap-3">
+      <div className="grid min-h-0 flex-1 grid-cols-[1fr_auto_1fr] grid-rows-1 gap-x-1.5">
         <CompareFigure
           filePath={basePath}
           label={t('ui.studioCompareBase')}
           zoom={zoom}
           primary={!other}
         />
+        <div role="separator" aria-orientation="vertical" className="w-px bg-line" />
         {other ? (
           <CompareFigure
             filePath={other}
@@ -104,8 +105,8 @@ export function CompareStage({
             primary
           />
         ) : (
-          <div className="mt-6 flex min-w-0 flex-1 items-center justify-center rounded-md border border-dashed border-line p-6 text-center text-[13px] text-muted">
-            {t('ui.studioComparePickHint')}
+          <div className="flex min-w-0 overflow-y-auto px-3 text-center text-[13px] text-muted">
+            <p className="m-auto wrap-anywhere">{t('ui.studioComparePickHint')}</p>
           </div>
         )}
       </div>

@@ -54,15 +54,18 @@ import {
   RECEDE_SHIFT,
   RECEDE_STYLE
 } from './lib/page-turn'
+import {
+  historyMax,
+  renderedHistoryWidth,
+  sidebarMax,
+  subscribePanelWidths
+} from './lib/panel-widths'
 import { isAndroid, useCompactLayout } from './lib/platform'
 import { cn } from './lib/utils'
 import {
-  HISTORY_CLASSIC_WIDTH,
   HISTORY_DEFAULT,
-  HISTORY_MAX,
   HISTORY_MIN,
   SIDEBAR_DEFAULT,
-  SIDEBAR_MAX,
   SIDEBAR_MIN,
   useLayoutStore
 } from './stores/layout-store'
@@ -73,7 +76,6 @@ import { useThemeStore } from './stores/theme-store'
 // 바깥 칸은 차지하는 폭만 줄이고, 안의 패널은 바깥쪽 벽에 붙은 채 원래 폭 그대로 메인 아래로 들어간다.
 // SidePageHost의 gap-3과 같은 단위로 접는다. 12px 고정이면 루트 글꼴이 18px일 때 1.5px 남는다.
 const FOLDED_MARGIN = '-0.75rem'
-const PANEL_GAP = 12
 // 물러나는 패널은 칸의 바깥쪽 벽 너머 창 가장자리 여백(px-3)까지 밀려나는데, 메인은 그 여백을 덮지 않아
 // 접히는 동안 흐린 패널 조각이 창 끝에 비친다. 바깥쪽 벽에서만 잘라 내고 나머지 방향은 그대로 둔다
 const CLIP_OUTER_LEFT = { clipPath: 'inset(-100vh -100vw -100vh 0)' } as const
@@ -206,61 +208,6 @@ export default function App(): React.JSX.Element {
       </TooltipProvider>
     </MotionConfig>
   )
-}
-
-// 창 양옆 여백(px-3 두 번)과, 패널이 넓어져도 메인 영역에 남겨 둘 최소 폭
-const WINDOW_PADDING = 24
-const MAIN_MIN = 320
-
-// 히스토리는 그림을 고르는 곳이라, 좁은 창에서는 그림을 보는 메인 영역에 먼저 자리를 내준다
-const STUDIO_MAIN_MIN = 420
-
-/** 스튜디오 히스토리의 최대 폭 — 지금 프롬프트 패널 폭과 메인 최소 폭을 남긴다 */
-function historyMax(): number {
-  const { leftOpen, sidebarWidth } = useLayoutStore.getState()
-  return Math.max(
-    HISTORY_MIN,
-    Math.min(
-      HISTORY_MAX,
-      window.innerWidth -
-        (leftOpen ? sidebarWidth + PANEL_GAP : 0) -
-        PANEL_GAP -
-        WINDOW_PADDING -
-        STUDIO_MAIN_MIN
-    )
-  )
-}
-
-/** 화면에 그릴 히스토리 폭 — 기존 배치는 고정 폭 */
-function renderedHistoryWidth(): number {
-  const { uiLayout, historyWidth } = useLayoutStore.getState()
-  return uiLayout === 'studio' ? Math.min(historyWidth, historyMax()) : HISTORY_CLASSIC_WIDTH
-}
-
-/** 창 폭과 히스토리 패널 열림에 따른 프롬프트 패널 최대 폭 */
-function sidebarMax(): number {
-  const rightOpen = useLayoutStore.getState().rightOpen
-  return Math.max(
-    SIDEBAR_MIN,
-    Math.min(
-      SIDEBAR_MAX,
-      window.innerWidth -
-        (rightOpen ? renderedHistoryWidth() + PANEL_GAP : 0) -
-        PANEL_GAP -
-        WINDOW_PADDING -
-        MAIN_MIN
-    )
-  )
-}
-
-/** 창 크기와 레이아웃 스토어를 함께 구독 — 계산한 폭이 실제로 바뀔 때만 다시 그린다 */
-function subscribePanelWidths(onChange: () => void): () => void {
-  window.addEventListener('resize', onChange)
-  const unsubscribe = useLayoutStore.subscribe(onChange)
-  return () => {
-    window.removeEventListener('resize', onChange)
-    unsubscribe()
-  }
 }
 
 /**

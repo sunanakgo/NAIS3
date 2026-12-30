@@ -3,6 +3,7 @@ import {
   DOCK_BOTTOM,
   DOCK_RIGHT,
   DOCK_RIGHT_WIDE,
+  skipIconDock,
   viewerDock
 } from '../src/renderer/src/lib/viewer-dock'
 
@@ -10,6 +11,50 @@ const PORTRAIT = 832 / 1216
 const LANDSCAPE = 1216 / 832
 
 describe('viewer dock', () => {
+  it.each([
+    [PORTRAIT, 998, 603],
+    [1, 1328, 933],
+    [LANDSCAPE, 1778, 1383]
+  ])(
+    'skips the icon rail between a labeled rail and a bottom bar at ratio %f',
+    (ratio, wide, narrow) => {
+      const height = 1036
+      const widths = [wide, wide - 90, wide - 180, wide - 270, narrow]
+      for (const path of [widths, widths.toReversed()]) {
+        const skip = skipIconDock({ from: path[0], to: path.at(-1)! }, height, ratio)
+        expect(skip).toBe(true)
+        const docks = path.map((width) => viewerDock({ width, height }, ratio, skip))
+        expect(docks.some((d) => d.edge === 'right' && d.thickness === DOCK_RIGHT)).toBe(false)
+        expect(docks.filter((d, i) => i && d.edge !== docks[i - 1].edge)).toHaveLength(1)
+        expect(docks.at(-1)).toEqual(viewerDock({ width: path.at(-1)!, height }, ratio))
+      }
+    }
+  )
+
+  it('keeps the icon rail when it is an endpoint or the width is changed manually', () => {
+    const height = 1036
+    expect(skipIconDock({ from: 998, to: 800 }, height, PORTRAIT)).toBe(false)
+    expect(skipIconDock({ from: 603, to: 800 }, height, PORTRAIT)).toBe(false)
+    expect(viewerDock({ width: 800, height }, PORTRAIT)).toMatchObject({
+      edge: 'right',
+      thickness: DOCK_RIGHT
+    })
+  })
+
+  it('reserves the same 32px controls and 10px insets on either edge', () => {
+    // Leave 12px beyond a full-size landscape and its toolbar for the opposite margin.
+    expect(viewerDock({ width: 1236, height: 916 }, LANDSCAPE)).toEqual({
+      edge: 'bottom',
+      thickness: 52,
+      balance: 12
+    })
+    expect(viewerDock({ width: 916, height: 1236 }, PORTRAIT)).toEqual({
+      edge: 'right',
+      thickness: 52,
+      balance: 12
+    })
+  })
+
   it('stands beside a portrait image and lies under a landscape one', () => {
     for (const panel of [
       { width: 420, height: 572 },

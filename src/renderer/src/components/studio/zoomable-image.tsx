@@ -1,8 +1,8 @@
 import { Minus, Plus } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useT } from '../../lib/i18n'
-import { useElementSize, type ElementSize } from '../../lib/use-element-size'
-import type { ImageZoom } from '../../lib/use-image-zoom'
+import { useElementResize, type ElementSize } from '../../lib/use-element-size'
+import type { ImageZoom, ZoomPane } from '../../lib/use-image-zoom'
 import { cn } from '../../lib/utils'
 import {
   clampView,
@@ -46,23 +46,31 @@ export function ZoomableImage({
 }): React.JSX.Element {
   const { view, animate, update, setPane } = zoom
   const paneRef = useRef<HTMLDivElement>(null)
-  const box = useElementSize(paneRef)
+  const [pane, setLocalPane] = useState<ZoomPane | null>(null)
   const [natural, setNatural] = useState<ElementSize | null>(null)
   const drag = useRef<{ id: number; x: number; y: number; view: ZoomView } | null>(null)
   const [dragging, setDragging] = useState(false)
 
-  const pane = useMemo(() => {
-    if (!box || !natural) return null
-    const fitted = containSize(box, natural)
-    if (fitted.width <= 0) return null
-    return { box, fitted, pixelZoom: natural.width / (fitted.width * window.devicePixelRatio) }
-  }, [box, natural])
+  // 칸과 배율을 같은 리사이즈 알림에서 갱신해, 렌더 뒤 부모를 한 번 더 그리지 않는다.
+  const measure = useCallback(
+    (box: ElementSize) => {
+      if (!natural) return
+      const fitted = containSize(box, natural)
+      const next =
+        fitted.width > 0
+          ? { box, fitted, pixelZoom: natural.width / (fitted.width * window.devicePixelRatio) }
+          : null
+      setLocalPane(next)
+      if (primary) setPane(next)
+    },
+    [natural, primary, setPane]
+  )
+  useElementResize(paneRef, measure)
 
   useEffect(() => {
     if (!primary) return
-    setPane(pane)
     return () => setPane(null)
-  }, [primary, pane, setPane])
+  }, [primary, setPane])
 
   // React의 onWheel은 passive라 페이지 확대를 막지 못한다
   useEffect(() => {
@@ -88,25 +96,30 @@ export function ZoomableImage({
     setDragging(false)
   }
 
-  const image = (
-    <img
-      src={src}
-      alt={alt}
-      draggable={false}
-      className={cn(
-        'h-full w-full select-none rounded-md object-contain',
-        animate && 'transition-transform duration-150 ease-out motion-reduce:transition-none'
-      )}
-      style={{ transform: pane ? viewTransform(shown, pane.fitted) : undefined }}
-      onLoad={(e) => {
-        const { naturalWidth: width, naturalHeight: height } = e.currentTarget
-        if (width <= 0 || height <= 0) return
-        setNatural({ width, height })
-        onLoad?.({ width, height })
-      }}
-      onError={onError}
-    />
-  )
+  // 맞춤 상태에서는 칸의 크기가 바뀌어도 원본과 우클릭 메뉴를 다시 만들 필요가 없다.
+  const transform = pane ? viewTransform(shown, pane.fitted) : undefined
+  const content = useMemo(() => {
+    const image = (
+      <img
+        src={src}
+        alt={alt}
+        draggable={false}
+        className={cn(
+          'h-full w-full select-none rounded-md object-contain',
+          animate && 'transition-transform duration-150 ease-out motion-reduce:transition-none'
+        )}
+        style={{ transform }}
+        onLoad={(e) => {
+          const { naturalWidth: width, naturalHeight: height } = e.currentTarget
+          if (width <= 0 || height <= 0) return
+          setNatural({ width, height })
+          onLoad?.({ width, height })
+        }}
+        onError={onError}
+      />
+    )
+    return menuPath ? <ImageContextMenu filePath={menuPath}>{image}</ImageContextMenu> : image
+  }, [src, alt, animate, transform, onLoad, onError, menuPath])
   return (
     <div
       ref={paneRef}
@@ -139,7 +152,7 @@ export function ZoomableImage({
         update((from) => zoomAt(from, target, pane.box, pane.fitted, point), true)
       }}
     >
-      {menuPath ? <ImageContextMenu filePath={menuPath}>{image}</ImageContextMenu> : image}
+      {content}
     </div>
   )
 }
@@ -172,7 +185,7 @@ export function ZoomControls({
     zoom.zoomed ? 'ui.inpaintFitToView' : zoom.detailIsDouble ? 'ui.zoomIn' : 'ui.studioActualSize'
   )
   const buttonClass =
-    'grid h-7 place-items-center rounded-md text-muted outline-none transition-colors hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/50 aria-disabled:cursor-default aria-disabled:opacity-45'
+    'grid h-[28px] place-items-center rounded-md text-muted outline-none transition-colors hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/50 aria-disabled:cursor-default aria-disabled:opacity-45'
   return (
     <div
       role="group"
@@ -187,7 +200,7 @@ export function ZoomControls({
           aria-disabled={zoom.zoomed ? undefined : true}
           title={`${t('ui.zoomOut')} (−)`}
           onClick={zoom.zoomOut}
-          className={cn(buttonClass, 'w-7')}
+          className={cn(buttonClass, 'w-[28px]')}
         >
           <Minus size={13} aria-hidden />
         </button>
@@ -200,8 +213,8 @@ export function ZoomControls({
         onClick={zoom.zoomed ? zoom.reset : zoom.showDetail}
         className={cn(
           buttonClass,
-          'min-w-11 font-mono text-[11.5px] tabular-nums',
-          compact && 'min-w-8 text-[11px]',
+          'min-w-[44px] font-mono text-[11.5px] tabular-nums',
+          compact && 'min-w-[32px] text-[11px]',
           zoom.zoomed && 'text-accent-ink'
         )}
       >
@@ -215,7 +228,7 @@ export function ZoomControls({
           aria-disabled={zoom.canZoomIn ? undefined : true}
           title={`${t('ui.zoomIn')} (+)`}
           onClick={zoom.zoomIn}
-          className={cn(buttonClass, 'w-7')}
+          className={cn(buttonClass, 'w-[28px]')}
         >
           <Plus size={13} aria-hidden />
         </button>

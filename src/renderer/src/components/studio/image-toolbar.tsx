@@ -249,8 +249,9 @@ export function ImageToolbar({
 
   const labeled = vertical && density === 'full'
   const itemClass = cn(
-    'inline-flex h-8 min-w-8 items-center gap-1.5 rounded-md text-[12.5px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/50 aria-disabled:cursor-not-allowed aria-disabled:opacity-45',
-    labeled ? 'justify-start' : 'justify-center'
+    'inline-flex h-[32px] items-center gap-[6px] rounded-md text-[12.5px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/50 aria-disabled:cursor-not-allowed aria-disabled:opacity-45',
+    labeled ? 'justify-start' : 'justify-center',
+    !vertical && 'min-w-[32px]'
   )
   const visibleText = (item: ToolbarItem): string | undefined => {
     if (vertical) return labeled ? (item.railText ?? item.text) : undefined
@@ -263,7 +264,10 @@ export function ImageToolbar({
       role="toolbar"
       aria-label={t('ui.studioImageActions')}
       aria-orientation={vertical ? 'vertical' : undefined}
-      className={cn('flex justify-end gap-1', vertical ? 'flex-col' : 'flex-wrap items-center')}
+      className={cn(
+        'flex justify-end',
+        vertical ? 'flex-col gap-1' : 'flex-wrap items-center gap-[4px]'
+      )}
       onKeyDown={onKeyDown}
     >
       {groups.map((group, index) => (
@@ -271,7 +275,7 @@ export function ImageToolbar({
           key={group.label}
           role="group"
           aria-label={group.label}
-          className={cn('flex gap-0.5', vertical && 'flex-col')}
+          className={cn('flex', vertical ? 'flex-col gap-0.5' : 'gap-[2px]')}
         >
           {index > 0 && (
             <span
@@ -279,7 +283,7 @@ export function ImageToolbar({
               aria-orientation={vertical ? 'horizontal' : 'vertical'}
               className={cn(
                 'self-center bg-line',
-                vertical ? 'my-1 h-px' : 'mx-1 h-5 w-px',
+                vertical ? 'my-1 h-px' : 'mx-[4px] h-[20px] w-px',
                 labeled ? 'mx-2 self-stretch' : vertical && 'w-5'
               )}
             />
@@ -303,7 +307,7 @@ export function ImageToolbar({
                 }}
                 className={cn(
                   itemClass,
-                  text && 'px-2',
+                  text && 'px-[8px]',
                   item.primary
                     ? 'bg-accent-soft font-medium text-accent-ink hover:bg-accent-soft/70'
                     : item.pressed

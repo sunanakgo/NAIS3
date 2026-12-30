@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import type { ElementSize } from './use-element-size'
 import {
   clampView,
@@ -45,7 +45,14 @@ export interface ImageZoom {
 export function useImageZoom(key: string): ImageZoom {
   const [stored, setStored] = useState({ key, view: FIT_VIEW, animate: false })
   const [pane, setPane] = useState<ZoomPane | null>(null)
+  const latestPane = useRef<ZoomPane | null>(null)
+  const measure = useCallback((next: ZoomPane | null) => {
+    latestPane.current = next
+    setPane(next)
+  }, [])
   const current = stored.key === key ? stored : { key, view: FIT_VIEW, animate: false }
+  // A를 확대하고 B를 거쳐 A로 돌아와도 이전 확대 위치가 되살아나지 않게 한다.
+  if (stored.key !== key) setStored(current)
 
   const update = useCallback(
     (next: (view: ZoomView) => ZoomView, animate = false): void => {
@@ -54,29 +61,34 @@ export function useImageZoom(key: string): ImageZoom {
     [key]
   )
 
+  // 패널 폭이 계속 달라져도 보이는 위치와 배율이 같으면 도구는 그대로 쓴다.
+  // 버튼과 단축키는 누르는 시점의 실제 칸 크기로 계산한다.
+  const { x, y, zoom } = pane ? clampView(current.view, pane.box, pane.fitted) : FIT_VIEW
+  const percent = pane ? Math.round((zoom / pane.pixelZoom) * 100) : null
+  const detailIsDouble = pane ? detailZoom(pane.pixelZoom) !== pane.pixelZoom : false
   return useMemo(() => {
-    const view = pane ? clampView(current.view, pane.box, pane.fitted) : FIT_VIEW
-    const zoomed = view.zoom > MIN_ZOOM + 0.001
     const zoomTo = (target: (zoom: number, pixelZoom: number) => number): void => {
+      const pane = latestPane.current
       if (!pane) return
       update((from) => zoomAt(from, target(from.zoom, pane.pixelZoom), pane.box, pane.fitted), true)
     }
     return {
-      view,
-      zoomed,
-      percent: pane ? Math.round((view.zoom / pane.pixelZoom) * 100) : null,
-      canZoomIn: view.zoom < MAX_ZOOM - 0.001,
+      view: { x, y, zoom },
+      zoomed: zoom > MIN_ZOOM + 0.001,
+      percent,
+      canZoomIn: zoom < MAX_ZOOM - 0.001,
       animate: current.animate,
-      setPane,
+      setPane: measure,
       update,
       zoomIn: () => zoomTo((zoom, pixelZoom) => stepZoom(zoom, pixelZoom, 'in')),
       zoomOut: () => zoomTo((zoom, pixelZoom) => stepZoom(zoom, pixelZoom, 'out')),
       pan: (dx, dy) => {
+        const pane = latestPane.current
         if (pane) update((from) => panBy(from, dx, dy, pane.box, pane.fitted), true)
       },
       reset: () => update(() => FIT_VIEW, true),
       showDetail: () => zoomTo((_, pixelZoom) => detailZoom(pixelZoom)),
-      detailIsDouble: pane ? detailZoom(pane.pixelZoom) !== pane.pixelZoom : false
+      detailIsDouble
     }
-  }, [current.view, current.animate, pane, update])
+  }, [x, y, zoom, percent, detailIsDouble, current.animate, measure, update])
 }

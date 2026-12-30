@@ -1,6 +1,14 @@
+import { panelGap, targetMainWidth } from '../../lib/panel-widths'
 import { useCharactersStore } from '../../stores/characters-store'
 import { useFragmentsStore } from '../../stores/fragments-store'
 import { useCharRefsStore, useVibesStore } from '../../stores/refs-store'
+
+export const LIBRARY_WIDTH = 380
+
+// 보관함과 뷰어 모두 패널 이동이 끝났을 때의 메인 폭으로 겹침 여부를 정한다.
+export function libraryDockWidth(gap = panelGap()): number {
+  return targetMainWidth(gap) >= 840 ? LIBRARY_WIDTH + gap : 0
+}
 
 export type DockKind = 'char' | 'frag' | 'vibe' | 'charref'
 

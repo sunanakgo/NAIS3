@@ -1,8 +1,17 @@
 import { ImageIcon, Loader2, Lock, LockOpen, Square } from 'lucide-react'
-import { useRef, useState } from 'react'
+import {
+  memo,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties
+} from 'react'
 import type { ImageMetadata } from '@shared/types'
 import { imageUrl } from '../../lib/constants'
 import { useT } from '../../lib/i18n'
+import { useDockTransition } from '../../lib/use-dock-transition'
 import { useElementSize, type ElementSize } from '../../lib/use-element-size'
 import { useImageMetadata } from '../../lib/use-image-metadata'
 import { useImageZoom, type ImageZoom } from '../../lib/use-image-zoom'
@@ -13,6 +22,7 @@ import {
   DOCK_RIGHT,
   DOCK_RIGHT_WIDE,
   STAGE_PADDING,
+  skipIconDock,
   viewerDock,
   type ViewerDock
 } from '../../lib/viewer-dock'
@@ -25,6 +35,7 @@ import { CompareStage } from './compare-stage'
 import { handleImageShortcut, handlePanKey, handleZoomKey } from './image-shortcuts'
 import { ImageToolbar, type ToolbarDensity } from './image-toolbar'
 import { QueueListToggle } from './studio-queue'
+import { useViewerWidths } from './use-viewer-widths'
 import { ZoomableImage, ZoomControls } from './zoomable-image'
 
 /** 동작 막대를 한 줄에 담을 수 있는 가장 넉넉한 모습. 두 줄이 되면 생성이 끝날 때마다 그림이 튄다 */
@@ -34,8 +45,9 @@ function toolbarDensity(size: ElementSize | null, dock: ViewerDock): ToolbarDens
     if (size.height < 560) return 'compact'
     return dock.thickness === DOCK_RIGHT_WIDE ? 'full' : 'icons'
   }
-  if (size.width >= 900) return 'full'
-  return size.width >= 640 ? 'icons' : 'compact'
+  // 생성 중 고정 보기의 복귀 버튼과 되돌리기가 동시에 들어올 여유도 남긴다.
+  if (size.width >= 960) return 'full'
+  return size.width >= 660 ? 'icons' : 'compact'
 }
 
 /** 스튜디오 배치의 미리보기 — 그림이 남긴 빈자리에 동작 막대를 도킹해 그림을 가리지 않고 거의 줄이지도 않는다 */
@@ -53,44 +65,91 @@ export function StudioViewer(): React.JSX.Element {
   const { dragOver, dropProps } = useMetadataDrop()
   const sectionRef = useRef<HTMLElement>(null)
   const size = useElementSize(sectionRef)
+  const widths = useViewerWidths(sectionRef, size?.width)
   // 재생성은 설정판이 아니라 그 그림의 크기로 나오므로 큐에 든 요청을 먼저 본다
   const requestRatio = useGenerationStore((s) => {
     const { width, height } =
       s.queue?.items.find((i) => i.state === 'generating')?.request ?? s.request
     return width / height
   })
-  const [loadedRatio, setLoadedRatio] = useState<number | null>(null)
 
   // 생성 중에는 스트리밍이 우선, 다른 이미지를 골라 보는 중(고정 보기)이면 그 파일이 우선 — 기존 배치와 같다
   const live = generating && !viewPinned
   const streamShown = live && previewPng != null
-  const src = streamShown
-    ? `data:image/png;base64,${previewPng}`
-    : viewingFilePath
-      ? imageUrl(viewingFilePath)
-      : previewPng
-        ? `data:image/png;base64,${previewPng}`
-        : null
-  const shownFile = streamShown ? null : viewingFilePath
   const comparing = comparePath !== null && !live
+  const file = streamShown ? null : viewingFilePath
+  const [loaded, setLoaded] = useState<{ path: string | null; ratio: number } | null>(null)
+  // 비교나 실시간 보기에서 돌아올 때 이전 파일이 다시 나타나지 않게 한다.
+  if ((!file || comparing) && loaded?.path) setLoaded({ ...loaded, path: null })
+
+  // 다음 원본을 다 읽을 때까지 현재 그림과 도구를 함께 유지한다.
+  // 보이는 img의 load를 기다리면 새 그림이 이전 도킹 크기로 먼저 그려질 수 있다.
+  useLayoutEffect(() => {
+    if (!file || !loaded?.path || file === loaded.path) return
+    const image = new Image()
+    image.src = imageUrl(file)
+    let active = true
+    void image.decode().then(
+      () => {
+        if (active) setLoaded({ path: file, ratio: image.naturalWidth / image.naturalHeight })
+      },
+      () => {
+        if (active) view(null)
+      }
+    )
+    return () => {
+      active = false
+      image.removeAttribute('src')
+    }
+  }, [file, loaded?.path, view])
+
+  const shownFile = loaded?.path ?? file
+  const onImageLoad = useCallback(
+    ({ width, height }: ElementSize) => {
+      if (!loaded?.path) setLoaded({ path: shownFile, ratio: width / height })
+    },
+    [loaded?.path, shownFile]
+  )
+  const onImageError = useCallback(() => {
+    if (shownFile === file) view(null)
+  }, [shownFile, file, view])
   // 다른 이미지로 넘어가면 전체부터 보여 준다. 비교 중에는 기준이 그대로인 동안 보던 곳을 지킨다
-  const zoom = useImageZoom(comparing ? `compare:${comparePath}` : `file:${shownFile ?? ''}`)
+  const zoomKey = useMemo(
+    () => (comparing ? `compare:${comparePath}` : `file:${shownFile ?? ''}`),
+    [comparing, comparePath, shownFile]
+  )
+  const zoom = useImageZoom(zoomKey)
 
   // 첫 스트리밍 전에는 나올 그림의 크기로 자리를 잡아 둔다. 비교 중에는 보던 그림의 자리를 지켜 막대가 옮겨 다니지 않는다
-  const ratio = (src && loadedRatio) || requestRatio
+  const ratio = (shownFile || previewPng) && loaded ? loaded.ratio : requestRatio
+  // 패널 이동 중에는 양 끝의 배치만 사용한다. 넓어질 때는 글자까지 들어갈 때 우측으로 옮긴다.
+  const height = size?.height
+  const skipIcons = useMemo(
+    () => !!widths && !!height && !comparing && skipIconDock(widths, height, ratio),
+    [widths, height, comparing, ratio]
+  )
   const seat: ViewerDock =
     size && ratio > 0
-      ? viewerDock(size, ratio)
+      ? viewerDock(size, ratio, skipIcons)
       : { edge: 'bottom', thickness: DOCK_BOTTOM, balance: 0 }
   // 두 그림을 나란히 놓으면 좌우가 차므로 서 있는 막대는 아이콘 폭으로 줄인다
   const dock: ViewerDock =
     comparing && seat.edge === 'right' ? { ...seat, thickness: DOCK_RIGHT, balance: 0 } : seat
   const docked = live || shownFile !== null
-  const density = toolbarDensity(size, dock)
+  const density = toolbarDensity(
+    widths && size && dock.edge === 'bottom'
+      ? { ...size, width: Math.min(widths.from, widths.to, size.width) }
+      : size,
+    dock
+  )
   const standing = dock.edge === 'right'
-  const onImageLoad = ({ width, height }: ElementSize): void => {
-    if (width > 0 && height > 0) setLoadedRatio(width / height)
-  }
+  const balance = docked && !comparing ? dock.balance : 0
+  const { stageRef, barRef } = useDockTransition(
+    size && docked ? dock.edge : null,
+    shownFile,
+    ratio,
+    skipIcons
+  )
 
   return (
     <section
@@ -110,40 +169,46 @@ export function StudioViewer(): React.JSX.Element {
       <div className="drag absolute inset-x-0 top-0 z-20 h-6" />
       {/* 클릭으로 포커스를 받아 한 글자 단축키가 통하게 한다. 확대해서 옮길 것이 있을 때만 탭 순서에 넣는다 */}
       <div
+        ref={stageRef}
         tabIndex={zoom.zoomed ? 0 : -1}
         role={zoom.zoomed ? 'group' : undefined}
         aria-label={zoom.zoomed ? t('ui.studioZoomedArea') : undefined}
         onKeyDown={(e) => handlePanKey(e, zoom)}
-        className="flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden p-2 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-accent"
+        className="flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-accent"
         style={
-          docked && !comparing
-            ? { [standing ? 'paddingLeft' : 'paddingTop']: STAGE_PADDING + dock.balance }
-            : undefined
+          {
+            // 전환 중에도 맞은편 여백은 계속 바뀐다. 남은 치우침만큼만 보정한다.
+            '--dock-shift': `${(dock.thickness - balance) / 2}px`,
+            paddingTop: STAGE_PADDING + (standing ? 0 : balance),
+            paddingLeft: STAGE_PADDING + (standing ? balance : 0),
+            paddingRight: STAGE_PADDING,
+            paddingBottom: STAGE_PADDING
+          } as CSSProperties
         }
       >
         {comparing ? (
           <CompareStage basePath={comparePath} currentPath={viewingFilePath} zoom={zoom} />
-        ) : src && shownFile ? (
+        ) : shownFile ? (
           <ZoomableImage
-            src={src}
+            src={imageUrl(shownFile)}
             alt=""
             zoom={zoom}
             menuPath={shownFile}
-            className="h-full w-full"
+            className={cn('h-full w-full', !loaded?.path && 'invisible')}
             onLoad={onImageLoad}
-            onError={() => view(null)}
+            onError={onImageError}
           />
-        ) : src ? (
+        ) : previewPng ? (
           <img
-            src={src}
+            src={`data:image/png;base64,${previewPng}`}
             className="h-full w-full rounded-md object-contain"
             draggable={false}
-            onLoad={(e) =>
-              onImageLoad({
-                width: e.currentTarget.naturalWidth,
-                height: e.currentTarget.naturalHeight
-              })
-            }
+            onLoad={(e) => {
+              const { naturalWidth, naturalHeight } = e.currentTarget
+              if (naturalWidth <= 0 || naturalHeight <= 0) return
+              const ratio = naturalWidth / naturalHeight
+              if (ratio !== loaded?.ratio) setLoaded({ path: null, ratio })
+            }}
             alt=""
           />
         ) : generating ? (
@@ -169,14 +234,20 @@ export function StudioViewer(): React.JSX.Element {
 
       {docked && (
         <div
+          ref={barRef}
           className={cn(
-            'flex shrink-0 px-1.5',
+            'flex shrink-0',
             // 위쪽은 창 드래그 영역을 비켜 간다
             standing
-              ? 'flex-col gap-2 overflow-hidden pb-2 pt-7'
-              : 'flex-wrap items-center gap-x-3 gap-y-1 py-1.5'
+              ? 'flex-col gap-2 overflow-hidden pt-7'
+              : '@container flex-wrap items-center gap-x-[12px] gap-y-1'
           )}
-          style={{ [standing ? 'width' : 'minHeight']: dock.thickness }}
+          style={{
+            [standing ? 'width' : 'minHeight']: dock.thickness,
+            paddingInline: STAGE_PADDING,
+            paddingBottom: STAGE_PADDING,
+            paddingTop: standing ? undefined : STAGE_PADDING
+          }}
         >
           {live ? (
             <LiveProgress standing={standing} density={density} />
@@ -230,7 +301,11 @@ function LiveProgress({
       <Button
         size="sm"
         variant="ghost"
-        className={cn('shrink-0 text-[12px]', standing && 'mt-auto', labeled ? 'px-2' : 'px-0')}
+        className={cn(
+          'h-[32px] shrink-0 text-[12px]',
+          standing && 'mt-auto',
+          labeled ? 'px-2' : 'px-0'
+        )}
         aria-label={t('ui.studioCancelGeneration')}
         title={labeled ? undefined : t('ui.studioCancelGeneration')}
         onClick={() => void cancelAll()}
@@ -245,7 +320,7 @@ function LiveProgress({
         aria-valuemax={100}
         className={cn(
           'h-1.5 shrink-0 overflow-hidden rounded-full bg-surface-2',
-          !standing && 'min-w-24 flex-1'
+          !standing && 'min-w-[48px] flex-1'
         )}
       >
         <div
@@ -279,7 +354,7 @@ function LiveProgress({
   )
 }
 
-function ImageBar({
+const ImageBar = memo(function ImageBar({
   filePath,
   generating,
   standing,
@@ -294,26 +369,45 @@ function ImageBar({
 }): React.JSX.Element {
   const t = useT()
   const meta = useImageMetadata(filePath)
-  const labeled = !standing || density === 'full'
+  const labeled = density === 'full'
+  // 패널이 움직일 때 배율은 매 프레임 달라져도 동작 목록은 도킹 방향·밀도가 바뀔 때만 달라진다.
+  const toolbar = useMemo(
+    () => (
+      <ImageToolbar
+        filePath={filePath}
+        meta={meta}
+        density={density}
+        vertical={standing}
+        info={standing && labeled ? null : <ImageInfo meta={meta} />}
+      />
+    ),
+    [filePath, meta, density, standing, labeled]
+  )
 
   return (
     <>
       {!standing && (
-        <div className="flex min-w-0 items-center gap-2.5">
-          <ImageInfo meta={meta} showSize={density !== 'compact'} />
+        <div className="@container flex min-w-0 flex-1 items-center gap-[10px]">
+          {/* 동작을 배치하고 남은 폭에 맞춘다. 숨긴 크기와 시드는 ⋯에서도 확인할 수 있다. */}
+          <ImageInfo meta={meta} inline={density} />
           <ZoomControls zoom={zoom} compact={density !== 'full'} />
         </div>
       )}
       {generating && (
         <Button
           size="sm"
-          className={cn('text-[12px]', standing ? 'px-0' : 'px-2')}
-          aria-label={standing ? t('ui.returnToLivePreview') : undefined}
-          title={standing ? t('ui.returnToLivePreview') : undefined}
+          className={cn(
+            'h-[32px] px-0 text-[12px]',
+            !standing && 'min-w-[32px] shrink-0 @min-[1150px]:px-2'
+          )}
+          aria-label={t('ui.returnToLivePreview')}
+          title={t('ui.returnToLivePreview')}
           onClick={() => useGenerationStore.setState({ viewPinned: false })}
         >
           <Loader2 size={12} aria-hidden className="animate-spin motion-reduce:animate-none" />
-          {!standing && t('ui.returnToLivePreview')}
+          {!standing && (
+            <span className="hidden @min-[1150px]:inline">{t('ui.returnToLivePreview')}</span>
+          )}
         </Button>
       )}
       <div className={standing ? 'mt-auto flex flex-col gap-2' : 'ml-auto'}>
@@ -324,28 +418,22 @@ function ImageBar({
             className={labeled ? 'justify-between' : 'justify-center'}
           />
         )}
-        {standing && labeled && <ImageInfo meta={meta} showSize stacked />}
-        <ImageToolbar
-          filePath={filePath}
-          meta={meta}
-          density={density}
-          vertical={standing}
-          info={labeled ? null : <ImageInfo meta={meta} showSize />}
-        />
+        {standing && labeled && <ImageInfo meta={meta} stacked />}
+        {toolbar}
       </div>
     </>
   )
-}
+})
 
 /** 크기와 시드. 막대가 아이콘 폭으로 서 있으면 숫자가 들어갈 자리가 없어 ⋯ 안에서 보여 준다 */
 function ImageInfo({
   meta,
-  showSize,
-  stacked
+  stacked,
+  inline
 }: {
   meta: ImageMetadata | null | undefined
-  showSize: boolean
   stacked?: boolean
+  inline?: ToolbarDensity
 }): React.JSX.Element | null {
   const t = useT()
   const seedLocked = useGenerationStore((s) => s.seedLocked)
@@ -360,11 +448,17 @@ function ImageInfo({
     <div
       className={cn(
         'flex min-w-0 font-mono text-[11.5px] text-muted',
-        stacked ? 'flex-col items-start gap-0.5 px-1' : 'items-center gap-2.5'
+        stacked ? 'flex-col items-start gap-0.5 px-1' : 'items-center gap-[10px]',
+        inline && (inline === 'full' ? '@max-[235px]:hidden' : '@max-[170px]:hidden')
       )}
     >
-      {showSize && width && height && (
-        <span className="px-1">
+      {width && height && (
+        <span
+          className={cn(
+            'px-1',
+            inline && (inline === 'full' ? '@max-[340px]:hidden' : '@max-[270px]:hidden')
+          )}
+        >
           {width}×{height}
         </span>
       )}
@@ -382,7 +476,7 @@ function ImageInfo({
             }
           }}
           className={cn(
-            'flex h-6 items-center gap-1 rounded px-1 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/40',
+            'flex h-[28px] items-center gap-1 rounded px-1 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/40',
             locked ? 'text-accent-ink' : 'hover:text-ink'
           )}
         >

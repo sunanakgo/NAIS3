@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react'
 import { useT } from '../lib/i18n'
+import { useLayoutStore } from '../stores/layout-store'
 import { useToastStore, type Toast, type ToastType } from '../stores/toast-store'
 import { cn } from '../lib/utils'
 
@@ -27,9 +28,16 @@ export function Toaster(): React.JSX.Element {
   const toasts = useToastStore((s) => s.toasts)
   const errors = toasts.filter((t) => t.type === 'error')
   const others = toasts.filter((t) => t.type !== 'error')
+  // 스튜디오 메인 화면은 바닥에 이미지 도구 막대가 있다 — 되돌리기를 가리지 않게 그 위에 띄운다
+  const aboveToolbar = useLayoutStore((s) => s.uiLayout === 'studio' && s.centerMode === 'main')
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-5 z-[200] flex flex-col items-center gap-2">
+    <div
+      className={cn(
+        'pointer-events-none fixed inset-x-0 z-[200] flex flex-col items-center gap-2',
+        aboveToolbar ? 'bottom-[72px]' : 'bottom-5'
+      )}
+    >
       <div role="status" aria-live="polite" aria-atomic="false" className="contents">
         <ToastGroup toasts={others} />
       </div>

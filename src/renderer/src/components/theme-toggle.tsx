@@ -2,7 +2,9 @@ import { Monitor, Moon, Sun } from 'lucide-react'
 import type { MessageId } from '@shared/i18n'
 import { cn } from '../lib/utils'
 import { useT } from '../lib/i18n'
+import { useLayoutStore } from '../stores/layout-store'
 import { useThemeStore, type Theme } from '../stores/theme-store'
+import { Segmented } from './ui/segmented'
 import { ToggleGroup, ToggleGroupItem } from './ui/toggle-group'
 
 const MODES: { mode: Theme; Icon: typeof Sun; label: MessageId }[] = [
@@ -15,6 +17,23 @@ export function ThemeToggle(): React.JSX.Element {
   const t = useT()
   const theme = useThemeStore((s) => s.theme)
   const setTheme = useThemeStore((s) => s.setTheme)
+  const studio = useLayoutStore((s) => s.uiLayout === 'studio')
+
+  if (studio) {
+    return (
+      <Segmented
+        value={theme}
+        options={MODES.map(({ mode, Icon, label }) => ({
+          value: mode,
+          label: <Icon size={14} aria-hidden />,
+          name: t(label)
+        }))}
+        onChange={setTheme}
+        label={t('ui.colorMode')}
+        itemClassName="w-7"
+      />
+    )
+  }
 
   return (
     <ToggleGroup

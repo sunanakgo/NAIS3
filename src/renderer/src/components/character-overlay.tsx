@@ -237,21 +237,27 @@ export function CharacterOverlay(): React.JSX.Element {
       ].filter((t) => t.trim()),
     [basePrompt, items]
   )
-  const [charTokens, setCharTokens] = useState<number | null>(null)
+  const [counted, setCounted] = useState<{ model: string; texts: string[]; total: number } | null>(
+    null
+  )
+  const charTokens =
+    positiveTexts.length === 0
+      ? 0
+      : counted?.model === model && counted.texts === positiveTexts
+        ? counted.total
+        : null
   useEffect(() => {
-    if (positiveTexts.length === 0) {
-      const timer = setTimeout(() => setCharTokens(null))
-      return () => clearTimeout(timer)
-    }
+    if (positiveTexts.length === 0) return
     let cancelled = false
     const timer = setTimeout(() => {
       void window.nais
         .invoke('tokens:count', { texts: positiveTexts, model })
         .then(({ counts }) => {
-          if (!cancelled) setCharTokens(counts.reduce((a, b) => a + b, 0))
+          if (!cancelled)
+            setCounted({ model, texts: positiveTexts, total: counts.reduce((a, b) => a + b, 0) })
         })
         .catch(() => {
-          if (!cancelled) setCharTokens(null)
+          if (!cancelled) setCounted(null)
         })
     }, 300)
     return () => {
@@ -445,11 +451,11 @@ export function CharacterOverlay(): React.JSX.Element {
 
   return (
     <div className="flex h-full flex-col gap-2">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-x-[4px] gap-y-1">
         <Button
           size="icon"
           variant="ghost"
-          className="h-7 w-7"
+          className="size-[28px]"
           title={t('ui.close')}
           onClick={() => setOverlayOpen(false)}
         >
@@ -459,7 +465,7 @@ export function CharacterOverlay(): React.JSX.Element {
         {enabledCount > 0 && (
           <span
             className={cn(
-              'rounded-full px-1.5 font-mono text-[10.5px]',
+              'rounded-full px-[5px] font-mono text-[10.5px]',
               enabledCount >= maxCharacters
                 ? 'bg-danger/15 text-danger-ink'
                 : 'bg-accent-soft text-accent-ink'
@@ -473,42 +479,44 @@ export function CharacterOverlay(): React.JSX.Element {
           <Button
             size="sm"
             variant="ghost"
-            className="h-6 shrink-0 px-2 text-[11px]"
+            className="h-6 shrink-0 px-1 text-[11px]"
             title={t('ui.disableAllActiveCharacters')}
             onClick={disableAll}
           >
             {t('ui.disableAll')}
           </Button>
         )}
-        {charTokens !== null && (
+        <div className="flex flex-1 items-center justify-between gap-1 whitespace-nowrap">
           <span
             className={cn(
-              'font-mono text-[10.5px]',
-              charTokens > tokenLimit ? 'text-danger-ink' : 'text-faint'
+              'text-[10.5px]',
+              charTokens !== null && charTokens > tokenLimit ? 'text-danger-ink' : 'text-faint'
             )}
             title={t('ui.basePromptCharacterPromptsCombinedSharedTokenLimit', tokenLimit)}
           >
-            {charTokens}/{tokenLimit}
+            {t('ui.characterPromptTokens')}{' '}
+            <span className="inline-block min-w-[9ch] font-mono">
+              {charTokens ?? '—'}/{tokenLimit}
+            </span>
           </span>
-        )}
-        <div className="flex-1" />
-        <label
-          className="flex items-center gap-1.5 text-[11.5px] text-muted"
-          title={
-            canPositionCharacters
-              ? t('ui.offAiSChoiceNaiDecidesPositions')
-              : t('ui.positioningRequiresTwoCharacters')
-          }
-        >
-          {t('ui.setPositions')}
-          <Switch
-            aria-label={t('ui.setPositions')}
-            aria-disabled={!canPositionCharacters}
-            className={cn(!canPositionCharacters && 'cursor-not-allowed opacity-50')}
-            checked={positioningEnabled}
-            onCheckedChange={setPositioning}
-          />
-        </label>
+          <label
+            className="flex items-center gap-1 text-[11.5px] text-muted"
+            title={
+              canPositionCharacters
+                ? t('ui.offAiSChoiceNaiDecidesPositions')
+                : t('ui.positioningRequiresTwoCharacters')
+            }
+          >
+            {t('ui.setPositions')}
+            <Switch
+              aria-label={t('ui.setPositions')}
+              aria-disabled={!canPositionCharacters}
+              className={cn(!canPositionCharacters && 'cursor-not-allowed opacity-50')}
+              checked={positioningEnabled}
+              onCheckedChange={setPositioning}
+            />
+          </label>
+        </div>
       </div>
 
       {v5 && positioningEnabled && (

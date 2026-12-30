@@ -5,7 +5,7 @@ import {
   normalizeDelayRandomization,
   randomizedGenerationDelayMs
 } from '../../shared/generation-delay'
-import { FinishedQueueLog, queueItemSnapshot } from '../../shared/queue-status'
+import { FinishedQueueLog, queueItemSnapshot, reorderPending } from '../../shared/queue-status'
 import { applyRandomCharacterPrompt } from '../../shared/random-character'
 import type {
   CharacterPromptInput,
@@ -129,6 +129,13 @@ export class GenerationQueue extends EventEmitter {
       }
     }
     if (cancelled.length > 0) this.emit('cancelled', cancelled)
+    this.emitChanged()
+  }
+
+  /** 대기 순서 바꾸기 — 실행 순서는 Map의 삽입 순서라 새 순서로 다시 담는다 */
+  reorder(ids: string[]): void {
+    const items = reorderPending([...this.items.values()], ids)
+    this.items = new Map(items.map((item) => [item.id, item]))
     this.emitChanged()
   }
 

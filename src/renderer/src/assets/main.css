@@ -8,6 +8,13 @@
 /* 마우스를 올릴 수 없는 화면 (휴대폰·태블릿). hover로만 드러나는 버튼을 여기서 보이거나 치운다 */
 @custom-variant touch (@media (hover: none));
 
+/* Studio 패널의 한 줄 높이는 기본 UI 크기(15px)에서 40px. 도구가 줄바꿈되면 함께 늘어난다. */
+@utility studio-panel-header {
+  min-height: max(2.5rem, calc(var(--ui-size) * 8 / 3));
+  flex-shrink: 0;
+  padding-block: 0.125rem;
+}
+
 /* 터치 화면에서만 작은 버튼의 누르는 범위를 사방으로 넓힌다. 겉모양과 배치는 그대로다.
    요소에 position(relative·absolute)이 있어야 하고, 이웃 버튼과 겹치지 않는 곳에만 쓴다 */
 @utility tap-area {
@@ -321,4 +328,13 @@ input {
 }
 .no-drag {
   -webkit-app-region: no-drag;
+}
+
+@keyframes web-loading {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
 }

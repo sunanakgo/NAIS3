@@ -1,9 +1,12 @@
 import { create } from 'zustand'
+import { isAndroid } from '../lib/platform'
 import { recordNav } from '../lib/nav-history'
 
 export type CenterMode = 'main' | 'scene' | 'director' | 'library' | 'websearch'
 /** The one panel a phone shows at a time (lib/platform isCompact) */
 export type CompactPane = 'prompt' | 'view' | 'history'
+/** classic = 기존 배치, studio = 프롬프트·설정·이미지 동작을 한 화면에 모은 시험 배치 */
+export type UiLayout = 'classic' | 'studio'
 
 interface LayoutState {
   leftOpen: boolean
@@ -18,6 +21,9 @@ interface LayoutState {
   /** 상단 탭에서 숨긴 페이지 (메인은 숨길 수 없음) */
   hiddenPages: CenterMode[]
   quickGenerationControlsEnabled: boolean
+  uiLayout: UiLayout
+  /** 스튜디오 배치의 히스토리 폭 (드래그로 조절, 영속) */
+  historyWidth: number
   /** 새 설치 첫 실행 온보딩 표시 여부 (메인이 새 DB를 만들 때 onboarding_pending=1을 남긴다) */
   onboardingOpen: boolean
   /** 이번 실행에서 온보딩을 막 마쳤다 — 작업 화면을 페이드인으로 드러낸다 */
@@ -33,6 +39,8 @@ interface LayoutState {
   setSidebarResizing: (resizing: boolean) => void
   setPageHidden: (page: CenterMode, hidden: boolean) => void
   setQuickGenerationControlsEnabled: (enabled: boolean) => void
+  setUiLayout: (layout: UiLayout) => void
+  setHistoryWidth: (w: number, save?: boolean) => void
   finishOnboarding: () => void
   hydrate: () => Promise<void>
 }
@@ -40,6 +48,14 @@ interface LayoutState {
 export const SIDEBAR_MIN = 340
 export const SIDEBAR_MAX = 640
 export const SIDEBAR_DEFAULT = 400
+/** 기존 배치의 고정 히스토리 폭 */
+export const HISTORY_CLASSIC_WIDTH = 240
+export const HISTORY_MIN = 200
+export const HISTORY_MAX = 520
+export const HISTORY_DEFAULT = 300
+
+const clampHistoryWidth = (w: number): number =>
+  Math.min(HISTORY_MAX, Math.max(HISTORY_MIN, Math.round(w)))
 
 function persist(key: string, value: boolean): void {
   void window.nais.invoke('settings:set', { key, value: value ? '1' : '0' })
@@ -67,6 +83,18 @@ export const useLayoutStore = create<LayoutState>((set, get) => ({
   setQuickGenerationControlsEnabled: (quickGenerationControlsEnabled) => {
     set({ quickGenerationControlsEnabled })
     persist('ui_quick_generation_controls', quickGenerationControlsEnabled)
+  },
+  uiLayout: 'classic',
+  setUiLayout: (uiLayout) => {
+    // 파라미터는 배치마다 다른 자리(대화상자 / 인라인)에 열리므로 넘나들지 않게 닫는다
+    set({ uiLayout, paramsOpen: false })
+    void window.nais.invoke('settings:set', { key: 'ui_layout', value: uiLayout })
+  },
+  historyWidth: clampHistoryWidth(Number(localStorage.getItem('history_width')) || HISTORY_DEFAULT),
+  setHistoryWidth: (w, save = true) => {
+    const historyWidth = clampHistoryWidth(w)
+    set({ historyWidth })
+    if (save) localStorage.setItem('history_width', String(historyWidth))
   },
   setCenterMode: (centerMode) => {
     if (centerMode !== get().centerMode) recordNav() // 마우스 뒤로/앞으로용 히스토리
@@ -108,12 +136,13 @@ export const useLayoutStore = create<LayoutState>((set, get) => ({
     void window.nais.invoke('settings:set', { key: 'onboarding_pending', value: '0' })
   },
   hydrate: async () => {
-    const [left, right, hidden, quickGenerationControls, onboarding] = await Promise.all([
+    const [left, right, hidden, quickGenerationControls, onboarding, layout] = await Promise.all([
       window.nais.invoke('settings:get', { key: 'ui_left_open' }),
       window.nais.invoke('settings:get', { key: 'ui_right_open' }),
       window.nais.invoke('settings:get', { key: 'ui_hidden_pages' }),
       window.nais.invoke('settings:get', { key: 'ui_quick_generation_controls' }),
-      window.nais.invoke('settings:get', { key: 'onboarding_pending' })
+      window.nais.invoke('settings:get', { key: 'onboarding_pending' }),
+      window.nais.invoke('settings:get', { key: 'ui_layout' })
     ])
     let hiddenPages: CenterMode[] = []
     try {
@@ -126,6 +155,7 @@ export const useLayoutStore = create<LayoutState>((set, get) => ({
       rightOpen: right.value !== '0',
       hiddenPages,
       quickGenerationControlsEnabled: quickGenerationControls.value === '1',
+      uiLayout: !isAndroid && layout.value === 'studio' ? 'studio' : 'classic',
       // 키가 없는 기존 설치는 온보딩을 보지 않는다
       onboardingOpen: onboarding.value === '1'
     })

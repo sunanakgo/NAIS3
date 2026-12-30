@@ -104,3 +104,11 @@ export function thumbnailFallback(fallbackPath: string | null | undefined): {
     }
   }
 }
+
+/** 화면에 보이는 모델 이름 (제품명이라 번역하지 않는다) */
+export const MODEL_OPTIONS: { value: string; label: string }[] = [
+  { value: 'nai-diffusion-5-curated', label: 'V5 Curated' },
+  { value: 'nai-diffusion-5-full', label: 'V5 Full' },
+  { value: 'nai-diffusion-4-5-full', label: 'V4.5 Full' },
+  { value: 'nai-diffusion-4-5-curated', label: 'V4.5 Curated' }
+]

@@ -42,57 +42,55 @@ interface WebSearchState {
   setUrl: (url: string) => void
   setZoom: (zoom: number) => void
   addQuickLink: (link: QuickLink) => void
+  renameQuickLink: (index: number, name: string) => void
   removeQuickLink: (index: number) => void
   hydrate: () => Promise<void>
 }
 
-export const useWebSearchStore = create<WebSearchState>((set, get) => ({
-  url: HOME_URL,
-  zoom: 1,
-  quickLinks: defaultLinks(),
-  loaded: false,
-
-  setUrl: (url) => {
-    set({ url })
-    void window.nais.invoke('settings:set', { key: 'websearch_last_url', value: url })
-  },
-  setZoom: (zoom) => {
-    const clamped = clampZoom(zoom)
-    set({ zoom: clamped })
-    void window.nais.invoke('settings:set', { key: 'websearch_zoom', value: String(clamped) })
-  },
-  addQuickLink: (link) => {
-    const quickLinks = [...get().quickLinks, link]
+export const useWebSearchStore = create<WebSearchState>((set, get) => {
+  const saveLinks = (quickLinks: QuickLink[]): void => {
     set({ quickLinks })
     void window.nais.invoke('settings:set', {
       key: 'websearch_quicklinks',
       value: JSON.stringify(quickLinks)
     })
-  },
-  removeQuickLink: (index) => {
-    const quickLinks = get().quickLinks.filter((_, i) => i !== index)
-    set({ quickLinks })
-    void window.nais.invoke('settings:set', {
-      key: 'websearch_quicklinks',
-      value: JSON.stringify(quickLinks)
-    })
-  },
+  }
+  return {
+    url: HOME_URL,
+    zoom: 1,
+    quickLinks: defaultLinks(),
+    loaded: false,
 
-  hydrate: async () => {
-    try {
-      const [url, zoom, links] = await Promise.all([
-        window.nais.invoke('settings:get', { key: 'websearch_last_url' }),
-        window.nais.invoke('settings:get', { key: 'websearch_zoom' }),
-        window.nais.invoke('settings:get', { key: 'websearch_quicklinks' })
-      ])
-      set({
-        url: url.value || HOME_URL,
-        zoom: zoom.value ? clampZoom(Number(zoom.value)) : 1,
-        quickLinks: parseQuickLinks(links.value),
-        loaded: true
-      })
-    } catch {
-      set({ loaded: true })
+    setUrl: (url) => {
+      set({ url })
+      void window.nais.invoke('settings:set', { key: 'websearch_last_url', value: url })
+    },
+    setZoom: (zoom) => {
+      const clamped = clampZoom(zoom)
+      set({ zoom: clamped })
+      void window.nais.invoke('settings:set', { key: 'websearch_zoom', value: String(clamped) })
+    },
+    addQuickLink: (link) => saveLinks([...get().quickLinks, link]),
+    renameQuickLink: (index, name) =>
+      saveLinks(get().quickLinks.map((link, i) => (i === index ? { ...link, name } : link))),
+    removeQuickLink: (index) => saveLinks(get().quickLinks.filter((_, i) => i !== index)),
+
+    hydrate: async () => {
+      try {
+        const [url, zoom, links] = await Promise.all([
+          window.nais.invoke('settings:get', { key: 'websearch_last_url' }),
+          window.nais.invoke('settings:get', { key: 'websearch_zoom' }),
+          window.nais.invoke('settings:get', { key: 'websearch_quicklinks' })
+        ])
+        set({
+          url: url.value || HOME_URL,
+          zoom: zoom.value ? clampZoom(Number(zoom.value)) : 1,
+          quickLinks: parseQuickLinks(links.value),
+          loaded: true
+        })
+      } catch {
+        set({ loaded: true })
+      }
     }
   }
-}))
+})

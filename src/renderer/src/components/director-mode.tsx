@@ -180,6 +180,7 @@ function actionLabel(id: ToolId, group: ToolGroup): MessageId {
 
 export function DirectorMode(): React.JSX.Element {
   const t = useT()
+  const studio = useLayoutStore((s) => s.uiLayout === 'studio')
   const stack = useDirectorStore((s) => s.stack)
   const loading = useDirectorStore((s) => s.loading)
   const error = useDirectorStore((s) => s.error)
@@ -512,7 +513,12 @@ export function DirectorMode(): React.JSX.Element {
       {/* 툴 패널 — 위: 그룹별 툴 목록 / 아래: 고른 툴의 옵션과 실행 버튼 */}
       <div className="flex w-[320px] shrink-0 flex-col overflow-hidden rounded-xl border border-line bg-surface max-sm:min-h-0 max-sm:w-full max-sm:flex-1 max-sm:shrink">
         {/* 헤더 — 히스토리 패널 헤더와 같은 높이·크기 */}
-        <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
+        <div
+          className={cn(
+            'flex items-center gap-2 border-b border-line px-3',
+            studio ? 'studio-panel-header' : 'h-10 shrink-0'
+          )}
+        >
           <Wand2 size={14} className="text-muted" />
           <h2 className="text-[13px] font-medium">{t('ui.directorTools')}</h2>
         </div>

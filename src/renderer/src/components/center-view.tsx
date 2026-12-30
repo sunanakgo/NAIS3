@@ -6,6 +6,8 @@ import { DirectorMode } from './director-mode'
 import { LibraryMode } from './library-mode'
 import { PreviewPane } from './preview-pane'
 import { SceneMode } from './scene-mode'
+import { LibraryDock } from './studio/library-dock'
+import { StudioViewer } from './studio/studio-viewer'
 import { WebSearchMode } from './web-search-mode'
 
 /**
@@ -13,6 +15,7 @@ import { WebSearchMode } from './web-search-mode'
  * 중앙 모드 구독을 여기로 모아 페이지를 바꿀 때 App 전체가 다시 그려지지 않게 한다
  */
 export function CenterView(): React.JSX.Element {
+  const studio = useLayoutStore((s) => s.uiLayout === 'studio')
   const centerMode = useLayoutStore((s) => s.centerMode)
   const webHidden = useLayoutStore((s) => s.hiddenPages.includes('websearch'))
   // 숨긴 웹 탭은 <webview>를 내리므로, 어떤 경로로든 그 모드에 오면 빈 화면 대신 미리보기를 보여 준다.
@@ -22,13 +25,16 @@ export function CenterView(): React.JSX.Element {
   const resizing = useLayoutStore((s) => s.sidebarResizing)
   return (
     <>
+      {studio && <LibraryDock overlay={webActive} />}
       {centerMode === 'scene' ? (
         <SceneMode />
       ) : centerMode === 'director' ? (
         <DirectorMode />
       ) : centerMode === 'library' ? (
         <LibraryMode />
-      ) : webActive ? null : (
+      ) : webActive ? null : studio ? (
+        <StudioViewer />
+      ) : (
         <PreviewPane />
       )}
       {webMounted && (

@@ -315,6 +315,48 @@ describe('browser runtime regressions', () => {
     expect(generated[0].request.characterPrompts[0].prompt).toMatch(/^(first|second)$/)
   })
 
+  it('resumes waiting browser generations in the order chosen while paused', async () => {
+    const seeds: number[] = []
+    let releaseFirst!: () => void
+    const first = new Promise<void>((resolve) => (releaseFirst = resolve))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit) => {
+        if (url.endsWith('/generate')) {
+          seeds.push(JSON.parse(String(init.body)).request.seed)
+          if (seeds.length === 1) await first
+          return Response.json({ base64: 'YQ==', payloadJson: '{}', vibeEncodings: [] })
+        }
+        return Response.json({ anlas: 100, tier: 'opus' })
+      })
+    )
+    await api.invoke('gen:setDelay', { ms: 0 })
+    const { ids } = await api.invoke('queue:enqueue', {
+      request: { ...DEFAULT_REQUEST, seed: 10 },
+      count: 3
+    })
+    await vi.waitFor(() => expect(seeds).toEqual([10]))
+    await api.invoke('queue:setPaused', { paused: true })
+    releaseFirst()
+    await vi.waitFor(async () =>
+      expect(await api.invoke('queue:status', undefined)).toMatchObject({
+        running: false,
+        paused: true
+      })
+    )
+    await api.invoke('queue:reorder', { ids: [ids[2], ids[1]] })
+    expect(await api.invoke('queue:status', undefined)).toMatchObject({
+      running: false,
+      paused: true
+    })
+    expect(seeds).toEqual([10])
+    await api.invoke('queue:setPaused', { paused: false })
+    await vi.waitFor(() => expect(seeds).toEqual([10, 12, 11]))
+    await vi.waitFor(async () =>
+      expect((await api.invoke('queue:status', undefined)).running).toBe(false)
+    )
+  })
+
   it('chooses a random character independently for each queued browser generation', async () => {
     const generated: { request: { characterPrompts: { prompt: string }[] } }[] = []
     vi.stubGlobal(

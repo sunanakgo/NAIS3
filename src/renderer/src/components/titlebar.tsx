@@ -285,6 +285,7 @@ export function Titlebar(): React.JSX.Element | null {
   const setSettingsOpen = useLayoutStore((s) => s.setSettingsOpen)
   const onboardingOpen = useLayoutStore((s) => s.onboardingOpen)
   const onboardingFinished = useLayoutStore((s) => s.onboardingFinished)
+  const studio = useLayoutStore((s) => s.uiLayout === 'studio')
   const anlasBalance = useGenerationStore((s) => s.anlasBalance)
   const opusUsage = useGenerationStore((s) => s.opusUsage)
 
@@ -367,6 +368,40 @@ export function Titlebar(): React.JSX.Element | null {
         >
           <Settings size={18} />
         </BarButton>
+      </motion.header>
+    )
+  }
+
+  if (studio) {
+    // 가운데 탭을 겹쳐 띄우지 않고 세 칸으로 나눈다 — 창이 좁아도 칩이 탭 밑에 깔리지 않는다.
+    // 예상 비용은 생성 버튼에 붙어 있으므로 여기서는 잔액만 보여 준다
+    return (
+      <motion.header
+        className="drag grid h-14 shrink-0 select-none grid-cols-[minmax(min-content,1fr)_auto_minmax(min-content,1fr)] items-center gap-2 bg-paper px-2"
+        style={{ paddingLeft: isMac ? 90 : undefined }}
+        initial={onboardingFinished ? { opacity: 0 } : false}
+        animate={{ opacity: 1 }}
+        transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+      >
+        <div className="flex min-w-0 items-center gap-1">
+          <PanelToggle side="left" />
+          <UpdateButton />
+          <DevBadge />
+          <DevOnboardingButton />
+        </div>
+        <PageNav />
+        <div className="flex min-w-0 items-center justify-end gap-1">
+          <OpusUsageChip />
+          <AnlasChips balance={anlasBalance} />
+          <PanelToggle side="right" />
+          <div className="no-drag mx-0.5">
+            <ThemeToggle />
+          </div>
+          <BarButton onClick={() => setSettingsOpen(true)} title={t('ui.settings')}>
+            <Settings size={15} />
+          </BarButton>
+          {hasWindowControls && <WindowControls />}
+        </div>
       </motion.header>
     )
   }

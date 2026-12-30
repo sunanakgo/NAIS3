@@ -32,6 +32,7 @@ import { isAndroid, useCompactLayout } from '../lib/platform'
 import { cn } from '../lib/utils'
 import { askConfirm, askText } from '../stores/dialog-store'
 import { useGenerationStore } from '../stores/generation-store'
+import { useLayoutStore } from '../stores/layout-store'
 import { useLibraryStore } from '../stores/library-store'
 import { toast } from '../stores/toast-store'
 import { isLeavingDropZone, useDragEndCleanup } from '../lib/drop-zone'
@@ -40,6 +41,7 @@ import { ImageContextMenu } from './image-context-menu'
 import { ImageSearchCount, ImageSearchPanel, ImageSearchPill } from './image-filter-bar'
 import { Lightbox } from './lightbox'
 import { Button } from './ui/button'
+import { Segmented } from './ui/segmented'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -78,6 +80,7 @@ export function LibraryMode(): React.JSX.Element {
   const loading = useLibraryStore((s) => s.loading)
   const loaded = useLibraryStore((s) => s.loaded)
   const currentStack = useLibraryStore((s) => s.currentStack)
+  const studio = useLayoutStore((s) => s.uiLayout === 'studio')
   const storedColumns = useLibraryStore((s) => s.columns)
   const compact = useCompactLayout()
   // 휴대폰 폭엔 5열이 너무 잘고 툴바도 넘친다: 2~4열만 고르게 하고, 저장된 5열은 4열로 보인다
@@ -282,7 +285,12 @@ export function LibraryMode(): React.JSX.Element {
     >
       {/* 툴바 — 제목 묶음과 버튼 묶음. 한 줄에 다 안 들어가면(휴대폰) 버튼 묶음이 통째로 다음 줄
           오른쪽으로 내려가고, 제목은 글자 단위로 꺾이지 않는다 */}
-      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2 border-b border-line px-3 py-2">
+      <div
+        className={cn(
+          'flex flex-wrap items-center gap-x-1.5 gap-y-2 border-b border-line px-3',
+          studio ? 'studio-panel-header' : 'py-2'
+        )}
+      >
         <div className="flex min-w-0 items-center gap-1.5">
           {currentStack ? (
             <>
@@ -363,26 +371,40 @@ export function LibraryMode(): React.JSX.Element {
             }
           />
           {/* 열 수 (2~5) */}
-          <div
-            role="group"
-            aria-label={t('ui.cardColumns')}
-            className="flex items-center gap-0.5 rounded-md bg-surface-2 p-0.5"
-          >
-            {columnChoices.map((n) => (
-              <button
-                key={n}
-                onClick={() => setColumns(n)}
-                aria-label={t('ui.columnCount', n)}
-                aria-pressed={columns === n}
-                className={cn(
-                  'grid size-6 place-items-center rounded text-[11.5px] touch:size-8 font-medium transition-colors',
-                  columns === n ? 'bg-paper text-ink shadow-sm' : 'text-faint hover:text-ink'
-                )}
-              >
-                {n}
-              </button>
-            ))}
-          </div>
+          {studio ? (
+            <Segmented
+              value={String(columns)}
+              options={columnChoices.map((n) => ({
+                value: String(n),
+                label: n,
+                name: t('ui.columnCount', n)
+              }))}
+              onChange={(n) => setColumns(Number(n))}
+              label={t('ui.cardColumns')}
+              itemClassName="w-7"
+            />
+          ) : (
+            <div
+              role="group"
+              aria-label={t('ui.cardColumns')}
+              className="flex items-center gap-0.5 rounded-md bg-surface-2 p-0.5"
+            >
+              {columnChoices.map((n) => (
+                <button
+                  key={n}
+                  onClick={() => setColumns(n)}
+                  aria-label={t('ui.columnCount', n)}
+                  aria-pressed={columns === n}
+                  className={cn(
+                    'grid size-6 place-items-center rounded text-[11.5px] touch:size-8 font-medium transition-colors',
+                    columns === n ? 'bg-paper text-ink shadow-sm' : 'text-faint hover:text-ink'
+                  )}
+                >
+                  {n}
+                </button>
+              ))}
+            </div>
+          )}
           {/* 스택 안에서는 스택 전체를 "스택이름_001…"로 내보내기 (파일명 충돌 방지) */}
           {currentStack && (
             <IconBtn
